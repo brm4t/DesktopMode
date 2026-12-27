@@ -142,14 +142,14 @@ private fun RefreshRow(busy: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Barra delle schede in alto: la scelta ha la sottolineatura nel colore d'accento. */
+/** Barra delle schede in alto: la scelta ha la sottolineatura nel colore d'accento (anche in Impostazioni). */
 @Composable
-private fun TabBar(selected: Int, compact: Boolean, onSelect: (Int) -> Unit) {
+internal fun TabBar(selected: Int, compact: Boolean, tabs: List<String> = TABS, onSelect: (Int) -> Unit) {
     Column(Modifier.fillMaxWidth().background(Card)) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = if (compact) 4.dp else 12.dp),
         ) {
-            TABS.forEachIndexed { i, name ->
+            tabs.forEachIndexed { i, name ->
                 val on = i == selected
                 Column(
                     Modifier.clickable { onSelect(i) }.padding(horizontal = if (compact) 12.dp else 16.dp),

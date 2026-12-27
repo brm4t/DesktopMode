@@ -903,6 +903,19 @@ object DesktopSession {
 
     private const val KEY_KART_FULLSCREEN = "kart_fullscreen"
 
+    /**
+     * Densità (devicePixelRatio) delle pagine di FireBrowser, scelta in Impostazioni → Schermi.
+     * 0 = automatica (dal monitor collegato all'avvio del motore, com'era prima). Vale dal riavvio:
+     * Gecko la fissa quando parte.
+     */
+    var browserDensity: Float
+        get() = prefs?.getFloat(KEY_BROWSER_DENSITY, BROWSER_DENSITY_1080P) ?: BROWSER_DENSITY_1080P
+        set(value) { prefs?.edit()?.putFloat(KEY_BROWSER_DENSITY, value)?.apply() }
+
+    private const val KEY_BROWSER_DENSITY = "browser_density"
+    /** Quella di un monitor 1920×1080 con le pagine larghe 1320 px CSS: layout PC su qualunque schermo. */
+    const val BROWSER_DENSITY_1080P = 1920f / 1320f
+
     var kartLaps: Int
         get() = prefs?.getInt(KEY_KART_LAPS, 3) ?: 3
         set(value) { prefs?.edit()?.putInt(KEY_KART_LAPS, value)?.apply() }

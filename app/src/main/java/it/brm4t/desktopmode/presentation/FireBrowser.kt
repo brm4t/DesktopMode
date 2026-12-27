@@ -142,8 +142,16 @@ object FireEngine {
      * Senza monitor NON si usa più quella del telefono (il motore restava a layout telefono fino
      * al riavvio, anche dopo aver collegato il monitor): si fa come un monitor 1080p. Sul telefono
      * i siti si vedono quindi in versione PC; se serve si usa lo zoom.
+     * Il calcolo dal monitor ora vale solo con "Automatica" in Impostazioni → Schermi.
      */
     private fun desktopDensity(context: Context): Float {
+        // Scelta fissa (di serie quella da 1080p): la densità non si cambia dopo l'avvio, quindi
+        // calcolarla dal monitor di quel momento dava il layout da tablet passando a uno schermo
+        // più piccolo (es. partito sul Desktop nel browser 4K, poi Miracast 1080p: 960 px CSS).
+        val chosen = it.brm4t.desktopmode.desktop.DesktopSession.browserDensity
+        if (chosen > 0f) {
+            return chosen.also { d -> Log.i(FIRE_TAG, "Densità pagine: $d (scelta)") }
+        }
         val fromMonitors = externalDisplays(context).mapNotNull { display ->
             runCatching {
                 val ui = DisplayScale.densityDpiFor(display) / 160f
@@ -166,6 +174,13 @@ object FireEngine {
 
     /** Densità con cui è partito il motore. Gecko non la cambia più fino al riavvio. */
     private var runtimeDensity: Float? = null
+
+    /** Densità del motore già avviato (null = non ancora partito): per le Impostazioni. */
+    val activeDensity: Float? get() = runtimeDensity
+
+    /** Larghezza in px CSS di una pagina a schermo intero su [display] con la densità [density]. */
+    fun pageCssWidth(display: android.view.Display, density: Float): Int =
+        kotlin.math.round(visibleLongSide(display) / density).toInt()
 
     /** "Ignora" sull'avviso del layout: non si mostra più fino al riavvio dell'app. */
     var densityNoticeDismissed by mutableStateOf(false)
