@@ -1,6 +1,10 @@
 package it.brm4t.desktopmode.ai
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -92,10 +96,82 @@ object AiEngine {
     @Volatile private var active: Conversation? = null
     private var idleJob: Job? = null
 
+    /**
+     * Avviso da mostrare nell'Assistente (es. "il telefono ha finito la memoria"), null = nessuno.
+     * Lo toglie l'utente con [dismissNotice].
+     */
+    var notice by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * Il processo precedente è finito col modello in memoria: niente caricamento in anticipo
+     * ([preload]) finché l'utente non fa una domanda. Se a chiudere l'app è stato il sistema per
+     * mancanza di memoria, ricaricare da soli alla riapertura delle finestre la richiudeva subito,
+     * in ciclo (27/12, Gemma 4 E4B).
+     */
+    private var preloadBlocked = false
+    private var memoryWatch: Job? = null
+
     /** Da chiamare all'apertura dell'Assistente: aggiorna lo stato (modello presente o no). */
     fun init(context: Context) {
-        if (!::app.isInitialized) app = context.applicationContext
+        if (!::app.isInitialized) {
+            app = context.applicationContext
+            checkPreviousExit()
+        }
         modelChanged()
+    }
+
+    fun dismissNotice() {
+        notice = null
+    }
+
+    private fun checkPreviousExit() {
+        val was = AiSettings.engineActive ?: return
+        AiSettings.engineActive = null
+        preloadBlocked = true
+        val label = AiVariant.entries.firstOrNull { it.name == was }?.label ?: was
+        if (lastExitWasLowMemory()) {
+            Log.w(TAG, "L'app è stata chiusa dal sistema per mancanza di memoria con $label caricato")
+            notice = "Il telefono ha finito la memoria con $label caricato e il sistema ha chiuso l'app. " +
+                "Il modello si ricarica solo alla prossima domanda: chiudi le app che non usi" +
+                if (was == AiVariant.E4B.name) " o scegli il modello Veloce (⚙)." else "."
+        }
+    }
+
+    /** Il processo di prima è stato chiuso dal sistema per mancanza di memoria (Android 11+). */
+    private fun lastExitWasLowMemory(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val last = runCatching { am.getHistoricalProcessExitReasons(app.packageName, 0, 1).firstOrNull() }.getOrNull()
+            ?: return false
+        return last.reason == ApplicationExitInfo.REASON_LOW_MEMORY ||
+            // Il lowmemorykiller di HyperOS a volte risulta come "segnale" (SIGKILL) con descrizione lmk.
+            (last.reason == ApplicationExitInfo.REASON_SIGNALED && last.description.orEmpty().contains("lmk", ignoreCase = true))
+    }
+
+    /** RAM che il sistema può dare adesso (libera + cache recuperabile) e se è già "poca". */
+    private fun memory(): ActivityManager.MemoryInfo =
+        ActivityManager.MemoryInfo().also { (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(it) }
+
+    /**
+     * Col modello in memoria controlla la RAM ogni 2 s: se sta finendo toglie il modello (fermando
+     * anche la risposta) prima che il sistema chiuda tutta l'app, desktop compreso.
+     */
+    private fun watchMemory() {
+        memoryWatch?.cancel()
+        memoryWatch = CoroutineScope(Dispatchers.Default).launch {
+            while (engine != null) {
+                delay(2_000)
+                val m = memory()
+                if (engine != null && (m.lowMemory || m.availMem < LOW_RAM)) {
+                    Log.w(TAG, "RAM quasi finita (${m.availMem / 1_000_000} MB liberi): tolgo ${AiModel.NAME} dalla memoria")
+                    notice = "La memoria del telefono stava finendo: ho tolto ${AiModel.NAME} dalla memoria per non far chiudere " +
+                        "il desktop. Chiudi qualche app (o scegli il modello Veloce) e riprova."
+                    unload()
+                    break
+                }
+            }
+        }
     }
 
     /** Il file del modello è arrivato (o è stato tolto). */
@@ -108,6 +184,7 @@ object AiEngine {
 
     /** Carica il modello adesso (prima della domanda), così la prima risposta arriva prima. */
     fun preload() {
+        if (preloadBlocked) return
         scope.launch { lock.withLock { runCatching { ensureLoaded() } } }
     }
 
@@ -133,10 +210,14 @@ object AiEngine {
      * risposta a pezzi, raccolti sul thread di chi ascolta.
      */
     fun chat(text: String, history: List<ChatTurn>, kind: ChatKind = ChatKind.CHAT): Flow<String> = flow { lock.withLock {
+        // Domanda vera: da qui il modello si può di nuovo caricare in anticipo.
+        preloadBlocked = false
         ensureLoaded()
         idleJob?.cancel()
         AiTools.begin()
-        if (configDirty || knownTurns != history.size || convKind != kind) rebuild(history, kind)
+        // Mini-app: si riparte sempre dalla cronologia tagliata, così codice vecchio + errori +
+        // file nuovo stanno nel contesto (in una conversazione lunga le versioni si accumulano).
+        if (configDirty || knownTurns != history.size || convKind != kind || kind == ChatKind.MINIAPP) rebuild(history, kind)
         val t0 = System.nanoTime()
         var first = 0L
         val sb = StringBuilder()
@@ -286,7 +367,7 @@ object AiEngine {
     private fun rebuild(history: List<ChatTurn>, kind: ChatKind) {
         val e = engine ?: return
         runCatching { conversation?.close() }
-        val kept = ChatTurns.forContext(history)
+        val kept = ChatTurns.forContext(history, AiModel.variant.historyChars)
         conversation = e.createConversation(conversationConfig(kept, kind))
         convKind = kind
         // La conversazione ora ha i messaggi tenuti; per chi chiede conta la cronologia intera.
@@ -308,9 +389,26 @@ object AiEngine {
             status = Status.NO_MODEL
             error("Modello non scaricato")
         }
+        // Con poca RAM libera il caricamento farebbe chiudere l'app dal sistema: meglio dirlo.
+        val variant = AiModel.variant
+        val free = memory().availMem
+        if (free < variant.minFreeRam) {
+            Log.w(TAG, "${variant.label} non caricato: ${free / 1_000_000} MB liberi, ne servono ${variant.minFreeRam / 1_000_000}")
+            error(
+                String.format(
+                    java.util.Locale.ITALY,
+                    "Memoria libera insufficiente per %s: servono circa %.1f GB, liberi %.1f GB. Chiudi qualche app%s.",
+                    variant.label, variant.minFreeRam / 1e9, free / 1e9,
+                    if (variant == AiVariant.E4B) " o scegli il modello Veloce (⚙)" else "",
+                ),
+            )
+        }
         status = Status.LOADING
         lastError = null
+        notice = null
         val path = AiDownloader.modelFile(app).path
+        // Segnato prima di caricare: se il sistema chiude l'app adesso, alla ripartenza lo si sa.
+        AiSettings.engineActive = variant.name
         val cache = app.cacheDir.resolve("ai").apply { mkdirs() }.path
         val tries = if (gpuBroken || !AiSettings.useGpu) listOf<Backend>(Backend.CPU()) else listOf(Backend.GPU(), Backend.CPU())
         var last: Throwable? = null
@@ -318,7 +416,7 @@ object AiEngine {
             val name = if (backend is Backend.GPU) "GPU" else "CPU"
             val t0 = System.nanoTime()
             try {
-                val e = Engine(EngineConfig(modelPath = path, backend = backend, maxNumTokens = AiModel.MAX_TOKENS, cacheDir = cache))
+                val e = Engine(EngineConfig(modelPath = path, backend = backend, maxNumTokens = variant.maxTokens, cacheDir = cache))
                 e.initialize()
                 // Salvato solo dopo initialize: chiudere un motore non inizializzato lancia un'eccezione.
                 engine = e
@@ -329,8 +427,9 @@ object AiEngine {
                 backendName = name
                 status = Status.READY
                 lastLoadMs = (System.nanoTime() - t0) / 1_000_000
-                Log.i(TAG, "${AiModel.NAME} caricato su $name in $lastLoadMs ms (contesto ${AiModel.MAX_TOKENS} token)")
+                Log.i(TAG, "${variant.label} caricato su $name in $lastLoadMs ms (contesto ${variant.maxTokens} token, liberi ${memory().availMem / 1_000_000} MB)")
                 scheduleIdleUnload()
+                watchMemory()
                 return@withContext
             } catch (t: Throwable) {
                 Log.w(TAG, "Caricamento su $name non riuscito", t)
@@ -383,6 +482,8 @@ object AiEngine {
         conversation = null
         runCatching { engine?.close() }
         engine = null
+        memoryWatch?.cancel()
+        if (::app.isInitialized) AiSettings.engineActive = null
         backendName = null
         knownTurns = -1
         if (status == Status.READY || status == Status.LOADING) status = Status.IDLE
@@ -402,6 +503,9 @@ object AiEngine {
             }
         }
     }
+
+    /** Sotto questa RAM libera, col modello caricato, lo si toglie (il sistema comincia a chiudere app). */
+    private const val LOW_RAM = 700_000_000L
 
     private const val DEFAULT_SYSTEM =
         "Sei l'assistente di un desktop che gira su un telefono Android collegato a un monitor. " +

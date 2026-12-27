@@ -9,14 +9,33 @@ import java.util.Locale
  *
  * [size] = dimensione esatta (API di Hugging Face): il file è completo solo se è lungo così.
  */
-enum class AiVariant(val label: String, val short: String, val file: String, val repo: String, val size: Long, val detail: String) {
+enum class AiVariant(
+    val label: String,
+    val short: String,
+    val file: String,
+    val repo: String,
+    val size: Long,
+    val detail: String,
+    /**
+     * Token di contesto del motore (domanda + cronologia + strumenti + risposta). I modelli ne
+     * reggono 32k, ma la cache del contesto occupa memoria in proporzione: con E4B a 16k il
+     * telefono (12 GB, desktop e browser aperti) ha finito la RAM e il sistema chiudeva l'app.
+     */
+    val maxTokens: Int,
+    /** Caratteri di cronologia ridati al modello: ~metà del contesto, il resto per la risposta. */
+    val historyChars: Int,
+    /** RAM libera (availMem) sotto la quale non si carica: il sistema chiuderebbe l'app. */
+    val minFreeRam: Long,
+) {
     E2B(
         "Gemma 4 E2B", "Veloce", "gemma-4-E2B-it.litertlm", "gemma-4-E2B-it-litert-lm", 2_481_831_936L,
         "Risposte rapide, ~1 GB di memoria",
+        maxTokens = 16_384, historyChars = 24_000, minFreeRam = 2_000_000_000L,
     ),
     E4B(
         "Gemma 4 E4B", "Più bravo", "gemma-4-E4B-it.litertlm", "gemma-4-E4B-it-litert-lm", 3_486_040_064L,
-        "Ragiona e scrive codice meglio, circa a metà velocità, ~2–3 GB di memoria",
+        "Ragiona e scrive codice meglio, circa a metà velocità, ~3 GB di memoria (chiudi le app che non usi)",
+        maxTokens = 12_288, historyChars = 18_000, minFreeRam = 4_500_000_000L,
     ),
     ;
 
@@ -31,13 +50,6 @@ object AiModel {
 
     /** Spazio da lasciare libero oltre al modello (il telefono non deve restare a zero). */
     const val SPACE_MARGIN = 1_000_000_000L
-
-    /**
-     * Token di contesto del motore (domanda + cronologia + risultati degli strumenti + risposta).
-     * I modelli ne reggono 32k; 16k bastano per una mini-app intera più la sua correzione, e la
-     * memoria in più (cache del contesto) resta di qualche centinaio di MB.
-     */
-    const val MAX_TOKENS = 16_384
 }
 
 /** Conti dello scaricamento, staccati da Android per i test sul PC. */

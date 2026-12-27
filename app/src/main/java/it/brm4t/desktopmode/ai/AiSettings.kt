@@ -96,6 +96,15 @@ object AiSettings {
         AiEngine.configChanged()
     }
 
+    /**
+     * Modello in caricamento o in memoria adesso (nome di [AiVariant]), null se nessuno. Salvato
+     * subito (commit): se il sistema chiude l'app per mancanza di memoria, alla ripartenza si sa
+     * che il modello c'era e non lo si ricarica da solo (altrimenti chiusura e ricarica in ciclo).
+     */
+    var engineActive: String?
+        get() = prefs?.getString(KEY_ENGINE_ACTIVE, null)
+        set(value) { prefs?.edit()?.putString(KEY_ENGINE_ACTIVE, value)?.commit() }
+
     // --- La chat aperta (le chat stanno in AiChats) ---
 
     /** Id della chat aperta nell'Assistente (0 = nessuna, se ne comincia una nuova). */
@@ -120,6 +129,7 @@ object AiSettings {
     private const val KEY_INSTRUCTIONS = "ai_instructions"
     private const val KEY_INTERNET = "ai_internet"
     private const val KEY_VARIANT = "ai_variant"
+    private const val KEY_ENGINE_ACTIVE = "ai_engine_active"
     private const val KEY_CHAT = "ai_chat"
     private const val KEY_CURRENT = "ai_chat_current"
     const val MAX_INSTRUCTIONS = 600
@@ -138,8 +148,8 @@ internal object ChatTurns {
 
     /**
      * Caratteri di cronologia ridati al modello quando la conversazione va ricreata (riavvio,
-     * Rigenera, impostazioni cambiate): ~7.000 token, meno della metà del contesto
-     * ([AiModel.MAX_TOKENS]), così resta posto per la domanda e la risposta (una mini-app intera).
+     * Rigenera, impostazioni cambiate), se non si dice altro: quelli di E2B
+     * ([AiVariant.historyChars]); il motore usa quelli del modello scelto.
      */
     const val MAX_CONTEXT_CHARS = 24_000
 

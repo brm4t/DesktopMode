@@ -425,6 +425,20 @@ fun AssistantApp(window: InternalWindow, controller: PresentationController) {
                 else -> Messages(state, controller, context)
             }
         }
+        AiEngine.notice?.let { text ->
+            // Avvisi del motore (memoria finita, app chiusa dal sistema): restano finché non si chiudono.
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(horizontal = 22.dp, vertical = 4.dp)
+                        .clip(Fdc.R10).background(Fdc.Raised).border(1.dp, Fdc.Warning.copy(alpha = 0.5f), Fdc.R10)
+                        .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("⚠ $text", color = Fdc.Warning, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    ToolButton(FdcIcons.Close, description = "Chiudi") { AiEngine.dismissNotice() }
+                }
+            }
+        }
         if (modelReady && !state.showSettings && !state.showChats) Composer(state, onClick = ::keyboard)
     }
 }
