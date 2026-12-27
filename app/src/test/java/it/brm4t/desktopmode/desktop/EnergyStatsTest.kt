@@ -103,10 +103,34 @@ class EnergyStatsTest {
             row(i * 60_000L, uah = (ma * 1000 / 60).toLong(), tags = tags)
         }
         val extra = EnergyStats.extraCosts(rows)
-        assertEquals(300.0, extra.getValue("cast:cavo"), 15.0)
-        assertEquals(200.0, extra.getValue("app:firebrowser"), 15.0)
-        assertEquals(15.0, extra.getValue("kde"), 10.0)
+        assertEquals(300.0, extra.getValue("cast:cavo").ma, 15.0)
+        assertEquals(200.0, extra.getValue("app:firebrowser").ma, 15.0)
+        assertEquals(15.0, extra.getValue("kde").ma, 10.0)
         assertTrue("il desktop vuoto è il riferimento", "app:desktop" !in extra)
+        // Con tanti dati e funzioni indipendenti le stime grandi sono sicure, e il margine contiene il valore vero.
+        assertTrue(!extra.getValue("cast:cavo").uncertain)
+        assertTrue(!extra.getValue("app:firebrowser").uncertain)
+        assertTrue(extra.getValue("cast:cavo").marginMa < 30)
+    }
+
+    @Test
+    fun funzioniSempreInsiemeDannoDatiInsufficienti() {
+        // Come browser e KDE nei dati veri: quasi sempre accesi insieme, un minuto a testa da soli.
+        // Insieme costano +300 mA, ma come dividerli non si sa: il margine deve essere più grande della stima.
+        val rnd = Random(3)
+        val rows = (0 until 200).map { i ->
+            val both = i in 50 until 110
+            val webOnly = i == 110
+            val kdeOnly = i == 111
+            val tags = buildMap {
+                if (both || webOnly) put("web", 60)
+                if (both || kdeOnly) put("kde", 60)
+            }
+            val ma = 300.0 + (if (both) 300.0 else if (webOnly || kdeOnly) 150.0 else 0.0) + rnd.nextDouble(-120.0, 120.0)
+            row(i * 60_000L, uah = (ma * 1000 / 60).toLong(), tags = tags)
+        }
+        val extra = EnergyStats.extraCosts(rows)
+        assertTrue(extra.getValue("web").uncertain || extra.getValue("kde").uncertain)
     }
 
     @Test
@@ -127,9 +151,9 @@ class EnergyStatsTest {
             row(i * 60_000L, uah = if (low) 30_000 else 10_000, tags = if (kde) mapOf("kde" to 60) else emptyMap())
                 .copy(level = if (low) 15 else 60)
         }
-        assertEquals(0.0, EnergyStats.extraCosts(rows).getValue("kde"), 1.0)
+        assertEquals(0.0, EnergyStats.extraCosts(rows).getValue("kde").ma, 1.0)
         // Livello sconosciuto: le righe restano, e allora KDE sembra costare (+600 mA in media).
-        assertEquals(600.0, EnergyStats.extraCosts(rows.map { it.copy(level = -1) }).getValue("kde"), 30.0)
+        assertEquals(600.0, EnergyStats.extraCosts(rows.map { it.copy(level = -1) }).getValue("kde").ma, 30.0)
     }
 
     @Test

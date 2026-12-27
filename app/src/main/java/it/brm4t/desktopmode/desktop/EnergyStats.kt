@@ -104,6 +104,12 @@ internal data class EnergySummary(
     val avgMilliAmps: Double? get() = if (batterySeconds >= 60) usedMah / (batterySeconds / 3600.0) else null
 }
 
+/** Costo aggiuntivo stimato di una funzione (mA) e margine d'errore (± mA, circa al 95%). */
+internal data class ExtraCost(val ma: Double, val marginMa: Double) {
+    /** Il margine è più grande del valore: non si può dire nemmeno se costa qualcosa. */
+    val uncertain: Boolean get() = marginMa >= abs(ma)
+}
+
 internal object EnergyStats {
     /** Tra due righe più di così = sessioni diverse. */
     const val SESSION_GAP_MS = 3 * 60_000L
@@ -184,10 +190,15 @@ internal object EnergyStats {
      * nella "base"). Le app in primo piano sono confrontate con [REFERENCE_TAG] (il desktop vuoto),
      * che resta fuori: le quote delle app sommano a 1 e altrimenti non si distinguerebbero dalla base.
      * Restano fuori anche i minuti con la batteria sotto [LOW_BATTERY_LEVEL]. Vuota se i dati non bastano.
+     *
+     * Ogni costo ha il suo margine d'errore ([ExtraCost.marginMa]): con funzioni quasi sempre accese insieme
+     * (es. browser e KDE) la regressione divide il costo a caso tra le due e ne esce anche un costo negativo,
+     * che non ha senso fisico; il margine lo fa vedere invece di mostrare un numero falsamente preciso.
      */
-    fun extraCosts(rows: List<EnergyRow>, minMinutes: Double = MIN_MINUTES_FOR_EXTRA): Map<String, Double> {
+    fun extraCosts(rows: List<EnergyRow>, minMinutes: Double = MIN_MINUTES_FOR_EXTRA): Map<String, ExtraCost> {
         // Livello sconosciuto (-1) = la riga si tiene.
         val usable = rows.filter { !it.charging && it.durSec >= 30 && (it.level < 0 || it.level >= LOW_BATTERY_LEVEL) }
+            .sortedBy { it.startMs }
         if (usable.size < 2 * minMinutes) return emptyMap()
         val on = HashMap<String, Double>()
         for (r in usable) for (t in r.tags.keys) on[t] = (on[t] ?: 0.0) + r.share(t) * r.durSec / 60.0
@@ -202,8 +213,10 @@ internal object EnergyStats {
         val y = DoubleArray(p)
         var wSum = 0.0
         val x = DoubleArray(p)
+        // Peso = minuti: così la somma dei pesi conta i minuti, che servono per l'errore.
+        val xOf = { r: EnergyRow -> DoubleArray(p) { i -> if (i == 0) 1.0 else r.share(tags[i - 1]) } }
         for (r in usable) {
-            val w = r.durSec.toDouble()
+            val w = r.durSec / 60.0
             wSum += w
             x[0] = 1.0
             tags.forEachIndexed { i, t -> x[i + 1] = r.share(t) }
@@ -214,8 +227,32 @@ internal object EnergyStats {
             }
         }
         for (i in 1 until p) a[i][i] += 1e-3 * wSum
-        val b = solve(a, y) ?: return emptyMap()
-        return tags.withIndex().associate { (i, t) -> t to b[i + 1] }
+        val b = solve(a.map { it.copyOf() }.toTypedArray(), y.copyOf()) ?: return emptyMap()
+
+        // Errore: varianza dei residui × diagonale di (XᵀWX)⁻¹. I minuti di fila non sono indipendenti
+        // (stessa luminosità, stesso contenuto, contatore a passi di 1 mAh): con la correlazione tra minuti
+        // consecutivi (AR(1)) la varianza si allarga di (1+ρ)/(1−ρ), altrimenti il margine sarebbe ottimista.
+        val res = usable.map { r -> val xr = xOf(r); r.milliAmps - (0 until p).sumOf { xr[it] * b[it] } }
+        var rss = 0.0
+        usable.forEachIndexed { i, r -> rss += r.durSec / 60.0 * res[i] * res[i] }
+        val dof = wSum - p
+        if (dof <= 1) return emptyMap()
+        val sigma2 = rss / dof
+        var num = 0.0
+        var den = 0.0
+        for (i in 1 until usable.size) {
+            if (usable[i].startMs - usable[i - 1].endMs > SESSION_GAP_MS) continue
+            num += res[i] * res[i - 1]
+            den += res[i - 1] * res[i - 1]
+        }
+        val rho = if (den > 0) (num / den).coerceIn(0.0, 0.9) else 0.0
+        val inflate = (1 + rho) / (1 - rho)
+        return tags.withIndex().associate { (i, t) ->
+            val e = DoubleArray(p).also { it[i + 1] = 1.0 }
+            val inv = solve(a.map { it.copyOf() }.toTypedArray(), e)?.get(i + 1) ?: Double.NaN
+            val se = kotlin.math.sqrt(sigma2 * inflate * inv.coerceAtLeast(0.0))
+            t to ExtraCost(b[i + 1], if (se.isNaN()) Double.POSITIVE_INFINITY else 2 * se)
+        }
     }
 
     /** Eliminazione di Gauss con pivot parziale; null se il sistema è singolare. */

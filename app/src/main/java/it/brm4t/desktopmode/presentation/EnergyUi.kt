@@ -236,15 +236,29 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                 color = EMuted, fontSize = 12.sp,
             )
         } else {
-            extra.entries.sortedByDescending { it.value }.forEach { (tag, ma) ->
+            // Prima le stime sicure (dalla più costosa), poi "≈ 0", in fondo quelle senza dati bastanti.
+            extra.entries.sortedWith(
+                compareBy<Map.Entry<String, it.brm4t.desktopmode.desktop.ExtraCost>> { if (it.value.uncertain) 2 else if (it.value.ma < 0) 1 else 0 }
+                    .thenByDescending { it.value.ma },
+            ).forEach { (tag, c) ->
+                val text = when {
+                    c.uncertain -> "dati insufficienti"
+                    // Un costo negativo non ha senso fisico: vuol dire che non si vede differenza.
+                    c.ma < 0 -> "≈ 0 (nessun costo misurabile)"
+                    capacity > 0 -> "+${pct(c.ma / capacity * 100)} ± ${pct(c.marginMa / capacity * 100)}/ora (${c.ma.roundToInt()} mA)"
+                    else -> "+${c.ma.roundToInt()} ± ${c.marginMa.roundToInt()} mA"
+                }
                 Row {
                     Text(label(tag), color = EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text((if (ma >= 0) "+" else "−") + perHour(kotlin.math.abs(ma)), color = EText, fontSize = 12.sp)
+                    Text(text, color = if (c.uncertain) EMuted else EText, fontSize = 12.sp)
                 }
             }
             Text(
                 "Confronta i minuti a batteria con e senza ogni funzione, a parità delle altre (ultimi " +
-                    "${EnergyRecorder.KEEP_DAYS} giorni). Le app sono confrontate con il desktop senza finestre.",
+                    "${EnergyRecorder.KEEP_DAYS} giorni, senza i minuti sotto il ${EnergyStats.LOW_BATTERY_LEVEL}%). " +
+                    "Le app sono confrontate con il desktop senza finestre. \"±\" = margine d'errore; " +
+                    "\"dati insufficienti\" = il margine è più grande della stima, di solito perché la funzione " +
+                    "è stata quasi sempre accesa insieme a un'altra: si chiarisce con qualche giorno d'uso.",
                 color = EMuted, fontSize = 11.sp,
             )
         }
