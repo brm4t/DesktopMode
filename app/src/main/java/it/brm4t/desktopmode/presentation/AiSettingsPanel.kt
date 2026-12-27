@@ -122,6 +122,17 @@ fun AiSettingsPanel(controller: PresentationController, modifier: Modifier = Mod
             }
         }
 
+        Group(
+            "Internet",
+            "L'assistente può cercare il meteo (Open-Meteo), su Wikipedia e sul web (DuckDuckGo), e leggere le pagine trovate. " +
+                "A quei servizi arrivano solo le parole cercate, non la chat. Solo lettura: non apre app e non tocca i file.",
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppChip("Attivo", AiSettings.internet) { AiSettings.chooseInternet(true) }
+                AppChip("Spento", !AiSettings.internet) { AiSettings.chooseInternet(false) }
+            }
+        }
+
         Group("Istruzioni per l'assistente", "Valgono per ogni chat, dalla prossima domanda. Esempio: «Rispondi breve, dammi del tu, mi chiamo Boris».") {
             var editing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
             val target = remember {

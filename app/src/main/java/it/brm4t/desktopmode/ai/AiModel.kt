@@ -71,4 +71,14 @@ internal object AiText {
     /** Parole al secondo dopo [millis] ms di scrittura (0 se troppo presto per dirlo). */
     fun wordsPerSecond(text: String, millis: Long): Double =
         if (millis < 200) 0.0 else words(text) * 1000.0 / millis
+
+    /**
+     * "Oggi è sabato 27 dicembre 2026." per le istruzioni di sistema: il modello non sa la data,
+     * e senza non capisce "domani" né se una notizia è recente.
+     */
+    fun today(date: java.time.LocalDate = java.time.LocalDate.now()): String {
+        val it = java.util.Locale.ITALIAN
+        return "Oggi è ${date.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, it)} " +
+            "${date.dayOfMonth} ${date.month.getDisplayName(java.time.format.TextStyle.FULL, it)} ${date.year}."
+    }
 }

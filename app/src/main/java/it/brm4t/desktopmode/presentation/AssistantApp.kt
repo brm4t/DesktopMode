@@ -56,6 +56,7 @@ import it.brm4t.desktopmode.ai.AiModel
 import it.brm4t.desktopmode.ai.AiSettings
 import it.brm4t.desktopmode.ai.ChatTurn
 import it.brm4t.desktopmode.ai.AiText
+import it.brm4t.desktopmode.ai.AiTools
 import it.brm4t.desktopmode.ai.DownloadMath
 import it.brm4t.desktopmode.desktop.TextTarget
 import it.brm4t.desktopmode.ui.FdcIcons
@@ -83,7 +84,7 @@ private val SUGGESTIONS = listOf(
     "Scrivimi una mail" to "per spostare la riunione a lunedì",
     "Spiegami in parole semplici" to "cos'è l'inflazione",
     "Traduci in inglese" to "«Arrivo tra dieci minuti, scusa il ritardo»",
-    "Dammi tre idee" to "per una cena con amici vegetariani",
+    "Che tempo farà domani" to "a Milano",
 )
 
 /**
@@ -91,8 +92,10 @@ private val SUGGESTIONS = listOf(
  * ritrova riaprendo l'app (il modello la rilegge alla prima domanda).
  */
 class AssistantState {
-    class Msg(val user: Boolean, text: String = "") {
+    class Msg(val user: Boolean, text: String = "", tools: List<String> = emptyList()) {
         var text by mutableStateOf(text)
+        /** Strumenti internet usati per la risposta ("☁ Meteo · Milano"), mostrati sopra il testo. */
+        var tools by mutableStateOf(tools)
         /** Risposta finita (anche interrotta): compaiono Copia, In Note, Rigenera e la velocità. */
         var done by mutableStateOf(true)
         var stopped by mutableStateOf(false)
@@ -108,7 +111,7 @@ class AssistantState {
         // La chat unica della build 271 diventa la prima chat dell'elenco.
         val legacy = AiSettings.takeLegacyChat()
         if (legacy.isNotEmpty()) AiChats.save(chatId, legacy)
-        AiChats.load(chatId).forEach { add(Msg(it.user, it.text)) }
+        AiChats.load(chatId).forEach { add(Msg(it.user, it.text, it.tools)) }
         AiSettings.currentChat = chatId
     }
     /** Elenco delle chat aperto al posto della chat. */
@@ -142,7 +145,7 @@ class AssistantState {
         ask(question, turns().dropLast(1))
     }
 
-    private fun turns() = messages.filter { it.text.isNotEmpty() }.map { ChatTurn(it.user, it.text) }
+    private fun turns() = messages.filter { it.text.isNotEmpty() }.map { ChatTurn(it.user, it.text, it.tools) }
 
     private fun ask(text: String, history: List<ChatTurn>) {
         val reply = Msg(user = false).apply { done = false }
@@ -156,6 +159,8 @@ class AssistantState {
             try {
                 AiEngine.chat(text, history).collect { piece ->
                     if (first == 0L) first = System.currentTimeMillis()
+                    // Gli strumenti si usano prima di scrivere: al primo pezzo ci sono già tutti (o quasi).
+                    if (reply.tools.isEmpty()) reply.tools = AiTools.usedNow()
                     reply.text += piece
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -165,6 +170,8 @@ class AssistantState {
                 reply.failed = true
                 reply.info = e.message ?: "Errore del modello"
             } finally {
+                // Solo se la risposta è partita: una domanda annullata in coda non ha usato niente.
+                if (first != 0L || reply.failed) reply.tools = AiTools.usedNow()
                 val wps = if (first == 0L) 0.0 else AiText.wordsPerSecond(reply.text, System.currentTimeMillis() - first)
                 if (!reply.failed) {
                     reply.info = buildString {
@@ -206,7 +213,7 @@ class AssistantState {
         chatId = id
         AiSettings.currentChat = id
         messages.clear()
-        turns.forEach { messages.add(Msg(it.user, it.text)) }
+        turns.forEach { messages.add(Msg(it.user, it.text, it.tools)) }
         showSettings = false
         showChats = false
         // Conversazione nel modello vuota: la prossima domanda la ricrea con questi messaggi.
@@ -536,9 +543,15 @@ private fun AiReply(m: AssistantState.Msg, context: Context, onNotes: () -> Unit
         }
         Spacer(Modifier.size(12.dp))
         Column(Modifier.weight(1f)) {
+            if (m.tools.isNotEmpty()) {
+                Text(m.tools.joinToString("   "), color = Fdc.Text3, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+            }
             when {
                 m.text.isEmpty() && !m.done -> Text(
-                    if (AiEngine.status == AiEngine.Status.LOADING) "Carico il modello…" else "Penso…",
+                    when {
+                        AiEngine.status == AiEngine.Status.LOADING -> "Carico il modello…"
+                        else -> AiTools.activity ?: "Penso…"
+                    },
                     color = Fdc.Text3, fontSize = 14.sp,
                 )
                 m.text.isNotEmpty() -> Text(markdownLite(m.text + if (m.done) "" else " ▍"), color = Fdc.Text, fontSize = 14.sp, lineHeight = 22.sp)

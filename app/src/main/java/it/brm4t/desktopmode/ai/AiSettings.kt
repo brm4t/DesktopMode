@@ -35,6 +35,9 @@ object AiSettings {
     /** Istruzioni dell'utente aggiunte a quelle di base (vuote = nessuna). */
     var instructions by mutableStateOf("")
         private set
+    /** true = la chat può usare gli strumenti internet ([AiTools]: meteo, Wikipedia, ricerca, pagine). */
+    var internet by mutableStateOf(true)
+        private set
 
     fun init(p: SharedPreferences) {
         if (prefs != null) return
@@ -43,6 +46,15 @@ object AiSettings {
         unloadMinutes = p.getInt(KEY_UNLOAD, 5)
         style = Style.entries.getOrNull(p.getInt(KEY_STYLE, Style.BALANCED.ordinal)) ?: Style.BALANCED
         instructions = p.getString(KEY_INSTRUCTIONS, "").orEmpty()
+        internet = p.getBoolean(KEY_INTERNET, true)
+    }
+
+    fun chooseInternet(value: Boolean) {
+        if (value == internet) return
+        internet = value
+        prefs?.edit()?.putBoolean(KEY_INTERNET, value)?.apply()
+        // Gli strumenti si danno alla conversazione quando nasce: si ricrea alla prossima domanda.
+        AiEngine.configChanged()
     }
 
     fun chooseGpu(value: Boolean) {
@@ -94,13 +106,17 @@ object AiSettings {
     private const val KEY_UNLOAD = "ai_unload_minutes"
     private const val KEY_STYLE = "ai_style"
     private const val KEY_INSTRUCTIONS = "ai_instructions"
+    private const val KEY_INTERNET = "ai_internet"
     private const val KEY_CHAT = "ai_chat"
     private const val KEY_CURRENT = "ai_chat_current"
     const val MAX_INSTRUCTIONS = 600
 }
 
-/** Un messaggio della chat: dell'utente o del modello. */
-data class ChatTurn(val user: Boolean, val text: String)
+/**
+ * Un messaggio della chat: dell'utente o del modello. [tools] = strumenti usati per la risposta
+ * ("☁ Meteo · Milano"), solo da mostrare: al modello non si ridanno.
+ */
+data class ChatTurn(val user: Boolean, val text: String, val tools: List<String> = emptyList())
 
 /** Chat ↔ JSON e taglio della cronologia per il modello (logica pura, testata sul PC). */
 internal object ChatTurns {
@@ -115,7 +131,9 @@ internal object ChatTurns {
     const val MAX_CONTEXT_CHARS = 8_000
 
     fun encode(turns: List<ChatTurn>): String = JSONArray().apply {
-        turns.takeLast(MAX_SAVED).forEach { put(JSONObject().put("u", it.user).put("t", it.text)) }
+        turns.takeLast(MAX_SAVED).forEach { t ->
+            put(JSONObject().put("u", t.user).put("t", t.text).apply { if (t.tools.isNotEmpty()) put("s", JSONArray(t.tools)) })
+        }
     }.toString()
 
     fun decode(json: String?): List<ChatTurn> {
@@ -125,7 +143,8 @@ internal object ChatTurns {
             (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
                 val t = o.optString("t")
-                if (t.isEmpty()) null else ChatTurn(o.optBoolean("u"), t)
+                val tools = o.optJSONArray("s")?.let { s -> (0 until s.length()).map { s.optString(it) }.filter { it.isNotEmpty() } }.orEmpty()
+                if (t.isEmpty()) null else ChatTurn(o.optBoolean("u"), t, tools)
             }
         }.getOrDefault(emptyList())
     }

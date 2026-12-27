@@ -17,6 +17,7 @@ import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.SamplerConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -132,6 +133,7 @@ object AiEngine {
     fun chat(text: String, history: List<ChatTurn>): Flow<String> = flow { lock.withLock {
         ensureLoaded()
         idleJob?.cancel()
+        AiTools.begin()
         if (configDirty || knownTurns != history.size) rebuild(history)
         val t0 = System.nanoTime()
         var first = 0L
@@ -142,8 +144,8 @@ object AiEngine {
             try {
                 stream(text, sb) { if (first == 0L) first = System.nanoTime(); emit(it) }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                // Chi ascoltava se n'è andato (finestra chiusa): il modello smette di scrivere.
-                runCatching { conversation?.cancelProcess() }
+                // Chi ascoltava se n'è andato (finestra chiusa, Ferma): il modello smette di scrivere.
+                conversation?.let { cancelGeneration(it) }
                 throw e
             } catch (e: Exception) {
                 // La GPU può "caricarsi" bene e rompersi alla prima risposta (OpenCL mancante):
@@ -213,8 +215,30 @@ object AiEngine {
 
     /** Interrompe la risposta in corso (si può chiamare da qualunque thread). */
     fun stop() {
+        // Gli strumenti chiamati dopo non vanno più in rete (rispondono subito "fermata").
+        AiTools.aborted = true
         // cancelProcess è fatto per essere chiamato mentre il thread del modello è occupato.
         if (generating) runCatching { active?.cancelProcess() }
+    }
+
+    /**
+     * Ferma la risposta di [conv] anche se in quel momento uno strumento (meteo, pagina web…) sta
+     * aspettando la rete: finito lo strumento la libreria fa ripartire il modello da sola, quindi
+     * si aspetta che finisca (le chiamate hanno un timeout) e lo si ferma di nuovo. Così la
+     * conversazione è davvero libera quando la prossima domanda prende [lock].
+     */
+    private suspend fun cancelGeneration(conv: Conversation) = withContext(NonCancellable) {
+        AiTools.aborted = true
+        runCatching { conv.cancelProcess() }
+        var waited = 0L
+        while (AiTools.running && waited < 30_000) {
+            delay(50)
+            waited += 50
+        }
+        if (waited > 0) {
+            delay(150)
+            runCatching { conv.cancelProcess() }
+        }
     }
 
     /** true mentre il modello sta scrivendo (chat o mini-app). */
@@ -317,13 +341,26 @@ object AiEngine {
         throw IllegalStateException(lastError, last)
     }
 
+    /**
+     * La conversazione della chat. Con internet attivo ha gli strumenti di [AiTools], eseguiti
+     * dalla libreria stessa (il risultato torna al modello e la risposta continua nello stream).
+     * Le richieste delle mini-app ([ask]) restano senza strumenti.
+     */
     private fun conversationConfig(history: List<ChatTurn>): ConversationConfig {
         val style = AiSettings.style
         val extra = AiSettings.instructions.trim()
+        val internet = AiSettings.internet
+        val system = buildString {
+            append(DEFAULT_SYSTEM).append(' ').append(AiText.today())
+            if (internet) append("\n\n").append(AiTools.SYSTEM_HINT)
+            if (extra.isNotEmpty()) append("\n\nIstruzioni dell'utente: ").append(extra)
+        }
         return ConversationConfig(
-            systemInstruction = Contents.of(if (extra.isEmpty()) DEFAULT_SYSTEM else "$DEFAULT_SYSTEM\n\nIstruzioni dell'utente: $extra"),
+            systemInstruction = Contents.of(system),
             initialMessages = history.map { if (it.user) Message.user(it.text) else Message.model(it.text) },
+            tools = if (internet) AiTools.providers() else emptyList(),
             samplerConfig = SamplerConfig(topK = style.topK, topP = 0.95, temperature = style.temperature),
+            automaticToolCalling = true,
         )
     }
 
