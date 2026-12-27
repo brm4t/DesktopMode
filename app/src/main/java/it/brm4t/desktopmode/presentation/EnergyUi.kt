@@ -61,7 +61,7 @@ private const val MAX_LINES = 15
 
 /** Etichette tecniche, utili nei conti ma non nella descrizione di una sessione. */
 private val QUIET_TAGS = setOf(
-    "phone", "phone:trackpad", "phone:desktop", "phone:other", "phone:dark", "phone:locked", "phone:off", "ai:loaded", "monitor2",
+    "phone", "phone:trackpad", "phone:other", "phone:dark", "phone:locked", "phone:off", "ai:loaded", "monitor2",
 )
 
 /** App che girano in GeckoView: la CPU del browser va a loro. */
@@ -351,8 +351,11 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
         val day = remember { SimpleDateFormat("dd/MM HH:mm", Locale.ITALY) }
         val hour = remember { SimpleDateFormat("HH:mm", Locale.ITALY) }
         (if (allSessions) sessions else sessions.take(6)).forEach { (s, sum) ->
-            val what = sum.tags.asSequence().filter { it.tag !in QUIET_TAGS }.sortedByDescending { it.seconds }
-                .take(3).joinToString(", ") { label(it.tag) }.ifEmpty { "Telefono" }
+            // Prima dove si vedeva il desktop (è quello che distingue le sessioni), poi le funzioni più usate.
+            val where = s.firstNotNullOfOrNull { EnergyStats.connection(it) }
+            val used3 = sum.tags.filter { it.tag !in QUIET_TAGS && it.tag != where }.sortedByDescending { it.seconds }
+                .take(3).map { it.tag }
+            val what = (listOfNotNull(where) + used3).joinToString(", ") { label(it) }.ifEmpty { "Telefono" }
             val use = when {
                 sum.avgMilliAmps != null -> "${used(sum.usedMah)}, ${perHour(sum.avgMilliAmps!!)}"
                 else -> "in carica"

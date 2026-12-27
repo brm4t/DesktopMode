@@ -127,6 +127,18 @@ class EnergyStatsTest {
     }
 
     @Test
+    fun sessioneNuovaDalDesktopSulTelefonoAlMonitor() {
+        val phone = mapOf("phone:desktop" to 60, "app:tasks" to 60)
+        val launcher = mapOf("phone" to 60)
+        val cast = mapOf("phone:trackpad" to 60, "cast:altro" to 60)
+        val rows = listOf(phone, launcher, phone, cast, cast, phone).mapIndexed { i, t -> row(i * 60_000L, tags = t) }
+        assertEquals(listOf(3, 2, 1), EnergyStats.sessions(rows).map { it.size })
+        // Desktop sul telefono e nel browser insieme: conta sempre il browser, senza saltare dall'uno all'altro.
+        assertEquals("web", EnergyStats.connection(mapOf("phone:desktop" to 1, "web" to 1)))
+        assertNull(EnergyStats.connection(launcher))
+    }
+
+    @Test
     fun batteriaScesaMentreNonSiRegistrava() {
         val min = 60_000L
         fun r(start: Long, level: Int, charging: Boolean = false) =

@@ -203,15 +203,19 @@ internal object EnergyStats {
     }
 
     /**
-     * Collegamento principale di un minuto: l'etichetta "cast:…" o "web" attiva più a lungo; null se il
-     * desktop non era su nessuno schermo (solo telefono).
+     * Dove si vedeva il desktop in un minuto: l'etichetta "cast:…", "web" o "phone:desktop" (aperto sul
+     * telefono) attiva più a lungo; null se non era su nessuno schermo (launcher, altre app).
      */
-    internal fun connection(row: EnergyRow): String? =
-        row.tags.filterKeys { it.startsWith("cast:") || it == "web" }.maxByOrNull { it.value }?.key
+    internal fun connection(row: EnergyRow): String? = connection(row.tags)
+
+    /** Come sopra da etichetta → secondi. A parità vince lo schermo esterno, poi l'ordine alfabetico. */
+    internal fun connection(tags: Map<String, Int>): String? =
+        tags.entries.filter { it.key.startsWith("cast:") || it.key == "web" || it.key == "phone:desktop" }
+            .maxWithOrNull(compareBy({ it.value }, { it.key != "phone:desktop" }, { it.key }))?.key
 
     /**
      * Righe consecutive (pause fino a [SESSION_GAP_MS]) = una sessione. In ordine di tempo.
-     * Se cambia il collegamento (es. da Miracast al cavo) comincia una sessione nuova, così i consumi di
+     * Se cambia il collegamento (es. da Miracast al cavo, o dal telefono a un monitor) comincia una sessione nuova, così i consumi di
      * collegamenti diversi non si mescolano; i minuti col solo telefono restano nella sessione in corso.
      */
     fun sessions(rows: List<EnergyRow>): List<List<EnergyRow>> {

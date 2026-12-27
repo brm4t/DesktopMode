@@ -86,6 +86,9 @@ object EnergyRecorder {
     private var minuteStartElapsed = 0L
     private var lastTick = 0L
     private val tagSec = HashMap<String, Int>()
+    /** Etichette dell'ultimo giro, e ultimo collegamento visto nel minuto in corso. */
+    private var lastTags: Set<String> = emptySet()
+    private var minuteConnection: String? = null
     /** Righe non ancora scritte (le tocca solo il thread principale). */
     private val pending = mutableListOf<EnergyRow>()
 
@@ -143,7 +146,14 @@ object EnergyRecorder {
         lastTick = now
         val tags = if (inUse(ctx)) currentTags(ctx) else null
         if (tags == null || gap > MAX_GAP_MS) {
-            // Fermi, o il telefono ha dormito: il minuto a metà non si sa a chi dare.
+            // Appena usciti dall'app: il minuto a metà si salva se è abbastanza lungo, altrimenti una prova
+            // breve (es. desktop simulato per mezzo minuto) non lascerebbe traccia.
+            if (gap <= MAX_GAP_MS && base != null && now - minuteStartElapsed >= MIN_REFRESH_SEC * 1000L) {
+                addTime(lastTags, gap)
+                closeMinute(ctx, now)
+                flush()
+            }
+            // Fermi, o il telefono ha dormito: il resto non si sa a chi darlo.
             resetMinute()
             if (tags == null) return
         }
@@ -151,12 +161,34 @@ object EnergyRecorder {
             base = withContext(Dispatchers.IO) { readCounters(ctx) }
             minuteStartWall = System.currentTimeMillis()
             minuteStartElapsed = now
+            lastTags = tags
+            minuteConnection = connectionOf(tags)
             return
         }
-        // Il tratto dall'ultimo giro va alle funzioni attive adesso (si sbaglia al massimo di 10 s).
-        val sec = (gap / 1000).toInt()
+        record(ctx, now, gap, tags, MINUTE_MS)
+    }
+
+    private fun connectionOf(tags: Set<String>): String? = EnergyStats.connection(tags.associateWith { 1 })
+
+    private fun addTime(tags: Set<String>, gapMs: Long) {
+        val sec = (gapMs / 1000).toInt()
         tags.forEach { tagSec[it] = (tagSec[it] ?: 0) + sec }
-        if (now - minuteStartElapsed >= MINUTE_MS) closeMinute(ctx, now)
+    }
+
+    /**
+     * Aggiunge il tratto dall'ultimo giro al minuto in corso e lo chiude se dura almeno [minMs].
+     * Il tratto va alle funzioni attive adesso (si sbaglia al massimo di 10 s). Se però il desktop è passato
+     * su un altro schermo il minuto si chiude lì, col tratto alle funzioni di prima: una riga metà telefono
+     * e metà monitor contava per il più lungo dei due, e la sessione nuova non cominciava.
+     */
+    private suspend fun record(ctx: Context, now: Long, gap: Long, tags: Set<String>, minMs: Long) {
+        val conn = connectionOf(tags)
+        val moved = conn != null && minuteConnection != null && conn != minuteConnection
+        val split = moved && now - minuteStartElapsed >= MIN_REFRESH_SEC * 1000L
+        addTime(if (split) lastTags else tags, gap)
+        lastTags = tags
+        if (conn != null) minuteConnection = conn
+        if (split || now - minuteStartElapsed >= minMs) closeMinute(ctx, now)
     }
 
     private suspend fun closeMinute(ctx: Context, now: Long) {
@@ -208,9 +240,7 @@ object EnergyRecorder {
                 val tags = if (gap <= MAX_GAP_MS && inUse(ctx)) currentTags(ctx) else null
                 if (tags != null) {
                     lastTick = now
-                    val sec = (gap / 1000).toInt()
-                    tags.forEach { tagSec[it] = (tagSec[it] ?: 0) + sec }
-                    if (now - minuteStartElapsed >= MIN_REFRESH_SEC * 1000L) closeMinute(ctx, now)
+                    record(ctx, now, gap, tags, MIN_REFRESH_SEC * 1000L)
                 }
             }
             revision++
