@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import it.brm4t.desktopmode.shizuku.ShizukuShell
 import kotlinx.coroutines.Dispatchers
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -391,21 +392,35 @@ object AiEngine {
         }
         // Con poca RAM libera il caricamento farebbe chiudere l'app dal sistema: meglio dirlo.
         val variant = AiModel.variant
-        val free = memory().availMem
+        var free = memory().availMem
+        var cleaned = false
+        if (free < variant.minFreeRam && ShizukuShell.ready) {
+            // Le app in background (Facebook & c.) tengono RAM che il sistema libera solo quando è già
+            // tardi: con Shizuku si chiudono prima, come «pulisci» nelle app recenti. Le app in primo
+            // piano, i servizi e il desktop restano.
+            val before = free
+            ShizukuShell.exec("am kill-all", 10_000)
+            delay(1_500)
+            free = memory().availMem
+            cleaned = true
+            Log.i(TAG, "App in background chiuse per ${variant.label}: liberi da ${before / 1_000_000} a ${free / 1_000_000} MB")
+        }
         if (free < variant.minFreeRam) {
             Log.w(TAG, "${variant.label} non caricato: ${free / 1_000_000} MB liberi, ne servono ${variant.minFreeRam / 1_000_000}")
             error(
                 String.format(
                     java.util.Locale.ITALY,
-                    "Memoria libera insufficiente per %s: servono circa %.1f GB, liberi %.1f GB. Chiudi qualche app%s.",
+                    "Memoria libera insufficiente per %s: servono circa %.1f GB, liberi %.1f GB%s. %s%s.",
                     variant.label, variant.minFreeRam / 1e9, free / 1e9,
+                    if (cleaned) " anche dopo aver chiuso le app in background" else "",
+                    if (cleaned) "Chiudi le finestre che non usi (browser, giochi)" else if (ShizukuShell.ready) "Chiudi qualche app" else "Chiudi qualche app (con Shizuku attivo lo faccio io)",
                     if (variant == AiVariant.E4B) " o scegli il modello Veloce (⚙)" else "",
                 ),
             )
         }
         status = Status.LOADING
         lastError = null
-        notice = null
+        notice = if (cleaned) "Ho chiuso le app in background per fare spazio a ${variant.label}." else null
         val path = AiDownloader.modelFile(app).path
         // Segnato prima di caricare: se il sistema chiude l'app adesso, alla ripartenza lo si sa.
         AiSettings.engineActive = variant.name

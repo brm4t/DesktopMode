@@ -35,7 +35,9 @@ enum class AiVariant(
     E4B(
         "Gemma 4 E4B", "Più bravo", "gemma-4-E4B-it.litertlm", "gemma-4-E4B-it-litert-lm", 3_486_040_064L,
         "Ragiona e scrive codice meglio, circa a metà velocità, ~3 GB di memoria (chiudi le app che non usi)",
-        maxTokens = 12_288, historyChars = 18_000, minFreeRam = 4_500_000_000L,
+        // 3,5 GB: con 4,5 non caricava mai (27/12: 4,2 GB liberi col desktop aperto). availMem non conta
+        // le app in background che il sistema chiude quando serve; con Shizuku le chiudiamo prima noi.
+        maxTokens = 12_288, historyChars = 18_000, minFreeRam = 3_500_000_000L,
     ),
     ;
 
