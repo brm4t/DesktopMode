@@ -173,12 +173,32 @@ internal object EnergyStats {
         return EnergySummary(seconds, batterySeconds, usedMah, cpuApp, cpuWeb, rx, tx, maxTemp, tags)
     }
 
-    /** Righe consecutive (pause fino a [SESSION_GAP_MS]) = una sessione. In ordine di tempo. */
+    /**
+     * Collegamento principale di un minuto: l'etichetta "cast:…" o "web" attiva più a lungo; null se il
+     * desktop non era su nessuno schermo (solo telefono).
+     */
+    internal fun connection(row: EnergyRow): String? =
+        row.tags.filterKeys { it.startsWith("cast:") || it == "web" }.maxByOrNull { it.value }?.key
+
+    /**
+     * Righe consecutive (pause fino a [SESSION_GAP_MS]) = una sessione. In ordine di tempo.
+     * Se cambia il collegamento (es. da Miracast al cavo) comincia una sessione nuova, così i consumi di
+     * collegamenti diversi non si mescolano; i minuti col solo telefono restano nella sessione in corso.
+     */
     fun sessions(rows: List<EnergyRow>): List<List<EnergyRow>> {
         val out = mutableListOf<MutableList<EnergyRow>>()
+        var current: String? = null
         for (r in rows.sortedBy { it.startMs }) {
             val last = out.lastOrNull()?.last()
-            if (last == null || r.startMs - last.endMs > SESSION_GAP_MS) out += mutableListOf(r) else out.last() += r
+            val conn = connection(r)
+            val changed = conn != null && current != null && conn != current
+            if (last == null || r.startMs - last.endMs > SESSION_GAP_MS || changed) {
+                out += mutableListOf(r)
+                current = conn
+            } else {
+                out.last() += r
+                if (conn != null) current = conn
+            }
         }
         return out
     }

@@ -161,6 +161,9 @@ fun PresentationDesktop(
             // Con la barra sempre visibile le finestre ingrandite si fermano sopra di lei.
             val barLocked = ScreenLayout.taskbarLocked && taskbarHere
             val area = IntSize(constraints.maxWidth, if (barLocked) (screenH - barPx).coerceAtLeast(1) else screenH)
+            // Schermo intero (video, Lettore, Curva): la barra si nasconde anche se è "sempre visibile",
+            // quindi la finestra prende tutta l'altezza (prima restava la fascia vuota della barra).
+            val fullArea = IntSize(constraints.maxWidth, screenH)
             val widthDp = maxWidth.value
             SideEffect {
                 screenKey?.let { k -> controller.screens.firstOrNull { it.key == k }?.areaSize = area }

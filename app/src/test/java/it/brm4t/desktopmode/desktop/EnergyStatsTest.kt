@@ -84,6 +84,21 @@ class EnergyStatsTest {
     }
 
     @Test
+    fun sessioneNuovaSeCambiaIlCollegamento() {
+        val m = { s: Int -> mapOf("cast:miracast" to s, "phone" to 60) }
+        val rows = listOf(
+            row(0, tags = mapOf("phone" to 60)), // solo telefono: si unisce a quello che viene dopo
+            row(60_000, tags = m(60)),
+            row(120_000, tags = mapOf("phone" to 60)), // pausa dal monitor: stessa sessione
+            row(180_000, tags = m(60)),
+            row(240_000, tags = mapOf("cast:miracast" to 20, "cast:cavo" to 40)), // passaggio: vince il cavo
+            row(300_000, tags = mapOf("cast:cavo" to 60)),
+            row(360_000, tags = mapOf("web" to 60)),
+        )
+        assertEquals(listOf(4, 2, 1), EnergyStats.sessions(rows).map { it.size })
+    }
+
+    @Test
     fun costoAggiuntivoRitrovato() {
         // Telefono finto: base 400 mA, il cavo aggiunge 300, il browser (rispetto al desktop vuoto) 200, KDE 15.
         val rnd = Random(7)
