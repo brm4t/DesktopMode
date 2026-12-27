@@ -303,13 +303,14 @@ internal object EnergyStats {
 
     /** Nome leggibile di un'etichetta; [appLabel] traduce gli id delle app interne. */
     fun label(tag: String, appLabel: (String) -> String): String = when {
-        tag == "cast:cavo" -> "Monitor via cavo/hub"
+        // Collegamenti: tutti finiscono in "Cast", così nella tabella si riconoscono a colpo d'occhio.
+        tag == "cast:cavo" -> "HubCast"
         tag == "cast:miracast" -> "Miracast"
-        tag == "cast:googlecast" -> "Google Cast"
-        tag == "cast:auto" -> "Android Auto"
-        tag == "cast:altro" -> "Schermo esterno"
+        tag == "cast:googlecast" -> "GoogleCast"
+        tag == "cast:auto" -> "AutoCast"
+        tag == "cast:altro" -> "Cast"
+        tag == "web" -> "BrowserCast"
         tag == "monitor2" -> "Due monitor"
-        tag == "web" -> "Desktop nel browser"
         tag == "phone" -> "Schermo del telefono acceso"
         tag == "phone:locked" -> "Telefono col lucchetto (nero)"
         tag == "phone:off" -> "Telefono girato (schermo spento)"
