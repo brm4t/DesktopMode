@@ -82,6 +82,13 @@ class CodeBlocksTest {
     }
 
     @Test
+    fun segnalazioneDiUnDifetto() {
+        val msg = MiniAppPrompt.defectRequest("  parte da 5 ore invece di 5 minuti \n")
+        assertTrue("«parte da 5 ore invece di 5 minuti»" in msg)
+        assertTrue("file completo" in msg)
+    }
+
+    @Test
     fun tipoDiChatSalvato() {
         val chat = SavedChat(ChatInfo(5, "t", 7, 1, ChatKind.MINIAPP), listOf(ChatTurn(true, "ciao")))
         assertEquals(ChatKind.MINIAPP, ChatFiles.decode(ChatFiles.encode(chat))?.info?.kind)

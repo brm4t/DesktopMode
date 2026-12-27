@@ -62,9 +62,11 @@ fun AiSettingsPanel(controller: PresentationController, modifier: Modifier = Mod
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Group("Modello", AiModel.variant.detail + ". Ognuno si scarica a parte; cambiando, quello in memoria si toglie.") {
+        // La scelta compare solo con più di un modello (oggi c'è solo E2B: E4B non stava in memoria).
+        val choice = AiVariant.entries.size > 1
+        Group("Modello", AiModel.variant.detail + if (choice) ". Ognuno si scarica a parte; cambiando, quello in memoria si toglie." else ".") {
             val downloading = AiDownloader.downloading
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (choice) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AiVariant.entries.forEach { v ->
                     val have = AiDownloader.isReady(context, v)
                     AppChip(

@@ -54,6 +54,16 @@ internal object MiniAppPrompt {
     }
 
     const val MAX_ERRORS = 5
+
+    /**
+     * Messaggio per un difetto descritto dall'utente (la mini-app gira ma fa la cosa sbagliata: niente
+     * errori JavaScript da mostrare al modello). La frase sulla causa prima del codice lo obbliga a
+     * cercarla, e «cambia solo quello» evita che riscriva l'app da capo con difetti nuovi.
+     */
+    fun defectRequest(description: String): String =
+        "La mini-app funziona ma ha questo difetto: «${description.trim()}».\n" +
+            "Trova nel codice la causa e correggila cambiando solo quello che serve; il resto lascialo com'è. " +
+            "Prima del blocco scrivi in una frase qual era la causa, poi riscrivi il file completo."
 }
 
 /** Blocchi di codice delle risposte (```lingua … ```), per salvarli come file o installarli. */

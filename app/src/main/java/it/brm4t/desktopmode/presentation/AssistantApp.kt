@@ -58,7 +58,6 @@ import it.brm4t.desktopmode.ai.ChatTurn
 import it.brm4t.desktopmode.ai.AiText
 import it.brm4t.desktopmode.ai.AiTools
 import it.brm4t.desktopmode.ai.ChatKind
-import it.brm4t.desktopmode.ai.AiVariant
 import it.brm4t.desktopmode.ai.CodeBlocks
 import it.brm4t.desktopmode.ai.MiniAppPrompt
 import android.os.Environment
@@ -159,6 +158,11 @@ class AssistantState {
         private set
     /** Pannello delle impostazioni aperto al posto della chat. */
     var showSettings by mutableStateOf(false)
+    /**
+     * «Segnala un difetto» premuto: il prossimo messaggio descrive cosa non va nella mini-app e parte
+     * con le istruzioni per correggerla ([MiniAppPrompt.defectRequest]).
+     */
+    var reportingDefect by mutableStateOf(false)
 
     // Della finestra, non della composizione: la risposta continua anche a finestra ridotta.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -169,9 +173,11 @@ class AssistantState {
         if (text.isEmpty() || busy) return
         input = ""
         selection = null
+        val question = if (reportingDefect && kind == ChatKind.MINIAPP) MiniAppPrompt.defectRequest(text) else text
+        reportingDefect = false
         val history = turns()
-        messages.add(Msg(user = true, text = text))
-        ask(text, history)
+        messages.add(Msg(user = true, text = question))
+        ask(question, history)
     }
 
     /** Rifà l'ultima risposta: stessa domanda, stessa cronologia di prima. */
@@ -256,6 +262,7 @@ class AssistantState {
         busy = false
         chatId = id
         kind = chatKind
+        reportingDefect = false
         AiSettings.currentChat = id
         messages.clear()
         turns.forEach { messages.add(Msg(it.user, it.text, it.tools)) }
@@ -409,9 +416,8 @@ fun AssistantApp(window: InternalWindow, controller: PresentationController) {
                 state.messages.isEmpty() && state.kind == ChatKind.MINIAPP -> Hero(
                     title = "Che mini-app vuoi?",
                     text = "Descrivi cosa deve fare: la scrive il modello sul telefono, poi la installi con un clic. " +
-                        "Se aperta dà errori, li vede qui e la fai correggere. Riesce bene con app piccole " +
-                        "(timer, liste, convertitori, giochini); " +
-                        if (AiModel.variant == AiVariant.E2B) "con il modello «Più bravo» (⚙) sbaglia meno." else "ci vuole qualche minuto.",
+                        "Se dà errori li vede da solo; se fa qualcosa di sbagliato, «Segnala un difetto» e " +
+                        "glielo descrivi. Riesce bene con app piccole (timer, liste, convertitori, giochini).",
                 ) {
                     Suggestions(MINIAPP_SUGGESTIONS) { state.send(it) }
                 }
@@ -763,7 +769,8 @@ private fun CodeBlockActions(b: CodeBlocks.Block, state: AssistantState, control
 
 /**
  * Sotto l'ultima mini-app scritta: «Apri» se è installata e, se aperta ha dato errori JavaScript,
- * quali sono e «Fai correggere» (il modello riceve gli errori e riscrive il file).
+ * quali sono e «Fai correggere» (il modello riceve gli errori e riscrive il file). «Segnala un
+ * difetto» serve quando gira ma fa la cosa sbagliata: lo si descrive nella riga in basso.
  */
 @Composable
 private fun MiniAppStatus(state: AssistantState, controller: PresentationController) {
@@ -772,6 +779,10 @@ private fun MiniAppStatus(state: AssistantState, controller: PresentationControl
     Column(Modifier.padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ReplyAction(FdcIcons.Play, "Apri «${app.name}»") { controller.openWebApp(app) }
+            ReplyAction(FdcIcons.Edit, if (state.reportingDefect) "Annulla segnalazione" else "Segnala un difetto") {
+                state.reportingDefect = !state.reportingDefect
+                if (state.reportingDefect) controller.requestKeyboard(AssistantTextTarget(state))
+            }
             if (errors.isEmpty()) Text("nessun errore finora", color = Fdc.Text3, fontSize = 11.sp)
         }
         if (errors.isNotEmpty()) {
@@ -816,7 +827,10 @@ private fun Composer(state: AssistantState, onClick: () -> Unit) {
             ) {
                 Box(Modifier.weight(1f).heightIn(min = 34.dp).hoverClickable(rest = Color.Transparent, hover = Color.Transparent, onClick = onClick), contentAlignment = Alignment.CenterStart) {
                     if (state.input.isEmpty() && state.selection == null) {
-                        Text("Scrivi un messaggio… (Invio manda)", color = Fdc.Text3, fontSize = 14.sp)
+                        Text(
+                            if (state.reportingDefect) "Descrivi cosa non va nella mini-app… (Invio manda)" else "Scrivi un messaggio… (Invio manda)",
+                            color = if (state.reportingDefect) Fdc.Warning else Fdc.Text3, fontSize = 14.sp,
+                        )
                     } else {
                         Text(formatEditableText(state.input, state.selection), color = Fdc.Text, fontSize = 14.sp, lineHeight = 20.sp)
                     }
