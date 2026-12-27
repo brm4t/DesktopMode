@@ -73,8 +73,10 @@ private fun android.view.ViewGroup.skipPerFrameSurfaces() {
         override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) =
             gecko.onSurfaceTextureAvailable(st, w, h)
 
-        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) =
+        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+            android.util.Log.i("FDC-Fs", "superficie ridimensionata ${w}x$h")
             gecko.onSurfaceTextureSizeChanged(st, w, h)
+        }
 
         override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean =
             gecko.onSurfaceTextureDestroyed(st)
@@ -338,6 +340,23 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
             // La pagina, con sopra le finestre di dialogo e il menu del tasto destro.
             var pageOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
             var pageSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+            // FDC-Fs (diagnosi temporanea): misure di pagina, GeckoView e superficie a schermo intero.
+            var geckoRef by remember { mutableStateOf<GeckoView?>(null) }
+            LaunchedEffect(fullscreen) {
+                repeat(3) {
+                    delay(1_000)
+                    val g = geckoRef
+                    val tv = g?.let { v -> (0 until v.childCount).map(v::getChildAt).firstOrNull { c -> c is android.view.TextureView } }
+                    val dm = g?.context?.resources?.displayMetrics
+                    android.util.Log.i(
+                        "FDC-Fs",
+                        "fullscreen=$fullscreen pagina=$pageSize origine=$pageOrigin gecko=${g?.width}x${g?.height} " +
+                            "texture=${tv?.width}x${tv?.height} figli=${g?.childCount} densitàVista=${dm?.density} " +
+                            "display=${g?.display?.displayId} finestra=${window.width}x${window.height} " +
+                            "area=${controller.areaOf(window)} immersive=${window.immersive}",
+                    )
+                }
+            }
             Box(
                 Modifier
                     .fillMaxSize()
@@ -363,7 +382,7 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                     GeckoView(geckoCtx).apply {
                         setViewBackend(GECKO_BACKEND_TEXTURE_VIEW)
                         skipPerFrameSurfaces()
-                    }
+                    }.also { geckoRef = it }
                 },
                 update = { view ->
                     val active = state.active

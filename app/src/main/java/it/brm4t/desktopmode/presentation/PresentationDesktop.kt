@@ -339,7 +339,7 @@ fun PresentationDesktop(
                         WindowFrame(
                             window = w,
                             isActive = w === top,
-                            area = area,
+                            area = if (w.immersive) fullArea else area,
                             controller = controller,
                             // FireBrowser: le schede stanno nella barra del titolo, come in Chrome.
                             titleContent = when (val s = w.state) {

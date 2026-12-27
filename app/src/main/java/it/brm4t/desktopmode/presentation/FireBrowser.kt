@@ -1184,6 +1184,7 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
 
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
                 tab.fullscreen = fullScreen
+                Log.i("FDC-Fs", "onFullScreen($fullScreen) densità motore=${FireEngine.activeDensity}")
             }
 
             override fun onCloseRequest(session: GeckoSession) {
