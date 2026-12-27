@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -115,7 +116,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (compact) 10.dp else 20.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
                 ) {
-                    if (tab != 2) RefreshRow(refreshing, refreshNow)
+                    if (tab != 2) RefreshRow(refreshing, refreshNow, if (tab == 0) memory else null)
                     when (tab) {
                         0 -> ProcessesTab(window, controller, procs, ready, ownKb) { pkg, name ->
                             scope.launch {
@@ -124,7 +125,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                                 procs = RunningApps.list()
                             }
                         }
-                        1 -> PerformanceTab(memory, ready)
+                        1 -> PerformanceTab(ready)
                         else -> EnergyPanel(controller, compact)
                     }
                     if (tab == 0) message?.let { Text(it, color = Color(0xFFE6E8EC), fontSize = 12.sp) }
@@ -134,10 +135,23 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     }
 }
 
-/** Riga in cima a Processi e Prestazioni con il tasto Aggiorna a destra. */
+/**
+ * Riga in cima a Processi e Prestazioni con il tasto Aggiorna a destra. In Processi, a sinistra, la RAM
+ * occupata: basta una scritta (prima era una scheda con la barra in Prestazioni, ma serve dove si chiudono le app).
+ */
 @Composable
-private fun RefreshRow(busy: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+private fun RefreshRow(busy: Boolean, onClick: () -> Unit, memory: RunningApps.Memory? = null) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (memory != null) {
+            val used = (memory.totalMb - memory.availableMb).coerceAtLeast(0)
+            Text(
+                "RAM occupata: ${"%.1f".format(used / 1024f)} GB di ${"%.1f".format(memory.totalMb / 1024f)} GB" +
+                    if (memory.low) " — memoria quasi esaurita" else "",
+                color = if (memory.low) Color(0xFFFF8A80) else Color(0xFFE6E8EC),
+                fontSize = 13.sp,
+            )
+        }
+        Spacer(Modifier.weight(1f))
         SmallButton(if (busy) "Aggiorno…" else "Aggiorna", onClick)
     }
 }
@@ -173,31 +187,10 @@ internal fun TabBar(selected: Int, compact: Boolean, tabs: List<String> = TABS, 
     }
 }
 
-/** Scheda Prestazioni: memoria e stato del telefono (temperature, batteria). */
+/** Scheda Prestazioni: stato del telefono (temperature, batteria). */
 @Composable
-private fun PerformanceTab(memory: RunningApps.Memory, ready: Boolean) {
-        // Memoria del telefono.
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Card).padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val used = (memory.totalMb - memory.availableMb).coerceAtLeast(0)
-            Text("Memoria", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "In uso: ${"%.1f".format(used / 1024f)} GB di ${"%.1f".format(memory.totalMb / 1024f)} GB" +
-                    if (memory.low) " — memoria quasi esaurita" else "",
-                color = if (memory.low) Color(0xFFFF8A80) else Color(0xFFE6E8EC),
-                fontSize = 13.sp,
-            )
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0xFF2E3138))) {
-                val f = if (memory.totalMb > 0) used.toFloat() / memory.totalMb else 0f
-                Box(
-                    Modifier.fillMaxWidth(f.coerceIn(0f, 1f)).height(8.dp)
-                        .background(if (f > 0.85f) Color(0xFFFF8A80) else it.brm4t.desktopmode.ui.theme.Fdc.accentFill),
-                )
-            }
-        }
-
+private fun PerformanceTab(ready: Boolean) {
+        // La RAM occupata ora è una scritta in cima a Processi.
         // Stato del telefono (punto 10): temperature e consumi.
         Section("Telefono") {
             val s = PhoneStatus.snapshot

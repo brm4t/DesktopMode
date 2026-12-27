@@ -65,6 +65,17 @@ object EnergyRecorder {
     /** Activity nostre in primo piano sul telefono. */
     private var resumed = 0
 
+    /**
+     * Touchpad (TrackpadScreen) composto in una nostra schermata: lo tiene aggiornato [trackpadVisible].
+     * Serve a separare il touchpad dalle altre nostre schermate (launcher, plancia, impostazioni).
+     */
+    private var trackpadShown = 0
+
+    /** Da TrackpadScreen: +1 quando compare, -1 quando sparisce. Solo dal thread principale. */
+    fun trackpadVisible(visible: Boolean) {
+        trackpadShown = (trackpadShown + if (visible) 1 else -1).coerceAtLeast(0)
+    }
+
     /** Cambia quando ci sono righe nuove sul file: la schermata Consumi si rilegge. */
     var revision by mutableIntStateOf(0)
         private set
@@ -275,15 +286,23 @@ object EnergyRecorder {
                 tags += "app:" + EnergyRow.cleanTag(pc.topWindowOn(k)?.appId ?: "desktop")
             }
         }
-        if (resumed > 0 && phoneScreenOn(ctx)) {
-            // Tre casi separati, per sapere quanto costa davvero il lucchetto: pannello spento dal
-            // sensore di prossimità (telefono girato: il sistema resta sveglio ma lo schermo è OFF),
-            // lucchetto nero, schermo normale.
-            val panelOff = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_OFF
-            tags += when {
-                PhoneScreenLock.locked && panelOff -> "phone:off"
-                PhoneScreenLock.locked -> "phone:locked"
-                else -> "phone"
+        // Stato del telefono: SEMPRE un'etichetta per minuto (dal 27/12/2026). Prima, con un monitor e il
+        // telefono su un'altra app, non ce n'era nessuna e quel consumo (anche 15–20 mAh/min) finiva sul
+        // monitor e sull'app della plancia; e le righe senza etichetta del telefono ora sono riconoscibili
+        // come vecchie ([EnergyStats.hasPhoneState]).
+        tags += when {
+            !phoneScreenOn(ctx) -> "phone:dark"
+            resumed == 0 -> "phone:other"
+            else -> {
+                // Pannello spento dal sensore di prossimità (telefono girato: il sistema resta sveglio ma
+                // lo schermo è OFF), lucchetto nero, touchpad, altre nostre schermate.
+                val panelOff = dm?.getDisplay(Display.DEFAULT_DISPLAY)?.state == Display.STATE_OFF
+                when {
+                    PhoneScreenLock.locked && panelOff -> "phone:off"
+                    PhoneScreenLock.locked -> "phone:locked"
+                    trackpadShown > 0 -> "phone:trackpad"
+                    else -> "phone"
+                }
             }
         }
         if (it.brm4t.desktopmode.kde.KdeConnect.connected != null) tags += "kde"

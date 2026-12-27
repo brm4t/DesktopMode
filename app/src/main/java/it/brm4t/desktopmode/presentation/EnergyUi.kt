@@ -31,6 +31,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.EnergyModels
 import it.brm4t.desktopmode.desktop.EnergyRecorder
 import it.brm4t.desktopmode.desktop.EnergyRow
 import it.brm4t.desktopmode.desktop.EnergyStats
@@ -49,7 +50,12 @@ private val ECard = it.brm4t.desktopmode.ui.theme.Fdc.Surface
 private val PERIODS = listOf("Oggi", "Ieri", "7 giorni", "30 giorni")
 
 /** Etichette tecniche, utili nei conti ma non nella descrizione di una sessione. */
-private val QUIET_TAGS = setOf("phone", "phone:locked", "phone:off", "ai:loaded", "monitor2")
+private val QUIET_TAGS = setOf(
+    "phone", "phone:trackpad", "phone:other", "phone:dark", "phone:locked", "phone:off", "ai:loaded", "monitor2",
+)
+
+/** App che girano in GeckoView: la CPU del browser va a loro. */
+private fun isWebApp(appId: String) = appId == APP_FIRE || appId.startsWith(WEBAPP_PREFIX)
 
 private fun startOfDay(daysAgo: Int): Long = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -169,6 +175,9 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
             all.filter { it.startMs in from until to }
         }
         val summary = remember(inPeriod) { EnergyStats.summarize(inPeriod) }
+        // Il modello impara da tutti i dati (più ce ne sono meglio è); la ripartizione è del periodo scelto.
+        val model = remember(all) { EnergyModels.fit(all) }
+        val shares = remember(inPeriod, model) { EnergyModels.attribute(inPeriod, model, ::isWebApp) }
         if (inPeriod.isEmpty()) {
             Text("Nessun dato in questo periodo.", color = EMuted, fontSize = 12.sp)
         } else {
@@ -189,26 +198,32 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                 color = EMuted, fontSize = 12.sp,
             )
 
-            // Per funzione.
-            Text("Per funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            // Consumo basale a sé: è del telefono acceso, non di una funzione.
             val pcts = capacity > 0
-            EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true, compact = compact)
-            summary.tags.take(15).forEach { t ->
-                val ok = t.batterySeconds >= 60
-                EnergyTableRow(
-                    label(t.tag),
-                    span(t.seconds),
-                    when {
-                        !ok -> "–"
-                        pcts -> pct(t.usedMah / capacity * 100)
-                        else -> t.usedMah.roundToInt().toString()
-                    },
-                    t.avgMilliAmps?.takeIf { pcts }?.let { pct(it / capacity * 100) } ?: "–",
-                    t.avgMilliAmps?.roundToInt()?.toString() ?: "–",
-                    cpu(t.cpuMs),
-                    compact = compact,
+            shares[EnergyStats.BASE_TAG]?.takeIf { it.batterySeconds >= 60 }?.let { b ->
+                Text(
+                    "${label(EnergyStats.BASE_TAG)}: ${used(b.usedMah)}" + (b.avgMilliAmps?.let { "  ·  ${perHour(it)}" } ?: ""),
+                    color = EText, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
                 )
             }
+
+            // Per funzione: la parte di batteria di ognuna (le righe, col consumo basale, fanno il totale).
+            Text("Per funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true, compact = compact)
+            val byTag = summary.tags.associateBy { it.tag }
+            shares.entries.filter { it.key != EnergyStats.BASE_TAG && it.value.usedMah >= 0.05 }
+                .sortedByDescending { it.value.usedMah }.take(15).forEach { (tag, s) ->
+                    val t = byTag[tag]
+                    EnergyTableRow(
+                        label(tag),
+                        span(t?.seconds ?: s.batterySeconds),
+                        if (pcts) pct(s.usedMah / capacity * 100) else s.usedMah.roundToInt().toString(),
+                        s.avgMilliAmps?.takeIf { pcts }?.let { pct(it / capacity * 100) } ?: "–",
+                        s.avgMilliAmps?.roundToInt()?.toString() ?: "–",
+                        t?.let { cpu(it.cpuMs) } ?: "–",
+                        compact = compact,
+                    )
+                }
             if (pcts) {
                 Text(
                     "Percentuali su una batteria di circa ${capacity.roundToInt()} mAh (stimata dal telefono). " +
@@ -219,49 +234,42 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                 )
             }
             Text(
-                "I consumi sono del telefono intero mentre la funzione era attiva, e contano solo i minuti a " +
-                    "batteria: in carica (es. hub alimentato) il consumo non si può misurare. Le funzioni attive " +
-                    "insieme si dividono lo stesso minuto, quindi i totali non si sommano.",
+                "Ogni minuto il consumo misurato si divide tra le funzioni attive con un modello che impara dai " +
+                    "tuoi dati (schermo, CPU, rete, collegamento): consumo basale e righe sommano alla batteria " +
+                    "usata. \"mA medi\" = quanto usa la funzione da sola mentre è attiva. Contano solo i minuti a " +
+                    "batteria: in carica (es. hub alimentato) il consumo non si può misurare.",
                 color = EMuted, fontSize = 11.sp,
             )
         }
 
-        // Costo aggiuntivo: su tutti i dati, più ce ne sono più è affidabile.
-        val extra = remember(all) { EnergyStats.extraCosts(all) }
-        Text("Quanto aggiunge ogni funzione (stima)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-        if (extra.isEmpty()) {
-            Text(
-                "Servono almeno ${EnergyStats.MIN_MINUTES_FOR_EXTRA.roundToInt()} minuti a batteria con e senza la " +
-                    "funzione: la stima compare da sola dopo qualche giorno d'uso.",
-                color = EMuted, fontSize = 12.sp,
-            )
-        } else {
-            // Prima le stime sicure (dalla più costosa), poi "≈ 0", in fondo quelle senza dati bastanti.
-            extra.entries.sortedWith(
-                compareBy<Map.Entry<String, it.brm4t.desktopmode.desktop.ExtraCost>> { if (it.value.uncertain) 2 else if (it.value.ma < 0) 1 else 0 }
-                    .thenByDescending { it.value.ma },
-            ).forEach { (tag, c) ->
-                val text = when {
-                    c.uncertain -> "dati insufficienti"
-                    // Un costo negativo non ha senso fisico: vuol dire che non si vede differenza.
-                    c.ma < 0 -> "≈ 0 (nessun costo misurabile)"
-                    capacity > 0 -> "+${pct(c.ma / capacity * 100)} ± ${pct(c.marginMa / capacity * 100)}/ora (${c.ma.roundToInt()} mA)"
-                    else -> "+${c.ma.roundToInt()} ± ${c.marginMa.roundToInt()} mA"
-                }
-                Row {
-                    Text(label(tag), color = EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(text, color = if (c.uncertain) EMuted else EText, fontSize = 12.sp)
-                }
-            }
-            Text(
-                "Confronta i minuti a batteria con e senza ogni funzione, a parità delle altre (ultimi " +
-                    "${EnergyRecorder.KEEP_DAYS} giorni, senza i minuti sotto il ${EnergyStats.LOW_BATTERY_LEVEL}%). " +
-                    "Le app sono confrontate con il desktop senza finestre. \"±\" = margine d'errore; " +
-                    "\"dati insufficienti\" = il margine è più grande della stima, di solito perché la funzione " +
-                    "è stata quasi sempre accesa insieme a un'altra: si chiarisce con qualche giorno d'uso.",
-                color = EMuted, fontSize = 11.sp,
-            )
+        // Costi imparati dal modello (su tutti i dati): quanto pesa ogni cosa quando è attiva.
+        Text("Quanto costa ogni cosa (impara dall'uso)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+        val costText: (Double) -> String = { ma ->
+            if (capacity > 0) "${pct(ma / capacity * 100)}/ora (${ma.roundToInt()} mA)" else "${ma.roundToInt()} mA"
         }
+        // Prima il consumo basale, poi dalla voce più cara; le app senza un costo proprio (sotto 5 mA) non
+        // si elencano: quello che usano passa da CPU e rete.
+        val costs = model.costs.entries.filter { (k, v) -> k == EnergyStats.BASE_TAG || v >= 5 || !k.startsWith("app:") }
+            .sortedWith(compareBy<Map.Entry<String, Double>> { it.key != EnergyStats.BASE_TAG }.thenByDescending { it.value })
+        costs.forEach { (key, ma) ->
+            val learned = model.learned(key)
+            Row {
+                Text(label(key), color = EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    (if (key == EnergyStats.BASE_TAG) "" else "+") + costText(ma) + if (learned) "" else "  ·  di partenza",
+                    color = if (learned) EText else EMuted, fontSize = 12.sp,
+                )
+            }
+        }
+        Text(
+            (if (model.learnedMinutes < 1) "Ancora nessun minuto a batteria da cui imparare: valgono i valori di partenza. "
+            else "Imparato da ${span(model.learnedMinutes * 60)} a batteria (ultimi ${EnergyRecorder.KEEP_DAYS} giorni, " +
+                "senza i minuti sotto il ${EnergyStats.LOW_BATTERY_LEVEL}% e in carica). ") +
+                "Ogni voce parte da un valore prudente e lo corregge con l'uso; \"di partenza\" = la voce non è " +
+                "ancora stata vista per almeno ${EnergyModels.PRIOR_MINUTES.roundToInt()} minuti. " +
+                "Schermo e collegamenti: in più rispetto al telefono con lo schermo spento.",
+            color = EMuted, fontSize = 11.sp,
+        )
 
         // Sessioni recenti.
         val sessions = remember(all) { EnergyStats.sessions(all).takeLast(30).reversed() }

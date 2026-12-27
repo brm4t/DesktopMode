@@ -138,6 +138,11 @@ fun TrackpadScreen(
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose { if (screenLocked) lockCallback.value(false) }
     }
+    // Consumi: il touchpad ha la sua voce, separata dalle altre nostre schermate sul telefono.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        it.brm4t.desktopmode.desktop.EnergyRecorder.trackpadVisible(true)
+        onDispose { it.brm4t.desktopmode.desktop.EnergyRecorder.trackpadVisible(false) }
+    }
     var keyboardTarget by remember { mutableStateOf<TextTarget?>(null) }
     /** Riga dei tasti multimediali sopra il touchpad (tasto ♪). */
     // Aperta o chiusa resta salvata (anche riavviando l'app). Aprendola si richiedono i player del PC.

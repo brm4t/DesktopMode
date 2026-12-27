@@ -1,6 +1,5 @@
 package it.brm4t.desktopmode.desktop
 
-import kotlin.math.abs
 import kotlin.math.max
 
 /*
@@ -104,24 +103,25 @@ internal data class EnergySummary(
     val avgMilliAmps: Double? get() = if (batterySeconds >= 60) usedMah / (batterySeconds / 3600.0) else null
 }
 
-/** Costo aggiuntivo stimato di una funzione (mA) e margine d'errore (± mA, circa al 95%). */
-internal data class ExtraCost(val ma: Double, val marginMa: Double) {
-    /** Il margine è più grande del valore: non si può dire nemmeno se costa qualcosa. */
-    val uncertain: Boolean get() = marginMa >= abs(ma)
-}
-
 internal object EnergyStats {
     /** Tra due righe più di così = sessioni diverse. */
     const val SESSION_GAP_MS = 3 * 60_000L
 
-    /** Minuti minimi con E senza una funzione (a batteria) per stimarne il costo aggiuntivo. */
-    const val MIN_MINUTES_FOR_EXTRA = 30.0
-
     /** Etichetta di riferimento delle app in primo piano: le altre app si confrontano con il desktop vuoto. */
     const val REFERENCE_TAG = "app:desktop"
 
+    /** Voce del consumo basale nella ripartizione ([EnergyModels]): non è un'etichetta registrata. */
+    const val BASE_TAG = "base"
+
     /**
-     * Sotto questo livello (%) i minuti restano fuori dalla stima del costo aggiuntivo: con la batteria quasi
+     * La riga ha lo stato del telefono. Dal 27/12/2026 ogni minuto ne ha uno (anche "phone:other" e
+     * "phone:dark"); le righe di prima senza nessuno sono ambigue (col monitor il telefono poteva essere
+     * spento o su un'altra app) e non servono a imparare i costi.
+     */
+    fun hasPhoneState(row: EnergyRow): Boolean = row.tags.keys.any { it == "phone" || it.startsWith("phone:") }
+
+    /**
+     * Sotto questo livello (%) i minuti restano fuori dalla stima dei costi: con la batteria quasi
      * scarica il telefono di prova arriva a consumare 2–3 volte tanto per lo stesso lavoro (tensione bassa,
      * caldo), e la funzione attiva in quei minuti si prenderebbe un costo che non è suo.
      */
@@ -203,104 +203,6 @@ internal object EnergyStats {
         return out
     }
 
-    /**
-     * Quanto aggiunge ogni funzione alla corrente del telefono (mA), a parità delle altre:
-     * regressione lineare pesata sui minuti a batteria, mA = base + Σ costo × quota attiva.
-     * Entrano solo le funzioni con almeno [minMinutes] a batteria sia attive sia spente (le altre restano
-     * nella "base"). Le app in primo piano sono confrontate con [REFERENCE_TAG] (il desktop vuoto),
-     * che resta fuori: le quote delle app sommano a 1 e altrimenti non si distinguerebbero dalla base.
-     * Restano fuori anche i minuti con la batteria sotto [LOW_BATTERY_LEVEL]. Vuota se i dati non bastano.
-     *
-     * Ogni costo ha il suo margine d'errore ([ExtraCost.marginMa]): con funzioni quasi sempre accese insieme
-     * (es. browser e KDE) la regressione divide il costo a caso tra le due e ne esce anche un costo negativo,
-     * che non ha senso fisico; il margine lo fa vedere invece di mostrare un numero falsamente preciso.
-     */
-    fun extraCosts(rows: List<EnergyRow>, minMinutes: Double = MIN_MINUTES_FOR_EXTRA): Map<String, ExtraCost> {
-        // Livello sconosciuto (-1) = la riga si tiene.
-        val usable = rows.filter { !it.charging && it.durSec >= 30 && (it.level < 0 || it.level >= LOW_BATTERY_LEVEL) }
-            .sortedBy { it.startMs }
-        if (usable.size < 2 * minMinutes) return emptyMap()
-        val on = HashMap<String, Double>()
-        for (r in usable) for (t in r.tags.keys) on[t] = (on[t] ?: 0.0) + r.share(t) * r.durSec / 60.0
-        val totalMin = usable.sumOf { it.durSec } / 60.0
-        val tags = on.filter { (t, m) -> t != REFERENCE_TAG && m >= minMinutes && totalMin - m >= minMinutes }
-            .keys.sorted()
-        if (tags.isEmpty()) return emptyMap()
-        val p = tags.size + 1
-        // Equazioni normali (XᵀWX) b = XᵀWy, con un filo di "ridge" sulle funzioni per non bloccarsi
-        // se due funzioni sono sempre accese insieme.
-        val a = Array(p) { DoubleArray(p) }
-        val y = DoubleArray(p)
-        var wSum = 0.0
-        val x = DoubleArray(p)
-        // Peso = minuti: così la somma dei pesi conta i minuti, che servono per l'errore.
-        val xOf = { r: EnergyRow -> DoubleArray(p) { i -> if (i == 0) 1.0 else r.share(tags[i - 1]) } }
-        for (r in usable) {
-            val w = r.durSec / 60.0
-            wSum += w
-            x[0] = 1.0
-            tags.forEachIndexed { i, t -> x[i + 1] = r.share(t) }
-            val ma = r.milliAmps
-            for (i in 0 until p) {
-                y[i] += w * x[i] * ma
-                for (j in 0 until p) a[i][j] += w * x[i] * x[j]
-            }
-        }
-        for (i in 1 until p) a[i][i] += 1e-3 * wSum
-        val b = solve(a.map { it.copyOf() }.toTypedArray(), y.copyOf()) ?: return emptyMap()
-
-        // Errore: varianza dei residui × diagonale di (XᵀWX)⁻¹. I minuti di fila non sono indipendenti
-        // (stessa luminosità, stesso contenuto, contatore a passi di 1 mAh): con la correlazione tra minuti
-        // consecutivi (AR(1)) la varianza si allarga di (1+ρ)/(1−ρ), altrimenti il margine sarebbe ottimista.
-        val res = usable.map { r -> val xr = xOf(r); r.milliAmps - (0 until p).sumOf { xr[it] * b[it] } }
-        var rss = 0.0
-        usable.forEachIndexed { i, r -> rss += r.durSec / 60.0 * res[i] * res[i] }
-        val dof = wSum - p
-        if (dof <= 1) return emptyMap()
-        val sigma2 = rss / dof
-        var num = 0.0
-        var den = 0.0
-        for (i in 1 until usable.size) {
-            if (usable[i].startMs - usable[i - 1].endMs > SESSION_GAP_MS) continue
-            num += res[i] * res[i - 1]
-            den += res[i - 1] * res[i - 1]
-        }
-        val rho = if (den > 0) (num / den).coerceIn(0.0, 0.9) else 0.0
-        val inflate = (1 + rho) / (1 - rho)
-        return tags.withIndex().associate { (i, t) ->
-            val e = DoubleArray(p).also { it[i + 1] = 1.0 }
-            val inv = solve(a.map { it.copyOf() }.toTypedArray(), e)?.get(i + 1) ?: Double.NaN
-            val se = kotlin.math.sqrt(sigma2 * inflate * inv.coerceAtLeast(0.0))
-            t to ExtraCost(b[i + 1], if (se.isNaN()) Double.POSITIVE_INFINITY else 2 * se)
-        }
-    }
-
-    /** Eliminazione di Gauss con pivot parziale; null se il sistema è singolare. */
-    private fun solve(a: Array<DoubleArray>, y: DoubleArray): DoubleArray? {
-        val n = y.size
-        for (c in 0 until n) {
-            val piv = (c until n).maxBy { abs(a[it][c]) }
-            if (abs(a[piv][c]) < 1e-9) return null
-            if (piv != c) {
-                val t = a[piv]; a[piv] = a[c]; a[c] = t
-                val ty = y[piv]; y[piv] = y[c]; y[c] = ty
-            }
-            for (r in c + 1 until n) {
-                val f = a[r][c] / a[c][c]
-                if (f == 0.0) continue
-                for (k in c until n) a[r][k] -= f * a[c][k]
-                y[r] -= f * y[c]
-            }
-        }
-        val out = DoubleArray(n)
-        for (r in n - 1 downTo 0) {
-            var s = y[r]
-            for (k in r + 1 until n) s -= a[r][k] * out[k]
-            out[r] = s / a[r][r]
-        }
-        return out
-    }
-
     /** Nome leggibile di un'etichetta; [appLabel] traduce gli id delle app interne. */
     fun label(tag: String, appLabel: (String) -> String): String = when {
         // Collegamenti: tutti finiscono in "Cast", così nella tabella si riconoscono a colpo d'occhio.
@@ -311,7 +213,15 @@ internal object EnergyStats {
         tag == "cast:altro" -> "Cast"
         tag == "web" -> "BrowserCast"
         tag == "monitor2" -> "Due monitor"
-        tag == "phone" -> "Schermo del telefono acceso"
+        tag == "phone" -> "Schermo del telefono (app)"
+        tag == "phone:trackpad" -> "Touchpad sul telefono"
+        tag == "phone:other" -> "Telefono su altre app"
+        tag == "phone:dark" -> "Schermo del telefono spento"
+        tag == BASE_TAG -> "Consumo basale"
+        tag == EnergyModels.BROWSER_BG -> "Browser in sottofondo"
+        tag == EnergyModels.CPU_APP -> "CPU dell'app (per core)"
+        tag == EnergyModels.CPU_WEB -> "CPU del browser (per core)"
+        tag == EnergyModels.NET -> "Rete (ogni 10 MB/min)"
         tag == "phone:locked" -> "Telefono col lucchetto (nero)"
         tag == "phone:off" -> "Telefono girato (schermo spento)"
         tag == "kde" -> "KDE Connect collegato"
