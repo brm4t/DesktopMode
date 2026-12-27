@@ -263,7 +263,7 @@ object EnergyRecorder {
         val pc = controller()
         val dm = ctx.getSystemService(DisplayManager::class.java)
         val screens = pc?.screens?.toList().orEmpty()
-        screens.forEach { s -> dm?.getDisplay(s.displayId)?.let { d -> castTag(d)?.let(tags::add) } }
+        screens.forEach { s -> dm?.getDisplay(s.displayId)?.let { d -> castTag(ctx, d)?.let(tags::add) } }
         if (screens.size >= 2) tags += "monitor2"
         val web = it.brm4t.desktopmode.web.WebShare.active
         if (web) tags += "web"
@@ -297,10 +297,11 @@ object EnergyRecorder {
      * Tipo di collegamento del monitor. Prima si provava solo con uniqueId e Display.toString (API nascoste):
      * sul telefono di prova, nella release, non danno nulla e ogni schermo finiva in "cast:altro", anche
      * quello del browser. Ora: lo schermo del browser si riconosce da noi; un monitor fisico ha i dati
-     * EDID (deviceProductInfo, API pubblica dal 31: gli schermi virtuali e Miracast non li hanno); uno
-     * schermo pubblico senza EDID e non privato è Miracast; i virtuali di altre app sono FLAG_PRIVATE.
+     * EDID (deviceProductInfo, API pubblica dal 31: gli schermi virtuali e Miracast non li hanno); Miracast
+     * si riconosce da MediaRouter ([isWifiDisplay]); il resto (schermo simulato delle opzioni sviluppatore,
+     * virtuali di altre app) è "cast:altro".
      */
-    private fun castTag(d: Display): String? {
+    private fun castTag(ctx: Context, d: Display): String? {
         if (it.brm4t.desktopmode.web.WebShare.isWebDisplay(d)) return null // c'è già l'etichetta "web"
         if (it.brm4t.desktopmode.car.CarDisplay.isCarDisplay(d)) return "cast:auto"
         if (CastViewport.isGoogleCast(d)) return "cast:googlecast"
@@ -310,13 +311,27 @@ object EnergyRecorder {
             id.startsWith("local:") -> return "cast:cavo"
             id.startsWith("virtual:") -> return "cast:altro"
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "cast:altro"
-        return when {
-            d.deviceProductInfo != null -> "cast:cavo"
-            d.flags and Display.FLAG_PRIVATE != 0 -> "cast:altro"
-            else -> "cast:miracast"
-        }
+        if (isWifiDisplay(ctx, d)) return "cast:miracast"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && d.deviceProductInfo != null) return "cast:cavo"
+        return "cast:altro"
     }
+
+    /**
+     * Miracast: lo schermo è la presentazione di un percorso video di MediaRouter diverso da quello di
+     * sistema (Android crea un percorso per ogni schermo Wi‑Fi). Prima bastava "pubblico, senza EDID e non
+     * privato", ma così anche lo schermo simulato delle opzioni sviluppatore risultava Miracast: quello
+     * compare solo nel percorso di sistema, come i monitor via cavo.
+     */
+    @Suppress("DEPRECATION")
+    private fun isWifiDisplay(ctx: Context, d: Display): Boolean = runCatching {
+        val mr = ctx.getSystemService(android.media.MediaRouter::class.java) ?: return false
+        val default = mr.defaultRoute
+        (0 until mr.routeCount).any { i ->
+            val r = mr.getRouteAt(i)
+            r != default && r.supportedTypes and android.media.MediaRouter.ROUTE_TYPE_LIVE_VIDEO != 0 &&
+                r.presentationDisplay?.displayId == d.displayId
+        }
+    }.getOrDefault(false)
 
     // ------------------------------------------------------------------ Contatori
 
