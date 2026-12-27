@@ -38,6 +38,9 @@ object AiSettings {
     /** true = la chat può usare gli strumenti internet ([AiTools]: meteo, Wikipedia, ricerca, pagine). */
     var internet by mutableStateOf(true)
         private set
+    /** Modello usato (ognuno ha il suo file: si possono tenere scaricati tutti e due). */
+    var variant by mutableStateOf(AiVariant.E2B)
+        private set
 
     fun init(p: SharedPreferences) {
         if (prefs != null) return
@@ -47,6 +50,15 @@ object AiSettings {
         style = Style.entries.getOrNull(p.getInt(KEY_STYLE, Style.BALANCED.ordinal)) ?: Style.BALANCED
         instructions = p.getString(KEY_INSTRUCTIONS, "").orEmpty()
         internet = p.getBoolean(KEY_INTERNET, true)
+        variant = AiVariant.entries.firstOrNull { it.name == p.getString(KEY_VARIANT, null) } ?: AiVariant.E2B
+    }
+
+    /** Cambia modello: quello in memoria si toglie, l'altro si carica (o si scarica) alla prossima domanda. */
+    fun chooseVariant(value: AiVariant) {
+        if (value == variant) return
+        AiEngine.unload()
+        variant = value
+        prefs?.edit()?.putString(KEY_VARIANT, value.name)?.apply()
     }
 
     fun chooseInternet(value: Boolean) {
@@ -107,6 +119,7 @@ object AiSettings {
     private const val KEY_STYLE = "ai_style"
     private const val KEY_INSTRUCTIONS = "ai_instructions"
     private const val KEY_INTERNET = "ai_internet"
+    private const val KEY_VARIANT = "ai_variant"
     private const val KEY_CHAT = "ai_chat"
     private const val KEY_CURRENT = "ai_chat_current"
     const val MAX_INSTRUCTIONS = 600
@@ -125,10 +138,10 @@ internal object ChatTurns {
 
     /**
      * Caratteri di cronologia ridati al modello quando la conversazione va ricreata (riavvio,
-     * Rigenera, impostazioni cambiate): ~2.500 token, metà della memoria di contesto, così resta
-     * posto per la domanda e la risposta.
+     * Rigenera, impostazioni cambiate): ~7.000 token, meno della metà del contesto
+     * ([AiModel.MAX_TOKENS]), così resta posto per la domanda e la risposta (una mini-app intera).
      */
-    const val MAX_CONTEXT_CHARS = 8_000
+    const val MAX_CONTEXT_CHARS = 24_000
 
     fun encode(turns: List<ChatTurn>): String = JSONArray().apply {
         turns.takeLast(MAX_SAVED).forEach { t ->

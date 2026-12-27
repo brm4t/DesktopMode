@@ -36,6 +36,7 @@ import it.brm4t.desktopmode.ai.AiDownloader
 import it.brm4t.desktopmode.ai.AiEngine
 import it.brm4t.desktopmode.ai.AiModel
 import it.brm4t.desktopmode.ai.AiSettings
+import it.brm4t.desktopmode.ai.AiVariant
 import it.brm4t.desktopmode.desktop.TextTarget
 import it.brm4t.desktopmode.ui.FdcIcons
 import it.brm4t.desktopmode.ui.formatEditableText
@@ -61,7 +62,36 @@ fun AiSettingsPanel(controller: PresentationController, modifier: Modifier = Mod
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Group("Modello") {
+        Group("Modello", AiModel.variant.detail + ". Ognuno si scarica a parte; cambiando, quello in memoria si toglie.") {
+            val downloading = AiDownloader.downloading
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AiVariant.entries.forEach { v ->
+                    val have = AiDownloader.isReady(context, v)
+                    AppChip(
+                        "${v.short} · ${v.label}" + if (have) "" else String.format(Locale.ITALY, " (%.1f GB da scaricare)", v.size / 1e9),
+                        AiSettings.variant == v,
+                    ) {
+                        // Durante uno scaricamento il modello resta quello che si sta scaricando.
+                        if (downloading == null) {
+                            confirmDelete = false
+                            AiSettings.chooseVariant(v)
+                        }
+                    }
+                }
+            }
+            if (downloading != null && downloading != AiSettings.variant) {
+                Text("Sto scaricando ${downloading.label}: si cambia modello alla fine.", color = Fdc.Warning, fontSize = 12.sp)
+            }
+            // L'altro modello scaricato occupa spazio anche se non si usa: si può togliere da qui.
+            AiVariant.entries.filter { it != AiSettings.variant && AiDownloader.isReady(context, it) }.forEach { other ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        String.format(Locale.ITALY, "Scaricato anche %s (%.1f GB).", other.label, other.size / 1e9),
+                        color = Fdc.Text3, fontSize = 12.sp, modifier = Modifier.weight(1f),
+                    )
+                    ToolButton(FdcIcons.Trash, "Elimina ${other.label}") { AiDownloader.delete(context, other) }
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().clip(Fdc.R10).background(Fdc.Raised).border(1.dp, Fdc.Line, Fdc.R10).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,

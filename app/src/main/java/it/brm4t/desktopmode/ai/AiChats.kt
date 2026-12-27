@@ -35,18 +35,21 @@ object AiChats {
         list.addAll(infos.sortedByDescending { it.updated })
     }
 
-    fun load(id: Long): List<ChatTurn> {
-        val f = file(id) ?: return emptyList()
-        return runCatching { ChatFiles.decode(f.readText())?.turns }.getOrNull().orEmpty()
+    fun load(id: Long): List<ChatTurn> = loadChat(id)?.turns.orEmpty()
+
+    /** La chat [id] intera (messaggi e tipo), null se non c'è. */
+    fun loadChat(id: Long): SavedChat? {
+        val f = file(id) ?: return null
+        return runCatching { ChatFiles.decode(f.readText()) }.getOrNull()
     }
 
     /** Salva la chat [id] (vuota = la toglie). Tiene al massimo [ChatFiles.MAX_CHATS] chat. */
-    fun save(id: Long, turns: List<ChatTurn>) {
+    fun save(id: Long, turns: List<ChatTurn>, kind: ChatKind = ChatKind.CHAT) {
         if (turns.isEmpty()) {
             delete(id)
             return
         }
-        val chat = SavedChat(ChatInfo(id, ChatFiles.title(turns), System.currentTimeMillis(), turns.size), turns.takeLast(ChatTurns.MAX_SAVED))
+        val chat = SavedChat(ChatInfo(id, ChatFiles.title(turns), System.currentTimeMillis(), turns.size, kind), turns.takeLast(ChatTurns.MAX_SAVED))
         list.removeAll { it.id == id }
         list.add(0, chat.info)
         val extra = if (list.size > ChatFiles.MAX_CHATS) list.subList(ChatFiles.MAX_CHATS, list.size).map { it.id } else emptyList()
@@ -79,7 +82,7 @@ object AiChats {
 }
 
 /** Dati di una chat per l'elenco. */
-data class ChatInfo(val id: Long, val title: String, val updated: Long, val count: Int)
+data class ChatInfo(val id: Long, val title: String, val updated: Long, val count: Int, val kind: ChatKind = ChatKind.CHAT)
 
 class SavedChat(val info: ChatInfo, val turns: List<ChatTurn>)
 
@@ -99,6 +102,7 @@ internal object ChatFiles {
         .put("id", chat.info.id)
         .put("title", chat.info.title)
         .put("updated", chat.info.updated)
+        .put("kind", chat.info.kind.key)
         .put("turns", JSONArray(ChatTurns.encode(chat.turns)))
         .toString()
 
@@ -106,6 +110,6 @@ internal object ChatFiles {
         val o = JSONObject(json)
         val turns = ChatTurns.decode(o.optJSONArray("turns")?.toString())
         val id = o.getLong("id")
-        SavedChat(ChatInfo(id, o.optString("title").ifEmpty { title(turns) }, o.optLong("updated", id), turns.size), turns)
+        SavedChat(ChatInfo(id, o.optString("title").ifEmpty { title(turns) }, o.optLong("updated", id), turns.size, ChatKind.of(o.optString("kind"))), turns)
     }.getOrNull()
 }

@@ -220,8 +220,8 @@ object AiTools {
 
     private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    /** Testo massimo di una pagina dato al modello (~700 token). */
-    private const val MAX_PAGE_CHARS = 2_500
+    /** Testo massimo di una pagina dato al modello (~1.700 token: col contesto da 16k ne stanno alcune). */
+    private const val MAX_PAGE_CHARS = 6_000
 
     // --- Rete ---
 

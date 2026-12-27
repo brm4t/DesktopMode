@@ -83,6 +83,8 @@ object AiEngine {
     private var knownTurns = 0
     /** Stile o istruzioni cambiati: la conversazione va ricreata alla prossima domanda. */
     @Volatile private var configDirty = false
+    /** Tipo della chat per cui è fatta la conversazione nel modello (istruzioni e strumenti diversi). */
+    private var convKind = ChatKind.CHAT
     /** La GPU ha già fallito una volta in questa sessione: si va diretti sulla CPU. */
     private var gpuBroken = false
     @Volatile private var generating = false
@@ -116,7 +118,7 @@ object AiEngine {
                 runCatching { conversation?.close() }
                 conversation = null
                 knownTurns = 0
-                engine?.let { conversation = it.createConversation(conversationConfig(emptyList())) }
+                engine?.let { conversation = it.createConversation(conversationConfig(emptyList()).also { convKind = ChatKind.CHAT }) }
             }
         }
     }
@@ -130,11 +132,11 @@ object AiEngine {
      * Manda [text] dopo i messaggi [history] (quelli mostrati, senza [text]) e restituisce la
      * risposta a pezzi, raccolti sul thread di chi ascolta.
      */
-    fun chat(text: String, history: List<ChatTurn>): Flow<String> = flow { lock.withLock {
+    fun chat(text: String, history: List<ChatTurn>, kind: ChatKind = ChatKind.CHAT): Flow<String> = flow { lock.withLock {
         ensureLoaded()
         idleJob?.cancel()
         AiTools.begin()
-        if (configDirty || knownTurns != history.size) rebuild(history)
+        if (configDirty || knownTurns != history.size || convKind != kind) rebuild(history, kind)
         val t0 = System.nanoTime()
         var first = 0L
         val sb = StringBuilder()
@@ -155,7 +157,7 @@ object AiEngine {
                 gpuBroken = true
                 unloadNow()
                 ensureLoaded()
-                rebuild(history)
+                rebuild(history, kind)
                 stream(text, sb) { if (first == 0L) first = System.nanoTime(); emit(it) }
             }
             ok = true
@@ -281,11 +283,12 @@ object AiEngine {
     }
 
     /** Ricrea la conversazione con la cronologia [history] e le impostazioni di adesso. */
-    private fun rebuild(history: List<ChatTurn>) {
+    private fun rebuild(history: List<ChatTurn>, kind: ChatKind) {
         val e = engine ?: return
         runCatching { conversation?.close() }
         val kept = ChatTurns.forContext(history)
-        conversation = e.createConversation(conversationConfig(kept))
+        conversation = e.createConversation(conversationConfig(kept, kind))
+        convKind = kind
         // La conversazione ora ha i messaggi tenuti; per chi chiede conta la cronologia intera.
         knownTurns = history.size
         configDirty = false
@@ -295,7 +298,7 @@ object AiEngine {
         engine?.let { e ->
             // Motore già in memoria; la conversazione della chat può mancare (chiusa da una mini-app).
             if (conversation == null) {
-                conversation = e.createConversation(conversationConfig(emptyList()))
+                conversation = e.createConversation(conversationConfig(emptyList()).also { convKind = ChatKind.CHAT })
                 knownTurns = 0
             }
             return@withContext
@@ -315,18 +318,18 @@ object AiEngine {
             val name = if (backend is Backend.GPU) "GPU" else "CPU"
             val t0 = System.nanoTime()
             try {
-                val e = Engine(EngineConfig(modelPath = path, backend = backend, cacheDir = cache))
+                val e = Engine(EngineConfig(modelPath = path, backend = backend, maxNumTokens = AiModel.MAX_TOKENS, cacheDir = cache))
                 e.initialize()
                 // Salvato solo dopo initialize: chiudere un motore non inizializzato lancia un'eccezione.
                 engine = e
-                conversation = e.createConversation(conversationConfig(emptyList()))
+                conversation = e.createConversation(conversationConfig(emptyList()).also { convKind = ChatKind.CHAT })
                 // Conversazione nuova e vuota: chat() la riallinea alla cronologia mostrata.
                 knownTurns = 0
                 configDirty = false
                 backendName = name
                 status = Status.READY
                 lastLoadMs = (System.nanoTime() - t0) / 1_000_000
-                Log.i(TAG, "Modello caricato su $name in $lastLoadMs ms")
+                Log.i(TAG, "${AiModel.NAME} caricato su $name in $lastLoadMs ms (contesto ${AiModel.MAX_TOKENS} token)")
                 scheduleIdleUnload()
                 return@withContext
             } catch (t: Throwable) {
@@ -346,20 +349,31 @@ object AiEngine {
      * dalla libreria stessa (il risultato torna al modello e la risposta continua nello stream).
      * Le richieste delle mini-app ([ask]) restano senza strumenti.
      */
-    private fun conversationConfig(history: List<ChatTurn>): ConversationConfig {
+    private fun conversationConfig(history: List<ChatTurn>, kind: ChatKind = ChatKind.CHAT): ConversationConfig {
         val style = AiSettings.style
         val extra = AiSettings.instructions.trim()
-        val internet = AiSettings.internet
+        val miniApp = kind == ChatKind.MINIAPP
+        // Per scrivere mini-app niente strumenti internet: il contesto serve tutto al codice.
+        val internet = AiSettings.internet && !miniApp
         val system = buildString {
-            append(DEFAULT_SYSTEM).append(' ').append(AiText.today())
-            if (internet) append("\n\n").append(AiTools.SYSTEM_HINT)
-            if (extra.isNotEmpty()) append("\n\nIstruzioni dell'utente: ").append(extra)
+            if (miniApp) {
+                append(MiniAppPrompt.SYSTEM)
+            } else {
+                append(DEFAULT_SYSTEM).append(' ').append(AiText.today())
+                if (internet) append("\n\n").append(AiTools.SYSTEM_HINT)
+                if (extra.isNotEmpty()) append("\n\nIstruzioni dell'utente: ").append(extra)
+            }
         }
         return ConversationConfig(
             systemInstruction = Contents.of(system),
             initialMessages = history.map { if (it.user) Message.user(it.text) else Message.model(it.text) },
             tools = if (internet) AiTools.providers() else emptyList(),
-            samplerConfig = SamplerConfig(topK = style.topK, topP = 0.95, temperature = style.temperature),
+            // Il codice vuole poca fantasia: con lo stile «Fantasiose» sbaglia nomi e parentesi.
+            samplerConfig = if (miniApp) {
+                SamplerConfig(topK = 20, topP = 0.95, temperature = minOf(style.temperature, 0.3))
+            } else {
+                SamplerConfig(topK = style.topK, topP = 0.95, temperature = style.temperature)
+            },
             automaticToolCalling = true,
         )
     }

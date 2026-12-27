@@ -57,6 +57,13 @@ import it.brm4t.desktopmode.ai.AiSettings
 import it.brm4t.desktopmode.ai.ChatTurn
 import it.brm4t.desktopmode.ai.AiText
 import it.brm4t.desktopmode.ai.AiTools
+import it.brm4t.desktopmode.ai.ChatKind
+import it.brm4t.desktopmode.ai.AiVariant
+import it.brm4t.desktopmode.ai.CodeBlocks
+import it.brm4t.desktopmode.ai.MiniAppPrompt
+import android.os.Environment
+import kotlinx.coroutines.withContext
+import java.io.File
 import it.brm4t.desktopmode.ai.DownloadMath
 import it.brm4t.desktopmode.desktop.TextTarget
 import it.brm4t.desktopmode.ui.FdcIcons
@@ -87,6 +94,29 @@ private val SUGGESTIONS = listOf(
     "Che tempo farà domani" to "a Milano",
 )
 
+/** Le idee pronte della chat «Crea mini-app». */
+private val MINIAPP_SUGGESTIONS = listOf(
+    "Un timer" to "con minuti regolabili, pausa e suono alla fine",
+    "Lista della spesa" to "con spunte, salvata",
+    "Tris" to "contro il computer",
+    "Convertitore" to "di unità di misura (lunghezze, pesi, temperature)",
+)
+
+/**
+ * Apre l'Assistente su una chat nuova «Crea mini-app» (dall'app Mini-app). Se l'Assistente è
+ * già aperto si usa quella finestra: la chat di prima resta nell'elenco «Chat».
+ */
+fun openMiniAppCreator(controller: PresentationController) {
+    val w = controller.windows.lastOrNull { it.appId == APP_ASSISTANT }
+    val state = w?.state as? AssistantState
+    if (w != null && state != null) {
+        state.newMiniAppChat()
+        controller.focus(w)
+    } else {
+        controller.open(APP_ASSISTANT, AssistantState().apply { newMiniAppChat() })
+    }
+}
+
 /**
  * Stato della finestra: la chat e la riga in scrittura. La chat si salva a ogni risposta e si
  * ritrova riaprendo l'app (il modello la rilegge alla prima domanda).
@@ -96,6 +126,8 @@ class AssistantState {
         var text by mutableStateOf(text)
         /** Strumenti internet usati per la risposta ("☁ Meteo · Milano"), mostrati sopra il testo. */
         var tools by mutableStateOf(tools)
+        /** Chat «Crea mini-app»: codice mostrato per intero invece della riga riassuntiva. */
+        var showCode by mutableStateOf(false)
         /** Risposta finita (anche interrotta): compaiono Copia, In Note, Rigenera e la velocità. */
         var done by mutableStateOf(true)
         var stopped by mutableStateOf(false)
@@ -106,12 +138,17 @@ class AssistantState {
     /** Id della chat aperta (= momento in cui è cominciata). */
     var chatId: Long = AiSettings.currentChat.takeIf { it != 0L } ?: newId()
         private set
+    /** Chat normale o «Crea mini-app» (istruzioni da programmatore). */
+    var kind by mutableStateOf(ChatKind.CHAT)
+        private set
 
     val messages = mutableStateListOf<Msg>().apply {
         // La chat unica della build 271 diventa la prima chat dell'elenco.
         val legacy = AiSettings.takeLegacyChat()
         if (legacy.isNotEmpty()) AiChats.save(chatId, legacy)
-        AiChats.load(chatId).forEach { add(Msg(it.user, it.text, it.tools)) }
+        val saved = AiChats.loadChat(chatId)
+        saved?.turns?.forEach { add(Msg(it.user, it.text, it.tools)) }
+        kind = saved?.info?.kind ?: ChatKind.CHAT
         AiSettings.currentChat = chatId
     }
     /** Elenco delle chat aperto al posto della chat. */
@@ -153,11 +190,12 @@ class AssistantState {
         busy = true
         showSettings = false
         val id = chatId
+        val chatKind = kind
         val t0 = System.currentTimeMillis()
         var first = 0L
         job = scope.launch {
             try {
-                AiEngine.chat(text, history).collect { piece ->
+                AiEngine.chat(text, history, chatKind).collect { piece ->
                     if (first == 0L) first = System.currentTimeMillis()
                     // Gli strumenti si usano prima di scrivere: al primo pezzo ci sono già tutti (o quasi).
                     if (reply.tools.isEmpty()) reply.tools = AiTools.usedNow()
@@ -185,7 +223,7 @@ class AssistantState {
                 // nella chat nuova (né deve sbloccarla).
                 if (chatId == id) {
                     busy = false
-                    AiChats.save(id, turns())
+                    AiChats.save(id, turns(), chatKind)
                 }
             }
         }
@@ -203,14 +241,21 @@ class AssistantState {
     /** Chat nuova: quella di prima resta nell'elenco «Chat» (è già salvata a ogni risposta). */
     fun newChat() = openChat(newId(), emptyList())
 
-    /** Riapre una chat dell'elenco: il modello rilegge la sua cronologia alla prossima domanda. */
-    fun openChat(id: Long) = openChat(id, AiChats.load(id))
+    /** Chat nuova «Crea mini-app» (dall'app Mini-app). */
+    fun newMiniAppChat() = openChat(newId(), emptyList(), ChatKind.MINIAPP)
 
-    private fun openChat(id: Long, turns: List<ChatTurn>) {
+    /** Riapre una chat dell'elenco: il modello rilegge la sua cronologia alla prossima domanda. */
+    fun openChat(id: Long) {
+        val saved = AiChats.loadChat(id)
+        openChat(id, saved?.turns.orEmpty(), saved?.info?.kind ?: ChatKind.CHAT)
+    }
+
+    private fun openChat(id: Long, turns: List<ChatTurn>, chatKind: ChatKind = ChatKind.CHAT) {
         stop()
         job?.cancel()
         busy = false
         chatId = id
+        kind = chatKind
         AiSettings.currentChat = id
         messages.clear()
         turns.forEach { messages.add(Msg(it.user, it.text, it.tools)) }
@@ -242,6 +287,63 @@ class AssistantState {
             text = m.text
             dirty = true
         })
+    }
+
+    // --- File e mini-app dalle risposte ---
+
+    /**
+     * Nome del file della mini-app scritta in questa chat: sempre lo stesso, così l'installatore
+     * riconosce le versioni corrette e propone «Aggiorna» invece di un'app nuova.
+     */
+    private fun miniAppFileName() = "mini-app-$chatId.html"
+
+    /** La mini-app di questa chat se è installata (stato: si aggiorna da solo). */
+    fun installedApp(): WebApp? = WebApps.list.firstOrNull { it.local && it.source.equals(miniAppFileName(), ignoreCase = true) }
+
+    /** Scrive [code] in un file e apre l'installatore delle mini-app (permessi, Installa/Aggiorna). */
+    fun installMiniApp(context: Context, controller: PresentationController, code: String) {
+        scope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(context.cacheDir, "ai-miniapp").apply { mkdirs() }
+                    File(dir, miniAppFileName()).apply { writeText(code) }
+                }.onFailure { Log.w(TAG, "Mini-app non scritta", it) }.getOrNull()
+            }
+            if (file == null) {
+                Toast.makeText(context, "Non riesco a preparare il file", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            // Gli errori della versione vecchia non contano più.
+            installedApp()?.let { MiniAppErrors.clear(it.id) }
+            controller.open(APP_MINIAPP, MiniAppInstallState(file))
+        }
+    }
+
+    /** Manda al modello gli errori della mini-app installata, chiedendo il file corretto. */
+    fun fixErrors(app: WebApp) {
+        val errors = MiniAppErrors.of(app.id)
+        if (errors.isEmpty() || busy) return
+        MiniAppErrors.clear(app.id)
+        send(MiniAppPrompt.fixRequest(errors))
+    }
+
+    /** Salva [text] in Download col nome [base].[ext] (con " (2)" se c'è già) e lo dice con un avviso. */
+    fun saveFile(context: Context, base: String, ext: String, text: String) {
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).apply { mkdirs() }
+                    val name = CodeBlocks.uniqueName(base, ext) { File(dir, it).exists() }
+                    File(dir, name).apply { writeText(text) }
+                }.onFailure { Log.w(TAG, "File non salvato", it) }.getOrNull()
+            }
+            Toast.makeText(
+                context,
+                if (saved != null) "Salvato in Download/${saved.name}" else "Non riesco a salvare: serve l'accesso ai file (aprilo dal gestore File)",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 }
 
@@ -281,6 +383,9 @@ fun AssistantApp(window: InternalWindow, controller: PresentationController) {
     Column(Modifier.fillMaxSize().background(Fdc.Bg)) {
         AppToolbar {
             StatusPill()
+            if (state.kind == ChatKind.MINIAPP) {
+                Text("· Crea mini-app", color = Fdc.Text2, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            }
             Spacer(Modifier.weight(1f))
             if (modelReady) {
                 ToolButton(FdcIcons.Plus, "Nuova chat") { state.newChat() }
@@ -301,12 +406,21 @@ fun AssistantApp(window: InternalWindow, controller: PresentationController) {
                 }
                 state.showChats -> ChatList(state)
                 !modelReady -> DownloadPanel(context)
+                state.messages.isEmpty() && state.kind == ChatKind.MINIAPP -> Hero(
+                    title = "Che mini-app vuoi?",
+                    text = "Descrivi cosa deve fare: la scrive il modello sul telefono, poi la installi con un clic. " +
+                        "Se aperta dà errori, li vede qui e la fai correggere. Riesce bene con app piccole " +
+                        "(timer, liste, convertitori, giochini); " +
+                        if (AiModel.variant == AiVariant.E2B) "con il modello «Più bravo» (⚙) sbaglia meno." else "ci vuole qualche minuto.",
+                ) {
+                    Suggestions(MINIAPP_SUGGESTIONS) { state.send(it) }
+                }
                 state.messages.isEmpty() -> Hero(
                     title = "Cosa ti serve?",
                     text = "Risponde il modello sul telefono, senza internet: quello che scrivi resta qui. " +
                         "Può sbagliare, controlla le cose importanti.",
                 ) {
-                    Suggestions { state.send(it) }
+                    Suggestions(SUGGESTIONS) { state.send(it) }
                 }
                 else -> Messages(state, controller, context)
             }
@@ -334,7 +448,7 @@ private fun ChatList(state: AssistantState) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(c.title, color = Fdc.Text, fontSize = 14.sp, maxLines = 1)
+                    Text((if (c.kind == ChatKind.MINIAPP) "🧩 " else "") + c.title, color = Fdc.Text, fontSize = 14.sp, maxLines = 1)
                     Text(
                         format.format(java.util.Date(c.updated)) + " · ${c.count} messaggi" + if (current) " · aperta" else "",
                         color = Fdc.Text3, fontSize = 12.sp,
@@ -370,9 +484,9 @@ private fun ChatList(state: AssistantState) {
 
 /** Le quattro domande pronte, su due colonne. */
 @Composable
-private fun Suggestions(onPick: (String) -> Unit) {
+private fun Suggestions(items: List<Pair<String, String>>, onPick: (String) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SUGGESTIONS.chunked(2).forEach { row ->
+        items.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { (title, detail) ->
                     Column(
@@ -483,7 +597,12 @@ private fun DownloadPanel(context: Context) {
             AiDownloader.error?.takeIf { AiDownloader.phase == AiDownloader.Phase.FAILED }?.let {
                 Text("Scaricamento interrotto: $it", color = Fdc.Danger, fontSize = 12.sp)
             }
-            if (!running) Text("Meglio col Wi‑Fi: sono circa 2,5 GB.", color = Fdc.Warning, fontSize = 12.sp)
+            if (!running) {
+                Text(
+                    String.format(java.util.Locale.ITALY, "Meglio col Wi‑Fi: sono circa %.1f GB. L'altro modello si sceglie dalle impostazioni (⚙).", AiModel.SIZE / 1e9),
+                    color = Fdc.Warning, fontSize = 12.sp,
+                )
+            }
         }
     }
 }
@@ -506,8 +625,8 @@ private fun Messages(state: AssistantState, controller: PresentationController, 
                     // Rigenera solo sull'ultima risposta: le altre hanno già un seguito.
                     val canRegenerate = i == state.messages.lastIndex && !state.busy
                     AiReply(
-                        m, context,
-                        onNotes = { state.toNotes(controller, m) },
+                        m, state, controller, context,
+                        last = i == state.messages.lastIndex,
                         onRegenerate = if (canRegenerate) state::regenerate else null,
                     )
                 }
@@ -536,7 +655,24 @@ private fun UserBubble(m: AssistantState.Msg) {
 }
 
 @Composable
-private fun AiReply(m: AssistantState.Msg, context: Context, onNotes: () -> Unit, onRegenerate: (() -> Unit)?) {
+private fun AiReply(
+    m: AssistantState.Msg,
+    state: AssistantState,
+    controller: PresentationController,
+    context: Context,
+    last: Boolean,
+    onRegenerate: (() -> Unit)?,
+) {
+    val miniApp = state.kind == ChatKind.MINIAPP
+    val blocks = remember(m.text, m.done) { if (m.done) CodeBlocks.extract(m.text).filter { it.closed } else emptyList() }
+    // Nelle chat «Crea mini-app» il codice (centinaia di righe) sta chiuso: si apre con «Mostra codice».
+    val shown = remember(m.text, m.showCode, miniApp) {
+        if (!miniApp || m.showCode) {
+            m.text
+        } else {
+            CodeBlocks.collapse(m.text) { b -> "‹/› Codice ${b.lang.uppercase().ifEmpty { "" }} · ${b.lines} righe" + if (b.closed) "" else " (in scrittura…)" }
+        }
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(AiGradient), contentAlignment = Alignment.Center) {
             Icon(FdcIcons.Spark, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
@@ -554,11 +690,14 @@ private fun AiReply(m: AssistantState.Msg, context: Context, onNotes: () -> Unit
                     },
                     color = Fdc.Text3, fontSize = 14.sp,
                 )
-                m.text.isNotEmpty() -> Text(markdownLite(m.text + if (m.done) "" else " ▍"), color = Fdc.Text, fontSize = 14.sp, lineHeight = 22.sp)
+                m.text.isNotEmpty() -> Text(markdownLite(shown + if (m.done) "" else " ▍"), color = Fdc.Text, fontSize = 14.sp, lineHeight = 22.sp)
             }
             if (m.done) {
                 if (m.stopped) Text("— fermata", color = Fdc.Text3, fontSize = 12.sp)
                 if (m.failed) Text("Non è riuscito a rispondere: ${m.info}", color = Fdc.Danger, fontSize = 12.sp)
+                // Un blocco di codice = un file: si salva in Download; le pagine HTML si installano come mini-app.
+                blocks.forEach { b -> CodeBlockActions(b, state, controller, context) }
+                if (miniApp && last && blocks.any { it.isHtml }) MiniAppStatus(state, controller)
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (m.text.isNotEmpty()) {
                         ReplyAction(FdcIcons.Copy, "Copia") {
@@ -566,7 +705,15 @@ private fun AiReply(m: AssistantState.Msg, context: Context, onNotes: () -> Unit
                             cm.setPrimaryClip(ClipData.newPlainText("Risposta dell'Assistente", m.text))
                             Toast.makeText(context, "Risposta copiata", Toast.LENGTH_SHORT).show()
                         }
-                        ReplyAction(FdcIcons.Note, "In Note", onNotes)
+                        ReplyAction(FdcIcons.Note, "In Note") { state.toNotes(controller, m) }
+                        if (blocks.isEmpty()) {
+                            ReplyAction(FdcIcons.Download, "Salva come file") {
+                                state.saveFile(context, "Assistente_" + fileStamp(), "txt", m.text)
+                            }
+                        }
+                        if (miniApp && blocks.isNotEmpty()) {
+                            ReplyAction(FdcIcons.Doc, if (m.showCode) "Nascondi codice" else "Mostra codice") { m.showCode = !m.showCode }
+                        }
                     }
                     onRegenerate?.let { ReplyAction(FdcIcons.Reload, "Rigenera", it) }
                     if (!m.failed && m.info.isNotEmpty()) Text(m.info, color = Fdc.Text3, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
@@ -575,6 +722,60 @@ private fun AiReply(m: AssistantState.Msg, context: Context, onNotes: () -> Unit
         }
     }
 }
+
+/** Riga di un blocco di codice: tipo, righe, «Salva in Download» e (per l'HTML) «Installa come mini-app». */
+@Composable
+private fun CodeBlockActions(b: CodeBlocks.Block, state: AssistantState, controller: PresentationController, context: Context) {
+    val ext = CodeBlocks.extension(b)
+    Row(
+        Modifier.padding(top = 6.dp).clip(Fdc.R10).background(Fdc.Raised).border(1.dp, Fdc.Line, Fdc.R10)
+            .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(FdcIcons.File, contentDescription = null, tint = Fdc.Text3, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.size(6.dp))
+        Text("File .$ext · ${b.lines} righe", color = Fdc.Text2, fontSize = 12.sp)
+        Spacer(Modifier.size(6.dp))
+        ReplyAction(FdcIcons.Download, "Salva in Download") {
+            state.saveFile(context, CodeBlocks.baseName(b, "Assistente_" + fileStamp()), ext, b.code)
+        }
+        if (b.isHtml) {
+            ReplyAction(FdcIcons.Widget, if (state.installedApp() != null) "Aggiorna la mini-app" else "Installa come mini-app") {
+                state.installMiniApp(context, controller, b.code)
+            }
+        }
+    }
+}
+
+/**
+ * Sotto l'ultima mini-app scritta: «Apri» se è installata e, se aperta ha dato errori JavaScript,
+ * quali sono e «Fai correggere» (il modello riceve gli errori e riscrive il file).
+ */
+@Composable
+private fun MiniAppStatus(state: AssistantState, controller: PresentationController) {
+    val app = state.installedApp() ?: return
+    val errors = MiniAppErrors.of(app.id)
+    Column(Modifier.padding(top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ReplyAction(FdcIcons.Play, "Apri «${app.name}»") { controller.openWebApp(app) }
+            if (errors.isEmpty()) Text("nessun errore finora", color = Fdc.Text3, fontSize = 11.sp)
+        }
+        if (errors.isNotEmpty()) {
+            Text(
+                "⚠ Aperta ha dato ${if (errors.size == 1) "un errore" else "${errors.size} errori"}: " + errors.first(),
+                color = Fdc.Warning, fontSize = 12.sp, maxLines = 2,
+                modifier = Modifier.padding(start = 8.dp, top = 2.dp),
+            )
+            Row {
+                ReplyAction(FdcIcons.Edit, "Fai correggere") { state.fixErrors(app) }
+                ReplyAction(FdcIcons.Close, "Ignora") { MiniAppErrors.clear(app.id) }
+            }
+        }
+    }
+}
+
+/** "20261227_1123" per i nomi dei file salvati. */
+private fun fileStamp(): String = java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.ITALY).format(java.util.Date())
 
 /** Pulsantino sotto una risposta: icona + scritta grigie, velo al passaggio del mouse. */
 @Composable

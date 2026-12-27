@@ -135,7 +135,21 @@ fun MiniAppsHubApp(window: InternalWindow, controller: PresentationController) {
             )
         }
 
-        Section("Creane una con un'AI") {
+        Section("Creane una con l'Assistente del telefono") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Descrivi l'app e la scrive il modello sul telefono, senza internet. Poi la installi con un clic " +
+                            "e, se aperta dà errori, gliela fai correggere. Va bene per app piccole: timer, liste, " +
+                            "convertitori, giochini.",
+                        color = Muted, fontSize = 12.sp,
+                    )
+                }
+                HubButton("Crea con l'AI", primary = true) { openMiniAppCreator(controller) }
+            }
+        }
+
+        Section("Creane una con un'AI esterna") {
             Text(
                 "Copia le istruzioni, incollale nella chat di un'AI (Claude, ChatGPT, Gemini…) e scrivi sotto cosa vuoi. " +
                     "Salva il file che ti dà e aprilo dal gestore File per installarlo.",

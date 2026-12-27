@@ -3,20 +3,41 @@ package it.brm4t.desktopmode.ai
 import java.util.Locale
 
 /**
- * Il modello dell'Assistente: Gemma 4 E2B in formato LiteRT-LM (Apache 2.0, libero su Hugging Face,
- * niente accesso da chiedere). File "generico" che gira su CPU e GPU: quello col suffisso -gpu è
- * per il Web, gli altri (Tensor, Qualcomm QCS…) sono per NPU di altri chip.
+ * I modelli che l'Assistente sa usare, in formato LiteRT-LM (Apache 2.0, liberi su Hugging Face,
+ * niente accesso da chiedere). File "generici" che girano su CPU e GPU: quelli col suffisso -gpu
+ * sono per il Web, gli altri (Tensor, Qualcomm QCS…) per NPU di altri chip.
+ *
+ * [size] = dimensione esatta (API di Hugging Face): il file è completo solo se è lungo così.
  */
-object AiModel {
-    const val NAME = "Gemma 4 E2B"
-    const val FILE = "gemma-4-E2B-it.litertlm"
-    const val URL = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/$FILE"
+enum class AiVariant(val label: String, val short: String, val file: String, val repo: String, val size: Long, val detail: String) {
+    E2B(
+        "Gemma 4 E2B", "Veloce", "gemma-4-E2B-it.litertlm", "gemma-4-E2B-it-litert-lm", 2_481_831_936L,
+        "Risposte rapide, ~1 GB di memoria",
+    ),
+    E4B(
+        "Gemma 4 E4B", "Più bravo", "gemma-4-E4B-it.litertlm", "gemma-4-E4B-it-litert-lm", 3_486_040_064L,
+        "Ragiona e scrive codice meglio, circa a metà velocità, ~2–3 GB di memoria",
+    ),
+    ;
 
-    /** Dimensione esatta (API di Hugging Face, 25/12/2026): il file è completo solo se è lunga così. */
-    const val SIZE = 2_481_831_936L
+    val url: String get() = "https://huggingface.co/litert-community/$repo/resolve/main/$file"
+}
+
+/** Il modello scelto adesso ([AiSettings.variant]): nome, file e dimensione. */
+object AiModel {
+    val variant: AiVariant get() = AiSettings.variant
+    val NAME: String get() = variant.label
+    val SIZE: Long get() = variant.size
 
     /** Spazio da lasciare libero oltre al modello (il telefono non deve restare a zero). */
     const val SPACE_MARGIN = 1_000_000_000L
+
+    /**
+     * Token di contesto del motore (domanda + cronologia + risultati degli strumenti + risposta).
+     * I modelli ne reggono 32k; 16k bastano per una mini-app intera più la sua correzione, e la
+     * memoria in più (cache del contesto) resta di qualche centinaio di MB.
+     */
+    const val MAX_TOKENS = 16_384
 }
 
 /** Conti dello scaricamento, staccati da Android per i test sul PC. */

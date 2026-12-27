@@ -7,6 +7,7 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
@@ -21,9 +22,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Scaricamento del modello (~2,5 GB) in `noBackupFilesDir` (fuori dal backup automatico di Google).
- * Scrive in un file ".part" e lo rinomina solo quando è lungo esattamente [AiModel.SIZE]; se si
+ * Scaricamento del modello (2,5–3,5 GB) in `noBackupFilesDir` (fuori dal backup automatico di Google).
+ * Scrive in un file ".part" e lo rinomina solo quando è lungo esattamente [AiVariant.size]; se si
  * interrompe (rete, app chiusa) riparte da dove era arrivato con una richiesta Range.
+ * Ogni modello ha il suo file; senza argomento le funzioni valgono per quello scelto adesso.
  *
  * Gira nell'oggetto e non nella finestra: chiudere l'Assistente non lo ferma. Durante lo
  * scaricamento tiene acceso il Wi‑Fi (WifiLock) e il processore (WakeLock parziale), come la
@@ -49,12 +51,22 @@ object AiDownloader {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
 
-    fun modelFile(context: Context): File = File(dir(context), AiModel.FILE)
-    private fun partFile(context: Context): File = File(dir(context), AiModel.FILE + ".part")
+    /** Modello che si sta scaricando (null = nessuno): finché c'è, il modello non si cambia. */
+    var downloading by mutableStateOf<AiVariant?>(null)
+        private set
+
+    fun modelFile(context: Context, v: AiVariant = AiModel.variant): File = File(dir(context), v.file)
+    private fun partFile(context: Context, v: AiVariant = AiModel.variant): File = File(dir(context), v.file + ".part")
     private fun dir(context: Context): File = File(context.applicationContext.noBackupFilesDir, "ai").apply { mkdirs() }
 
+    /** Cambia quando un modello arriva o si elimina: chi mostra [isReady] si aggiorna. */
+    private var filesVersion by mutableIntStateOf(0)
+
     /** true se il modello è scaricato e completo. */
-    fun isReady(context: Context): Boolean = modelFile(context).let { it.isFile && it.length() == AiModel.SIZE }
+    fun isReady(context: Context, v: AiVariant = AiModel.variant): Boolean {
+        filesVersion
+        return modelFile(context, v).let { it.isFile && it.length() == v.size }
+    }
 
     /** Byte già scaricati di uno scaricamento interrotto (per mostrare "Riprendi"). */
     fun partial(context: Context): Long = partFile(context).length()
@@ -62,14 +74,16 @@ object AiDownloader {
     fun start(context: Context) {
         if (job?.isActive == true) return
         val app = context.applicationContext
+        val v = AiModel.variant
         phase = Phase.RUNNING
+        downloading = v
         error = null
         speed = 0.0
         job = scope.launch {
             val locks = Locks(app)
             try {
                 locks.acquire()
-                download(app)
+                download(app, v)
                 phase = Phase.IDLE
                 AiEngine.modelChanged()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -86,6 +100,7 @@ object AiDownloader {
                 phase = Phase.FAILED
             } finally {
                 locks.release()
+                downloading = null
             }
         }
     }
@@ -95,43 +110,49 @@ object AiDownloader {
         job?.cancel()
         job = null
         phase = Phase.IDLE
+        val v = downloading ?: AiModel.variant
+        downloading = null
         if (discard) {
             scope.launch {
-                partFile(context).delete()
+                partFile(context, v).delete()
                 done = 0
             }
         }
     }
 
-    /** Elimina il modello scaricato (libera ~2,5 GB). */
-    fun delete(context: Context) {
+    /** Elimina il modello [v] scaricato (libera 2,5–3,5 GB). */
+    fun delete(context: Context, v: AiVariant = AiModel.variant) {
         // Uno scaricamento in corso riscriverebbe il ".part" appena cancellato.
-        job?.cancel()
-        job = null
-        phase = Phase.IDLE
-        AiEngine.unload()
-        modelFile(context).delete()
-        partFile(context).delete()
-        done = 0
+        if (downloading == v) {
+            job?.cancel()
+            job = null
+            phase = Phase.IDLE
+            downloading = null
+        }
+        if (v == AiModel.variant) AiEngine.unload()
+        modelFile(context, v).delete()
+        partFile(context, v).delete()
+        filesVersion++
+        if (v == AiModel.variant) done = 0
     }
 
-    private fun download(context: Context) {
-        val part = partFile(context)
-        val target = modelFile(context)
+    private fun download(context: Context, v: AiVariant) {
+        val part = partFile(context, v)
+        val target = modelFile(context, v)
         var have = part.length()
-        if (have > AiModel.SIZE) {
+        if (have > v.size) {
             part.delete()
             have = 0
         }
         val free = StatFs(part.parentFile!!.path).availableBytes
-        if (!DownloadMath.enoughSpace(free, have, AiModel.SIZE)) {
+        if (!DownloadMath.enoughSpace(free, have, v.size)) {
             throw IllegalStateException(
-                "Spazio insufficiente: servono ${(AiModel.SIZE - have + AiModel.SPACE_MARGIN) / 1_000_000_000} GB liberi",
+                "Spazio insufficiente: servono ${(v.size - have + AiModel.SPACE_MARGIN) / 1_000_000_000} GB liberi",
             )
         }
         done = have
-        Log.i(TAG, "Scaricamento da ${have / 1_000_000} MB, liberi ${free / 1_000_000} MB")
-        val conn = (URL(AiModel.URL).openConnection() as HttpURLConnection).apply {
+        Log.i(TAG, "Scaricamento di ${v.label} da ${have / 1_000_000} MB, liberi ${free / 1_000_000} MB")
+        val conn = (URL(v.url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 20_000
             readTimeout = 30_000
             instanceFollowRedirects = true
@@ -139,7 +160,7 @@ object AiDownloader {
         }
         try {
             val code = conn.responseCode
-            val append = when (DownloadMath.resume(code, have, AiModel.SIZE)) {
+            val append = when (DownloadMath.resume(code, have, v.size)) {
                 DownloadMath.Resume.APPEND -> true
                 DownloadMath.Resume.RESTART -> {
                     have = 0
@@ -147,7 +168,7 @@ object AiDownloader {
                     false
                 }
                 DownloadMath.Resume.COMPLETE -> {
-                    finish(part, target)
+                    finish(part, target, v)
                     return
                 }
                 DownloadMath.Resume.FAIL -> throw IllegalStateException("Il server ha risposto $code")
@@ -185,18 +206,19 @@ object AiDownloader {
             done = have
             val secs = (System.nanoTime() - started) / 1e9
             Log.i(TAG, "Scaricato fino a ${have / 1_000_000} MB in ${secs.toInt()} s")
-            if (have != AiModel.SIZE) throw IllegalStateException("File incompleto (${have / 1_000_000} MB): riprova")
-            finish(part, target)
+            if (have != v.size) throw IllegalStateException("File incompleto (${have / 1_000_000} MB): riprova")
+            finish(part, target, v)
         } finally {
             conn.disconnect()
         }
     }
 
-    private fun finish(part: File, target: File) {
-        if (part.length() != AiModel.SIZE) throw IllegalStateException("File di dimensione sbagliata: riprova")
+    private fun finish(part: File, target: File, v: AiVariant) {
+        if (part.length() != v.size) throw IllegalStateException("File di dimensione sbagliata: riprova")
         target.delete()
         if (!part.renameTo(target)) throw IllegalStateException("Non riesco a salvare il modello")
-        done = AiModel.SIZE
+        done = v.size
+        filesVersion++
         Log.i(TAG, "Modello pronto: ${target.path}")
     }
 

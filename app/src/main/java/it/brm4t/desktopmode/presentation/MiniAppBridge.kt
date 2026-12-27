@@ -136,7 +136,28 @@ try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
         // Pagina di un gioco della Festa sul telefono: in più `fdc.table` lato host.
         val s = script(appId) + if (appId == PhoneParty.BRIDGE_ID) PhoneParty.hostScript(tokenFor(appId)) else ""
         val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(html)
-        return if (head != null) html.substring(0, head.range.last + 1) + s + html.substring(head.range.last + 1) else s + html
+        val at = head?.range?.last?.plus(1) ?: 0
+        // Riga (da 1) dove entra lo script: gli errori dopo vanno riportati alle righe del file vero.
+        val headLine = html.substring(0, at).count { it == '\n' } + 1
+        val all = errorScript(appId, headLine, 0).let { first ->
+            // Le righe aggiunte comprendono anche quelle dello script degli errori stesso.
+            errorScript(appId, headLine, (first + s).count { it == '\n' })
+        } + s
+        return html.substring(0, at) + all + html.substring(at)
+    }
+
+    /**
+     * Script che manda al telefono gli errori JavaScript della pagina ([MiniAppErrors]): li legge
+     * l'Assistente per farli correggere alle mini-app che ha scritto. Va prima di tutto il resto,
+     * così vede anche gli errori di sintassi degli script della pagina. Al massimo 20 per apertura.
+     * [added] = righe che l'iniezione aggiunge dopo la riga [headLine]: si tolgono dal numero di riga.
+     */
+    private fun errorScript(appId: String, headLine: Int, added: Int): String {
+        val token = tokenFor(appId)
+        return """<script>(function(){var n=0,H=$headLine,A=$added;function rep(m,l){if(n++>=20)return;if(l>H+A)l-=A;
+try{fetch("/$API_PATH",{method:"POST",headers:{"Content-Type":"application/json","X-FDC-Token":"$token"},body:JSON.stringify({action:"errors.report",args:{message:String(m).slice(0,400),line:l||0}})}).catch(function(){})}catch(x){}}
+addEventListener("error",function(e){if(e.message)rep(e.message,e.lineno)});
+addEventListener("unhandledrejection",function(e){var r=e.reason;rep("Promise rifiutata: "+(r&&r.message?r.message:r),0)})})();</script>"""
     }
 
     // ------------------------------------------------------------------ API
@@ -161,6 +182,11 @@ try{document.dispatchEvent(new Event("fdcready"))}catch(e){}})();</script>"""
                 f.isFile && f.delete()
             }
             "open" -> open(require(app, PERM_APPS), args)
+            // Senza permesso: la pagina dice solo i suoi errori, che restano in memoria.
+            "errors.report" -> {
+                MiniAppErrors.add(app.id, args.optString("message"), args.optInt("line"))
+                true
+            }
             else -> when {
                 action.startsWith("party.") -> MiniAppParty.handle(require(app, PERM_PARTY), action, args)
                 action.startsWith("ai.") -> MiniAppAi.handle(require(app, PERM_AI), action, args)

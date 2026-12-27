@@ -9,7 +9,7 @@ import org.junit.Test
 
 class AiModelTest {
 
-    private val total = AiModel.SIZE
+    private val total = AiVariant.E2B.size
 
     @Test
     fun ripresaDelloScaricamento() {
