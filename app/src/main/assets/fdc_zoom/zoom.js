@@ -8,7 +8,9 @@
     if (!isTop) return;
     const el = document.documentElement;
     if (!el) return;
-    if (zoom === 1) {
+    // A schermo intero (es. video di YouTube) niente zoom: il CSS "zoom" sulla radice rimpicciolisce
+    // anche l'elemento a schermo intero, che col 90% lasciava una fascia vuota in basso.
+    if (zoom === 1 || document.fullscreenElement) {
       el.style.removeProperty("zoom");
     } else {
       el.style.setProperty("zoom", String(zoom), "important");
@@ -370,4 +372,6 @@
     apply();
     sendIcon();
   });
+  // Entrata e uscita dallo schermo intero: lo zoom si toglie e si rimette.
+  document.addEventListener("fullscreenchange", apply);
 })();
