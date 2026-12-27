@@ -822,6 +822,10 @@ object DesktopSession {
         }
     }
 
+    /** La plancia mostrata sul telefono ("Lancia su telefono"), null se non è a schermo. */
+    val phoneDesktopController: it.brm4t.desktopmode.presentation.PresentationController?
+        get() = if (phoneDesktopVisible) savedPresentation else null
+
     fun pausePresentation() {
         savedPresentation?.pauseAll()
         savePresentation()

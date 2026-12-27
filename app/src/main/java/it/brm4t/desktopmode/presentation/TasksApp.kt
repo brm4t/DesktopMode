@@ -39,6 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import it.brm4t.desktopmode.ai.AiEngine
+import it.brm4t.desktopmode.desktop.AppMemory
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.shizuku.PhoneStatus
 import it.brm4t.desktopmode.shizuku.RunningApps
@@ -81,15 +83,20 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     }
     PhoneStatus.Poll()
     val memory = remember(tick) { RunningApps.systemMemory(context) }
-    // RAM della nostra app (anche senza Shizuku): quella di dumpsys se c'è, altrimenti l'API pubblica.
-    var ownKb by remember { mutableStateOf(0L) }
-    LaunchedEffect(tick) {
-        ownKb = procs?.firstOrNull { it.packageName == context.packageName }?.memoryKb
-            ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunningApps.ownMemoryKb(context) }
-    }
-
     // Scheda scelta: resta finché la finestra è aperta (la lettura dei dati continua in tutte).
     var tab by remember { mutableIntStateOf(0) }
+    // RAM della nostra app divisa per funzione: il processo principale si legge da dentro, quelli del
+    // browser da dumpsys (con Shizuku) o, senza, quelli che Android ci lascia vedere.
+    var own by remember { mutableStateOf<OwnMemory?>(null) }
+    LaunchedEffect(tick, procs, tab) {
+        if (tab != 0) return@LaunchedEffect // si vede solo in Processi
+        val listed = procs?.firstOrNull { it.packageName == context.packageName }?.processes
+        own = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val main = RunningApps.mainProcess()
+            val others = listed ?: RunningApps.otherProcesses(context)
+            OwnMemory(main, AppMemory.split(context.packageName, main.totalKb, AiEngine.memoryKb, others))
+        }
+    }
     // Tasto Aggiorna di Processi e Prestazioni: rilegge subito invece di aspettare il giro (5-20 s).
     var refreshing by remember { mutableStateOf(false) }
     val refreshNow: () -> Unit = {
@@ -118,7 +125,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                 ) {
                     if (tab != 2) RefreshRow(refreshing, refreshNow, if (tab == 0) memory else null)
                     when (tab) {
-                        0 -> ProcessesTab(window, controller, procs, ready, ownKb) { pkg, name ->
+                        0 -> ProcessesTab(window, controller, procs, ready, own) { pkg, name ->
                             scope.launch {
                                 val done = RunningApps.forceStop(pkg)
                                 message = if (done) "$name chiusa." else "Impossibile chiudere $name."
@@ -240,6 +247,54 @@ private fun PerformanceTab(ready: Boolean) {
         }
 }
 
+/** RAM della nostra app: il processo principale nel dettaglio e le voci per funzione (KB). */
+private class OwnMemory(val main: AppMemory.Main, val parts: List<Pair<AppMemory.Part, Long>>) {
+    val totalKb: Long get() = parts.sumOf { it.second }
+}
+
+private fun mb(kb: Long) = "${kb / 1024} MB"
+
+/** Sotto la riga della nostra app: quanta RAM usa ogni funzione, con le finestre che ci stanno dentro. */
+@Composable
+private fun OwnMemoryRows(own: OwnMemory, controller: PresentationController, ready: Boolean) {
+    // Finestre del browser (FireBrowser e app web) e le altre app interne, che stanno nel processo principale.
+    val web = controller.windows.filter { it.state is FireState }
+    val webNames = web.map { controller.appLabel(it.appId) }.distinct()
+    val tabs = web.sumOf { w -> (w.state as FireState).tabs.count { !it.unloaded } }
+    val inner = controller.windows.filter { it.state !is FireState }.map { controller.appLabel(it.appId) }.distinct()
+    Column(Modifier.padding(start = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        own.parts.forEach { (part, kb) ->
+            val (name, detail) = when (part) {
+                AppMemory.Part.MAIN -> "Desktop e app interne" to inner.joinToString(", ")
+                AppMemory.Part.AI -> "Assistente (modello AI)" to "misurata al caricamento"
+                AppMemory.Part.WEB_PAGES -> "Pagine web" to
+                    (webNames + if (tabs == 1) "1 scheda" else "$tabs schede").joinToString(", ")
+                AppMemory.Part.WEB_GPU -> "Browser: grafica" to ""
+                AppMemory.Part.WEB_MEDIA -> "Browser: audio e video" to ""
+                AppMemory.Part.WEB_OTHER -> "Browser: altro" to ""
+                AppMemory.Part.SHELL -> "Servizio Shizuku" to ""
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = Color(0xFFE6E8EC), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (detail.isNotEmpty()) Text(detail, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Text((if (part == AppMemory.Part.AI) "≈ " else "") + mb(kb), color = Muted, fontSize = 12.sp)
+            }
+        }
+        val m = own.main
+        Text(
+            "Le app interne usano la stessa memoria: Android ne dà solo il totale" +
+                (if (own.parts.any { it.first == AppMemory.Part.AI }) " (Assistente compreso: " else " (") +
+                "dati ${mb(m.javaKb)}, librerie ${mb(m.nativeKb)}, grafica ${mb(m.graphicsKb)}).",
+            color = Muted, fontSize = 11.sp,
+        )
+        if (!ready && tabs > 0 && own.parts.none { it.first == AppMemory.Part.WEB_PAGES }) {
+            Text("La RAM delle pagine web si vede solo con Shizuku: il totale qui sopra non la comprende.", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
 /**
  * Scheda Processi: finestre della plancia e app Android in esecuzione.
  * [onForceStop] riceve (pacchetto, nome) dell'app da chiudere.
@@ -250,7 +305,7 @@ private fun ProcessesTab(
     controller: PresentationController,
     procs: List<RunningApps.Proc>?,
     ready: Boolean,
-    ownKb: Long,
+    own: OwnMemory?,
     onForceStop: (String, String) -> Unit,
 ) {
         val context = LocalContext.current
@@ -296,8 +351,9 @@ private fun ProcessesTab(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(if (ownKb > 0) "${ownKb / 1024} MB" else "…", color = Muted, fontSize = 12.sp)
+                Text(own?.let { mb(it.totalKb) } ?: "…", color = Muted, fontSize = 12.sp)
             }
+            own?.let { OwnMemoryRows(it, controller, ready) }
             if (!ready) {
                 Text(
                     "App in esecuzione: richiede Shizuku",

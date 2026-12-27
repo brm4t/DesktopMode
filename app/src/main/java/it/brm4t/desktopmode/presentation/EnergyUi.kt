@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -31,11 +32,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.EnergyModel
 import it.brm4t.desktopmode.desktop.EnergyModels
 import it.brm4t.desktopmode.desktop.EnergyRecorder
 import it.brm4t.desktopmode.desktop.EnergyRow
+import it.brm4t.desktopmode.desktop.EnergyShare
 import it.brm4t.desktopmode.desktop.EnergyStats
+import it.brm4t.desktopmode.desktop.EnergySummary
+import it.brm4t.desktopmode.desktop.Unrecorded
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -49,13 +56,31 @@ private val ECard = it.brm4t.desktopmode.ui.theme.Fdc.Surface
 /** Periodi della schermata: oggi, ieri, ultimi 7 e 30 giorni. */
 private val PERIODS = listOf("Oggi", "Ieri", "7 giorni", "30 giorni")
 
+/** Righe della tabella "Per funzione"; le altre finiscono sommate in fondo. */
+private const val MAX_LINES = 15
+
 /** Etichette tecniche, utili nei conti ma non nella descrizione di una sessione. */
 private val QUIET_TAGS = setOf(
-    "phone", "phone:trackpad", "phone:other", "phone:dark", "phone:locked", "phone:off", "ai:loaded", "monitor2",
+    "phone", "phone:trackpad", "phone:desktop", "phone:other", "phone:dark", "phone:locked", "phone:off", "ai:loaded", "monitor2",
 )
 
 /** App che girano in GeckoView: la CPU del browser va a loro. */
 private fun isWebApp(appId: String) = appId == APP_FIRE || appId.startsWith(WEBAPP_PREFIX)
+
+/** Quello che vale per tutti i periodi: righe, costi imparati e sessioni recenti (con i loro totali). */
+private class EnergyData(
+    val rows: List<EnergyRow>,
+    val model: EnergyModel,
+    val sessions: List<Pair<List<EnergyRow>, EnergySummary>>,
+)
+
+/** I conti del periodo scelto. */
+private class EnergyPeriod(
+    val index: Int,
+    val summary: EnergySummary,
+    val shares: Map<String, EnergyShare>,
+    val unrecorded: Unrecorded?,
+)
 
 private fun startOfDay(daysAgo: Int): Long = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
@@ -88,7 +113,7 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
     val scope = rememberCoroutineScope()
     remember { DesktopSession.loadEnergyLog() }
     val on = DesktopSession.energyLog
-    var rows by remember { mutableStateOf<List<EnergyRow>?>(null) }
+    var data by remember { mutableStateOf<EnergyData?>(null) }
     var period by remember { mutableIntStateOf(0) }
     var allSessions by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -99,7 +124,16 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
     var capacity by remember { mutableStateOf(0.0) }
     LaunchedEffect(revision, on) {
         capacity = EnergyRecorder.batteryCapacityMah(context)
-        rows = EnergyRecorder.load(context)
+        val rows = EnergyRecorder.load(context)
+        // I conti fuori dal thread della schermata: con 30 giorni di righe la bloccherebbero.
+        data = withContext(Dispatchers.Default) {
+            EnergyData(
+                rows,
+                // Il modello impara da tutti i dati (più ce ne sono meglio è); la ripartizione è del periodo scelto.
+                EnergyModels.fit(rows),
+                EnergyStats.sessions(rows).takeLast(30).reversed().map { it to EnergyStats.summarize(it) },
+            )
+        }
         updatedAt = System.currentTimeMillis()
     }
     val label: (String) -> String = { EnergyStats.label(it, controller::appLabel) }
@@ -152,12 +186,12 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                 color = EMuted, fontSize = 12.sp,
             )
         }
-        val all = rows
+        val all = data
         if (all == null) {
             Text("Lettura…", color = EMuted, fontSize = 12.sp)
             return@Column
         }
-        if (all.isEmpty()) {
+        if (all.rows.isEmpty()) {
             if (on) Text("Ancora nessun dato: si comincia a vedere qualcosa dopo pochi minuti d'uso.", color = EMuted, fontSize = 12.sp)
             return@Column
         }
@@ -165,22 +199,35 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PERIODS.forEachIndexed { i, name -> EnergyChip(name, selected = period == i) { period = i } }
         }
-        val inPeriod = remember(all, period) {
-            val (from, to) = when (period) {
-                0 -> startOfDay(0) to Long.MAX_VALUE
-                1 -> startOfDay(1) to startOfDay(0)
-                2 -> startOfDay(6) to Long.MAX_VALUE
-                else -> startOfDay(29) to Long.MAX_VALUE
+        val model = all.model
+        val shown by produceState<EnergyPeriod?>(null, all, period, capacity) {
+            val index = period
+            val cap = capacity
+            value = withContext(Dispatchers.Default) {
+                val (from, to) = when (index) {
+                    0 -> startOfDay(0) to Long.MAX_VALUE
+                    1 -> startOfDay(1) to startOfDay(0)
+                    2 -> startOfDay(6) to Long.MAX_VALUE
+                    else -> startOfDay(29) to Long.MAX_VALUE
+                }
+                val inPeriod = all.rows.filter { it.startMs in from until to }
+                EnergyPeriod(
+                    index,
+                    EnergyStats.summarize(inPeriod),
+                    EnergyModels.attribute(inPeriod, model, ::isWebApp),
+                    EnergyStats.unrecorded(all.rows, from, to, cap),
+                )
             }
-            all.filter { it.startMs in from until to }
         }
-        val summary = remember(inPeriod) { EnergyStats.summarize(inPeriod) }
-        // Il modello impara da tutti i dati (più ce ne sono meglio è); la ripartizione è del periodo scelto.
-        val model = remember(all) { EnergyModels.fit(all) }
-        val shares = remember(inPeriod, model) { EnergyModels.attribute(inPeriod, model, ::isWebApp) }
-        if (inPeriod.isEmpty()) {
+        // Appena cambiato periodo i conti sono ancora di quello di prima: meglio non mostrarli.
+        val current = shown?.takeIf { it.index == period }
+        if (current == null) {
+            Text("Calcolo…", color = EMuted, fontSize = 12.sp)
+        } else if (current.summary.seconds == 0L) {
             Text("Nessun dato in questo periodo.", color = EMuted, fontSize = 12.sp)
         } else {
+            val summary = current.summary
+            val shares = current.shares
             val head = buildList {
                 add("Registrato ${span(summary.seconds.toDouble())}")
                 if (summary.batterySeconds < summary.seconds) add("a batteria ${span(summary.batterySeconds.toDouble())}")
@@ -192,6 +239,14 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                 summary.maxTempTenths?.takeIf { it > 0 }?.let { add("batteria fino a ${it / 10} °C") }
             }
             if (power.isNotEmpty()) Text(power.joinToString("  ·  "), color = EText, fontSize = 13.sp)
+            // Perché il livello della batteria scende più del totale: il resto è fuori da DesktopMode.
+            current.unrecorded?.takeIf { it.seconds >= 60 }?.let { u ->
+                Text(
+                    "Non registrato (DesktopMode non in uso): ${span(u.seconds.toDouble())} a batteria, " +
+                        "circa ${u.percent.roundToInt()}%",
+                    color = EMuted, fontSize = 12.sp,
+                )
+            }
             Text(
                 "CPU: app ${cpu(summary.cpuAppMs.toDouble())}, browser ${cpu(summary.cpuWebMs.toDouble())}  ·  " +
                     "rete ${(summary.rxBytes + summary.txBytes) / 1_048_576} MB",
@@ -211,8 +266,9 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
             Text("Per funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
             EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true, compact = compact)
             val byTag = summary.tags.associateBy { it.tag }
-            shares.entries.filter { it.key != EnergyStats.BASE_TAG && it.value.usedMah >= 0.05 }
-                .sortedByDescending { it.value.usedMah }.take(15).forEach { (tag, s) ->
+            val lines = shares.entries.filter { it.key != EnergyStats.BASE_TAG && it.value.usedMah >= 0.05 }
+                .sortedByDescending { it.value.usedMah }
+            lines.take(MAX_LINES).forEach { (tag, s) ->
                     val t = byTag[tag]
                     EnergyTableRow(
                         label(tag),
@@ -224,6 +280,15 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                         compact = compact,
                     )
                 }
+            // Le voci più piccole in una riga sola: così la somma torna anche quando sono tante.
+            val rest = lines.drop(MAX_LINES).sumOf { it.value.usedMah }
+            if (rest > 0) {
+                EnergyTableRow(
+                    "Altre ${lines.size - MAX_LINES} voci", "–",
+                    if (pcts) pct(rest / capacity * 100) else rest.roundToInt().toString(),
+                    "–", "–", "–", compact = compact,
+                )
+            }
             if (pcts) {
                 Text(
                     "Percentuali su una batteria di circa ${capacity.roundToInt()} mAh (stimata dal telefono). " +
@@ -253,11 +318,19 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
             .sortedWith(compareBy<Map.Entry<String, Double>> { it.key != EnergyStats.BASE_TAG }.thenByDescending { it.value })
         costs.forEach { (key, ma) ->
             val learned = model.learned(key)
+            val range = model.ranges[key]
+            val note = when {
+                !learned -> "  ·  di partenza"
+                range == null -> ""
+                else -> "  ·  ${range.low.roundToInt()}–${range.high.roundToInt()} mA" + if (model.uncertain(key)) " (incerto)" else ""
+            }
+            val sure = learned && !model.uncertain(key)
             Row {
                 Text(label(key), color = EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    (if (key == EnergyStats.BASE_TAG) "" else "+") + costText(ma) + if (learned) "" else "  ·  di partenza",
-                    color = if (learned) EText else EMuted, fontSize = 12.sp,
+                    // In finestra stretta solo i mA: percentuale e margine insieme non ci stanno.
+                    (if (key == EnergyStats.BASE_TAG) "" else "+") + (if (compact) "${ma.roundToInt()} mA" else costText(ma)) + note,
+                    color = if (sure) EText else EMuted, fontSize = 12.sp,
                 )
             }
         }
@@ -265,19 +338,19 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
             (if (model.learnedMinutes < 1) "Ancora nessun minuto a batteria da cui imparare: valgono i valori di partenza. "
             else "Imparato da ${span(model.learnedMinutes * 60)} a batteria (ultimi ${EnergyRecorder.KEEP_DAYS} giorni, " +
                 "senza i minuti sotto il ${EnergyStats.LOW_BATTERY_LEVEL}% e in carica). ") +
-                "Ogni voce parte da un valore prudente e lo corregge con l'uso; \"di partenza\" = la voce non è " +
-                "ancora stata vista per almeno ${EnergyModels.PRIOR_MINUTES.roundToInt()} minuti. " +
+                "Ogni voce parte da un valore prudente e lo corregge con l'uso; \"di partenza\" = i dati sono ancora " +
+                "troppo pochi e conta di più quel valore. Accanto al costo c'è il margine; \"incerto\" = è più largo " +
+                "del costo stesso, di solito perché la voce è quasi sempre accesa insieme a un'altra. " +
                 "Schermo e collegamenti: in più rispetto al telefono con lo schermo spento.",
             color = EMuted, fontSize = 11.sp,
         )
 
         // Sessioni recenti.
-        val sessions = remember(all) { EnergyStats.sessions(all).takeLast(30).reversed() }
+        val sessions = all.sessions
         Text("Sessioni recenti", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
         val day = remember { SimpleDateFormat("dd/MM HH:mm", Locale.ITALY) }
         val hour = remember { SimpleDateFormat("HH:mm", Locale.ITALY) }
-        (if (allSessions) sessions else sessions.take(6)).forEach { s ->
-            val sum = remember(s) { EnergyStats.summarize(s) }
+        (if (allSessions) sessions else sessions.take(6)).forEach { (s, sum) ->
             val what = sum.tags.asSequence().filter { it.tag !in QUIET_TAGS }.sortedByDescending { it.seconds }
                 .take(3).joinToString(", ") { label(it.tag) }.ifEmpty { "Telefono" }
             val use = when {

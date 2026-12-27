@@ -125,4 +125,20 @@ class EnergyStatsTest {
         assertEquals(2, lines.size)
         assertEquals("ora;60;1,500;no;80;30,0;0;0;0;0;Curva 60s", lines[1])
     }
+
+    @Test
+    fun batteriaScesaMentreNonSiRegistrava() {
+        val min = 60_000L
+        fun r(start: Long, level: Int, charging: Boolean = false) =
+            EnergyRow(start * min, 60, 40_000, charging, level, 300, 0, 0, 0, 0, emptyMap())
+        // 90% → un'ora di buco → 80% alla fine di una riga che ha usato 1 punto (40 mAh su 4000).
+        val u = EnergyStats.unrecorded(listOf(r(0, 90), r(61, 80)), 0, Long.MAX_VALUE, 4000.0)!!
+        assertEquals(3600L, u.seconds)
+        assertEquals(9.0, u.percent, 1e-9)
+        // Righe di fila, buchi in carica, livello salito o capacità ignota: niente.
+        assertNull(EnergyStats.unrecorded(listOf(r(0, 90), r(1, 89)), 0, Long.MAX_VALUE, 4000.0))
+        assertNull(EnergyStats.unrecorded(listOf(r(0, 90), r(61, 80, charging = true)), 0, Long.MAX_VALUE, 4000.0))
+        assertNull(EnergyStats.unrecorded(listOf(r(0, 50), r(61, 80)), 0, Long.MAX_VALUE, 4000.0))
+        assertNull(EnergyStats.unrecorded(listOf(r(0, 90), r(61, 80)), 0, Long.MAX_VALUE, 0.0))
+    }
 }

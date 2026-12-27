@@ -2,6 +2,7 @@ package it.brm4t.desktopmode.desktop
 
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.random.Random
 
 /*
  * "Quanto usa ogni cosa" (logica pura, si prova sul PC: vedi EnergyModelTest).
@@ -24,14 +25,28 @@ internal data class EnergyModel(
     val costs: Map<String, Double>,
     /** Minuti a batteria da cui ha imparato. */
     val learnedMinutes: Double,
-    /** Per voce: minuti (pesati per quanto era attiva) in cui la si è vista nei dati. */
-    val seenMinutes: Map<String, Double>,
+    /**
+     * Per voce: peso dei dati nel calcolo (minuti × valore²), nella stessa unità del peso del valore di
+     * partenza: i due si confrontano direttamente, anche per CPU e rete che non valgono 0..1.
+     */
+    val evidence: Map<String, Double>,
+    /** Per voce: tra quali valori può stare il costo (circa al 95%); vuota se i dati sono troppo pochi. */
+    val ranges: Map<String, CostRange> = emptyMap(),
 ) {
     fun cost(key: String): Double = costs[key] ?: EnergyModels.priorOf(key)
 
-    /** La voce ha abbastanza dati: il suo costo viene dall'uso vero e non dal valore di partenza. */
-    fun learned(key: String): Boolean = (seenMinutes[key] ?: 0.0) >= EnergyModels.PRIOR_MINUTES
+    /** I dati pesano almeno quanto il valore di partenza: il costo viene dall'uso vero. */
+    fun learned(key: String): Boolean = (evidence[key] ?: 0.0) >= EnergyModels.evidenceNeeded(key)
+
+    /** Imparata, ma il margine è più largo del costo stesso: il numero va preso con le pinze. */
+    fun uncertain(key: String): Boolean {
+        val r = ranges[key] ?: return true
+        return r.high - r.low >= cost(key)
+    }
 }
+
+/** Margine di un costo (mA). */
+internal data class CostRange(val low: Double, val high: Double)
 
 /** Parte di batteria data a una voce in un periodo. */
 internal data class EnergyShare(val usedMah: Double, val batterySeconds: Double) {
@@ -61,6 +76,11 @@ internal object EnergyModels {
     const val PRIOR_MINUTES = 15.0
     /** Le app (e l'AI solo caricata) partono da 0 e ci restano finché i dati non dicono il contrario. */
     private const val APP_PRIOR_MINUTES = 120.0
+    /** Blocchi per il margine d'errore: almeno 10 righe l'uno, al massimo 60 in tutto (il conto resta leggero). */
+    private const val MIN_BLOCK_ROWS = 10
+    private const val MAX_BLOCKS = 60
+    private const val MIN_BLOCKS = 6
+    private const val RESAMPLES = 80
     /** Oltre 50 MB/min (es. scaricare il modello dell'AI) la radio non consuma di più: non si allunga la retta. */
     private const val NET_CAP = 5.0
 
@@ -69,6 +89,7 @@ internal object EnergyModels {
         BASE to 100.0,
         "phone" to 200.0,
         "phone:trackpad" to 200.0,
+        "phone:desktop" to 200.0,
         "phone:other" to 300.0,
         "phone:locked" to 60.0,
         "phone:off" to 20.0,
@@ -101,6 +122,13 @@ internal object EnergyModels {
         else -> APP_PRIOR_MINUTES
     }
 
+    /**
+     * Dati che servono perché una voce risulti imparata: quanto pesa il suo valore di partenza (per le app
+     * al massimo [PRIOR_MINUTES]: il loro peso alto serve solo a tenerle a zero). Contare i minuti non
+     * bastava: la CPU del browser, passata da 250 a 31 mA, restava segnata "di partenza".
+     */
+    internal fun evidenceNeeded(key: String): Double = priorWeight(key).coerceAtMost(PRIOR_MINUTES)
+
     /** Righe buone per imparare: a batteria, non troppo corte, sopra il 20%, con lo stato del telefono. */
     internal fun usableForFit(r: EnergyRow): Boolean =
         !r.charging && r.durSec >= 30 && (r.level < 0 || r.level >= EnergyStats.LOW_BATTERY_LEVEL) &&
@@ -131,29 +159,77 @@ internal object EnergyModels {
         val keys = (listOf(BASE) + usable.flatMap { features(it).keys }.distinct().sorted()).distinct()
         val idx = keys.withIndex().associate { (i, k) -> k to i }
         val n = keys.size
+        // Le somme si tengono a blocchi di minuti di fila: servono al margine d'errore (vedi [ranges]).
+        val blockRows = max(MIN_BLOCK_ROWS, (usable.size + MAX_BLOCKS - 1) / MAX_BLOCKS)
+        val blocks = usable.sortedBy { it.startMs }.chunked(blockRows).map { part ->
+            val s = Sums(n)
+            val x = DoubleArray(n)
+            for (r in part) {
+                x.fill(0.0)
+                x[0] = 1.0
+                for ((k, v) in features(r)) x[idx.getValue(k)] = v
+                s.addRow(x, r.durSec / 60.0, r.milliAmps)
+            }
+            s
+        }
+        val all = Sums(n).also { t -> blocks.forEach(t::add) }
+        val costs = solve(all, keys, DoubleArray(n) { priorOf(keys[it]) })
+        return EnergyModel(
+            costs = keys.withIndex().associate { (i, k) -> k to costs[i] },
+            learnedMinutes = usable.sumOf { it.durSec } / 60.0,
+            evidence = keys.withIndex().associate { (i, k) -> k to all.a[i][i] },
+            ranges = ranges(blocks, keys, n),
+        )
+    }
+
+    /** Somme dei minimi quadrati (XᵀWX e XᵀWy). */
+    private class Sums(val n: Int) {
         val a = Array(n) { DoubleArray(n) }
         val y = DoubleArray(n)
-        val seen = HashMap<String, Double>()
-        var minutes = 0.0
-        val x = DoubleArray(n)
-        for (r in usable) {
-            val w = r.durSec / 60.0
-            minutes += w
-            x.fill(0.0)
-            x[0] = 1.0
-            for ((k, v) in features(r)) {
-                x[idx.getValue(k)] = v
-                if (v > 0) seen[k] = (seen[k] ?: 0.0) + w * v
-            }
-            val ma = r.milliAmps
+
+        fun addRow(x: DoubleArray, w: Double, ma: Double) {
             for (i in 0 until n) {
                 if (x[i] == 0.0) continue
                 y[i] += w * x[i] * ma
                 for (j in 0 until n) if (x[j] != 0.0) a[i][j] += w * x[i] * x[j]
             }
         }
-        seen[BASE] = minutes
-        val prior = DoubleArray(n) { priorOf(keys[it]) }
+
+        fun add(o: Sums) {
+            for (i in 0 until n) {
+                y[i] += o.y[i]
+                for (j in 0 until n) a[i][j] += o.a[i][j]
+            }
+        }
+    }
+
+    /**
+     * Margine dei costi: si rifà il conto [RESAMPLES] volte pescando a caso i blocchi di minuti (bootstrap)
+     * e si guarda quanto ballano i risultati. A blocchi e non a minuti sparsi perché i minuti di fila si
+     * somigliano (stessa luminosità, stesso contenuto). Ogni volta cambiano a caso anche i valori di partenza
+     * (da 0 al doppio): se due voci sono sempre accese insieme a dividerle sono solo loro, i dati da soli
+     * ballerebbero poco e il margine sembrerebbe stretto. Seme fisso: riaprendo Consumi i margini non cambiano.
+     */
+    private fun ranges(blocks: List<Sums>, keys: List<String>, n: Int): Map<String, CostRange> {
+        if (blocks.size < MIN_BLOCKS) return emptyMap()
+        val rnd = Random(1)
+        val runs = List(RESAMPLES) {
+            val s = Sums(n)
+            repeat(blocks.size) { s.add(blocks[rnd.nextInt(blocks.size)]) }
+            solve(s, keys, DoubleArray(n) { priorOf(keys[it]) * rnd.nextDouble(0.0, 2.0) })
+        }
+        return keys.withIndex().associate { (i, k) ->
+            val v = runs.map { it[i] }.sorted()
+            val cut = (RESAMPLES * 0.025).toInt()
+            k to CostRange(v[cut], v[v.size - 1 - cut])
+        }
+    }
+
+    /** Costi ≥ 0 dalle somme dei dati più il richiamo ai valori di partenza. */
+    private fun solve(sums: Sums, keys: List<String>, prior: DoubleArray): DoubleArray {
+        val n = sums.n
+        val a = Array(n) { sums.a[it].copyOf() }
+        val y = sums.y.copyOf()
         for (i in 0 until n) {
             val lam = priorWeight(keys[i])
             a[i][i] += lam
@@ -171,7 +247,7 @@ internal object EnergyModels {
             }
             if (change < 1e-7) break
         }
-        return EnergyModel(keys.withIndex().associate { (i, k) -> k to b[i] }, minutes, seen)
+        return b
     }
 
     /**
@@ -227,7 +303,7 @@ internal object EnergyModels {
                 t == "ai:busy" -> 4.0
                 t == "web" -> 2.0 // codifica del video per il browser
                 t == "party" -> 1.0
-                t == "phone" || t == "phone:trackpad" -> 0.5
+                t == "phone" || t == "phone:trackpad" || t == "phone:desktop" -> 0.5
                 t == "kde" -> 0.3
                 else -> 0.0
             }

@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import it.brm4t.desktopmode.shizuku.RunningApps
 import kotlinx.coroutines.Dispatchers
 import android.util.Log
 import androidx.compose.runtime.getValue
@@ -59,6 +60,9 @@ object AiEngine {
     enum class Status { NO_MODEL, IDLE, LOADING, READY, ERROR }
 
     var status by mutableStateOf(Status.NO_MODEL)
+        private set
+    /** RAM presa dal modello (KB), misurata prima e dopo il caricamento: per Attività → Processi. 0 = non caricato. */
+    @Volatile var memoryKb = 0L
         private set
     /** "GPU" o "CPU" (motore caricato), null se non caricato. */
     var backendName by mutableStateOf<String?>(null)
@@ -412,6 +416,7 @@ object AiEngine {
         var last: Throwable? = null
         for (backend in tries) {
             val name = if (backend is Backend.GPU) "GPU" else "CPU"
+            val before = processKb()
             val t0 = System.nanoTime()
             try {
                 val e = Engine(EngineConfig(modelPath = path, backend = backend, maxNumTokens = variant.maxTokens, cacheDir = cache))
@@ -425,6 +430,7 @@ object AiEngine {
                 backendName = name
                 status = Status.READY
                 lastLoadMs = (System.nanoTime() - t0) / 1_000_000
+                memoryKb = (processKb() - before).coerceAtLeast(0)
                 Log.i(TAG, "${variant.label} caricato su $name in $lastLoadMs ms (contesto ${variant.maxTokens} token, liberi ${memory().availMem / 1_000_000} MB)")
                 scheduleIdleUnload()
                 watchMemory()
@@ -475,7 +481,12 @@ object AiEngine {
         )
     }
 
+    /** RAM del nostro processo adesso (KB); 0 se non si legge (la misura non deve impedire il caricamento). */
+    private fun processKb(): Long =
+        runCatching { RunningApps.mainProcess().totalKb }.getOrDefault(0L)
+
     private fun unloadNow() {
+        memoryKb = 0
         runCatching { conversation?.close() }
         conversation = null
         runCatching { engine?.close() }

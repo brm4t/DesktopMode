@@ -54,6 +54,44 @@ class EnergyModelTest {
     }
 
     @Test
+    fun margineIntornoAlCostoVero() {
+        val m = EnergyModels.fit(syntheticDay(11))
+        val r = m.ranges.getValue("cast:cavo")
+        assertTrue(r.low <= m.cost("cast:cavo") && m.cost("cast:cavo") <= r.high)
+        assertTrue(r.high - r.low < 60)
+        assertTrue(!m.uncertain("cast:cavo"))
+        // Stessi dati, stessi margini (seme fisso).
+        assertEquals(m.ranges, EnergyModels.fit(syntheticDay(11)).ranges)
+        // Con pochi minuti niente margine: non si finge di saperlo.
+        assertTrue(EnergyModels.fit(syntheticDay(11, minutes = 20)).ranges.isEmpty())
+    }
+
+    @Test
+    fun funzioniInseparabiliSonoIncerte() {
+        // Monitor e browser sempre accesi insieme: quanto costa ognuno dei due non si può sapere.
+        val rnd = Random(9)
+        val rows = (0 until 300).map { i ->
+            val on = (i / 20) % 2 == 0
+            val ma = 200.0 + (if (on) 60.0 else 0.0) + rnd.nextDouble(-250.0, 250.0)
+            row(i, ma.coerceAtLeast(0.0), if (on) mapOf("phone:dark" to 60, "cast:cavo" to 60, "web" to 60) else mapOf("phone:dark" to 60))
+        }
+        val m = EnergyModels.fit(rows)
+        assertTrue(m.learned("web"))
+        assertTrue(m.uncertain("web"))
+    }
+
+    @Test
+    fun cpuImparataAncheConPochiCore() {
+        // 0,3 core per 40 minuti: 12 "minuti pieni", ma i dati contano già più del valore di partenza.
+        val rows = (0 until 40).map { i ->
+            row(i, 100.0 + 30.0 * 0.3 * (i % 2 + 1), mapOf("phone:dark" to 60), cpuWeb = 9_000L * (i % 2 + 1))
+        }
+        val m = EnergyModels.fit(rows)
+        assertTrue(m.learned(EnergyModels.CPU_WEB))
+        assertTrue(!EnergyModels.fit(rows.take(5)).learned(EnergyModels.CPU_WEB))
+    }
+
+    @Test
     fun lePartiSommanoAlTotale() {
         val rows = syntheticDay(3, minutes = 300) + row(300, 500.0, mapOf("phone" to 60), charging = true)
         val m = EnergyModels.fit(rows)

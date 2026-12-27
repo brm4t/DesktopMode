@@ -103,6 +103,9 @@ internal data class EnergySummary(
     val avgMilliAmps: Double? get() = if (batterySeconds >= 60) usedMah / (batterySeconds / 3600.0) else null
 }
 
+/** Tempo a batteria non registrato e punti (%) di batteria scesi intanto. */
+internal data class Unrecorded(val seconds: Long, val percent: Double)
+
 internal object EnergyStats {
     /** Tra due righe più di così = sessioni diverse. */
     const val SESSION_GAP_MS = 3 * 60_000L
@@ -134,6 +137,32 @@ internal object EnergyStats {
      */
     fun fixLegacyTags(row: EnergyRow): EnergyRow =
         if ("web" in row.tags && "cast:altro" in row.tags) row.copy(tags = row.tags - "cast:altro") else row
+
+    /** Periodi non registrati più lunghi di così non si contano: nel frattempo il telefono può aver fatto di tutto. */
+    private const val MAX_UNRECORDED_MS = 12 * 3600_000L
+
+    /**
+     * Batteria scesa mentre non si registrava (DesktopMode non in uso), tra le righe che finiscono in
+     * [from]..[to]: livello prima e dopo il buco, tolto quello che ha usato la riga dopo (il livello di una
+     * riga è quello alla fine). Solo buchi a batteria: se in mezzo il telefono è stato caricato il livello
+     * non dice niente. È una stima (il livello è intero); null senza capacità o senza buchi.
+     */
+    fun unrecorded(rows: List<EnergyRow>, from: Long, to: Long, capacityMah: Double): Unrecorded? {
+        if (capacityMah <= 0) return null
+        var seconds = 0L
+        var percent = 0.0
+        for ((a, b) in rows.sortedBy { it.startMs }.zipWithNext()) {
+            val gap = b.startMs - a.endMs
+            if (b.startMs < from || b.startMs >= to || gap < 30_000 || gap > MAX_UNRECORDED_MS) continue
+            if (a.charging || b.charging || a.level < 0 || b.level < 0) continue
+            val drop = a.level - b.level - b.usedUah / 1000.0 / capacityMah * 100
+            // Salito di più dell'errore d'arrotondamento: caricato nel frattempo.
+            if (drop < -2) continue
+            seconds += gap / 1000
+            percent += drop
+        }
+        return if (seconds > 0) Unrecorded(seconds, percent.coerceAtLeast(0.0)) else null
+    }
 
     fun summarize(rows: List<EnergyRow>): EnergySummary {
         var seconds = 0L
@@ -215,6 +244,7 @@ internal object EnergyStats {
         tag == "monitor2" -> "Due monitor"
         tag == "phone" -> "Schermo del telefono (app)"
         tag == "phone:trackpad" -> "Touchpad sul telefono"
+        tag == "phone:desktop" -> "Desktop sul telefono"
         tag == "phone:other" -> "Telefono su altre app"
         tag == "phone:dark" -> "Schermo del telefono spento"
         tag == BASE_TAG -> "Consumo basale"

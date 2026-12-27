@@ -2,6 +2,8 @@ package it.brm4t.desktopmode.shizuku
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Debug
+import it.brm4t.desktopmode.desktop.AppMemory
 
 /**
  * App Android in esecuzione e memoria (punto 6 del piano).
@@ -10,7 +12,8 @@ import android.content.Context
  */
 object RunningApps {
 
-    data class Proc(val packageName: String, val memoryKb: Long)
+    /** [processes] = nome del processo → KB (il browser della nostra app ne ha diversi). */
+    data class Proc(val packageName: String, val memoryKb: Long, val processes: Map<String, Long> = emptyMap())
 
     data class Memory(val totalMb: Long, val availableMb: Long, val low: Boolean)
 
@@ -29,29 +32,41 @@ object RunningApps {
         val section = r.output.substringAfter("Total PSS by process:", r.output.substringAfter("Total RSS by process:", ""))
             .substringBefore("\n\n")
         val seenPids = HashSet<String>()
-        val byPackage = LinkedHashMap<String, Long>()
+        val byPackage = LinkedHashMap<String, HashMap<String, Long>>()
         LINE.findAll(section).forEach { m ->
             val pid = m.groupValues[3]
             if (!seenPids.add(pid)) return@forEach
             val kb = m.groupValues[1].replace(",", "").replace(".", "").toLongOrNull() ?: return@forEach
-            val pkg = m.groupValues[2].substringBefore(':')
-            byPackage[pkg] = (byPackage[pkg] ?: 0L) + kb
+            val name = m.groupValues[2]
+            val processes = byPackage.getOrPut(name.substringBefore(':')) { HashMap() }
+            processes[name] = (processes[name] ?: 0L) + kb
         }
-        return byPackage.map { Proc(it.key, it.value) }.sortedByDescending { it.memoryKb }
+        return byPackage.map { (pkg, p) -> Proc(pkg, p.values.sum(), p) }.sortedByDescending { it.memoryKb }
     }
 
     /**
-     * Memoria usata dalla nostra app in KB (processo principale + processi del browser Gecko),
-     * con l'API pubblica: funziona anche senza Shizuku.
+     * Memoria del processo principale (questo), senza Shizuku. Letta da dentro ([Debug.getMemoryInfo]):
+     * ActivityManager ad app normali ridà lo stesso valore per minuti. Costa qualche decina di ms: non sul
+     * thread principale.
      */
-    fun ownMemoryKb(context: Context): Long {
-        val am = context.getSystemService(ActivityManager::class.java) ?: return 0
-        val pids = am.runningAppProcesses.orEmpty()
-            .filter { it.processName == context.packageName || it.processName.startsWith(context.packageName + ":") }
-            .map { it.pid }
-            .toIntArray()
-        if (pids.isEmpty()) return 0
-        return am.getProcessMemoryInfo(pids).sumOf { it.totalPss.toLong() }
+    internal fun mainProcess(): AppMemory.Main {
+        val m = Debug.MemoryInfo()
+        Debug.getMemoryInfo(m)
+        fun stat(name: String) = m.getMemoryStat("summary.$name")?.toLongOrNull() ?: 0L
+        return AppMemory.Main(m.totalPss.toLong(), stat("java-heap"), stat("native-heap"), stat("graphics"))
+    }
+
+    /**
+     * Gli altri nostri processi visibili senza Shizuku (nome → KB). Le pagine di Gecko possono girare in
+     * processi isolati, che Android non elenca nemmeno a noi: per quelle serve [list].
+     */
+    fun otherProcesses(context: Context): Map<String, Long> {
+        val am = context.getSystemService(ActivityManager::class.java) ?: return emptyMap()
+        val own = am.runningAppProcesses.orEmpty().filter { it.processName.startsWith(context.packageName + ":") }
+        if (own.isEmpty()) return emptyMap()
+        val info = am.getProcessMemoryInfo(own.map { it.pid }.toIntArray())
+        return own.zip(info.toList()).groupBy({ it.first.processName }, { it.second.totalPss.toLong() })
+            .mapValues { it.value.sum() }
     }
 
     suspend fun forceStop(packageName: String): Boolean =

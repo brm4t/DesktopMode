@@ -255,7 +255,12 @@ object EnergyRecorder {
 
     // ------------------------------------------------------------------ Cosa è attivo
 
-    private fun controller(): PresentationController? = DesktopSession.presentationHost as? PresentationController
+    /**
+     * Plancia che si vede adesso. [DesktopSession.presentationHost] c'è solo con un monitor (o il browser):
+     * col desktop aperto sul telefono si usa quella salvata, altrimenti le sue app non si registravano.
+     */
+    private fun controller(): PresentationController? =
+        DesktopSession.presentationHost as? PresentationController ?: DesktopSession.phoneDesktopController
 
     /** L'app è in uso: un monitor (o l'auto, o il browser web) oppure una nostra schermata accesa sul telefono. */
     private fun inUse(ctx: Context): Boolean {
@@ -300,6 +305,8 @@ object EnergyRecorder {
                 when {
                     PhoneScreenLock.locked && panelOff -> "phone:off"
                     PhoneScreenLock.locked -> "phone:locked"
+                    // Prima del touchpad: MainActivity sotto la plancia può averlo ancora composto.
+                    DesktopSession.phoneDesktopVisible -> "phone:desktop"
                     trackpadShown > 0 -> "phone:trackpad"
                     else -> "phone"
                 }
