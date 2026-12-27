@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.hardware.display.DisplayManager
 import android.net.TrafficStats
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
@@ -292,19 +293,28 @@ object EnergyRecorder {
         return tags
     }
 
-    /** Tipo di collegamento del monitor: dall'uniqueId ("local:" cavo, "wifi:" Miracast), se no dal tipo. */
+    /**
+     * Tipo di collegamento del monitor. Prima si provava solo con uniqueId e Display.toString (API nascoste):
+     * sul telefono di prova, nella release, non danno nulla e ogni schermo finiva in "cast:altro", anche
+     * quello del browser. Ora: lo schermo del browser si riconosce da noi; un monitor fisico ha i dati
+     * EDID (deviceProductInfo, API pubblica dal 31: gli schermi virtuali e Miracast non li hanno); uno
+     * schermo pubblico senza EDID e non privato è Miracast; i virtuali di altre app sono FLAG_PRIVATE.
+     */
     private fun castTag(d: Display): String? {
+        if (it.brm4t.desktopmode.web.WebShare.isWebDisplay(d)) return null // c'è già l'etichetta "web"
         if (it.brm4t.desktopmode.car.CarDisplay.isCarDisplay(d)) return "cast:auto"
         if (CastViewport.isGoogleCast(d)) return "cast:googlecast"
         val id = ScreenLayout.uniqueId(d).orEmpty()
-        // Display.toString contiene "type EXTERNAL / WIFI / VIRTUAL" (API nascosta: solo come ripiego).
-        val desc = runCatching { d.toString() }.getOrDefault("")
+        when {
+            id.startsWith("wifi:") -> return "cast:miracast"
+            id.startsWith("local:") -> return "cast:cavo"
+            id.startsWith("virtual:") -> return "cast:altro"
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return "cast:altro"
         return when {
-            id.startsWith("wifi:") || "type WIFI" in desc -> "cast:miracast"
-            id.startsWith("local:") || "type EXTERNAL" in desc -> "cast:cavo"
-            // Schermi virtuali nostri (desktop nel browser): c'è già l'etichetta "web".
-            id.startsWith("virtual:") || "type VIRTUAL" in desc -> if (it.brm4t.desktopmode.web.WebShare.active) null else "cast:altro"
-            else -> "cast:altro"
+            d.deviceProductInfo != null -> "cast:cavo"
+            d.flags and Display.FLAG_PRIVATE != 0 -> "cast:altro"
+            else -> "cast:miracast"
         }
     }
 
@@ -397,7 +407,7 @@ object EnergyRecorder {
             val saved = dir(context.applicationContext).listFiles()?.sortedBy { it.name }?.flatMap { f ->
                 runCatching { f.readLines().mapNotNull(EnergyRow::decode) }.getOrDefault(emptyList())
             }.orEmpty()
-            (saved + inMemory).sortedBy { it.startMs }
+            (saved + inMemory).map(EnergyStats::fixLegacyTags).sortedBy { it.startMs }
         }
     }
 

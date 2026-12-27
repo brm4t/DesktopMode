@@ -114,6 +114,21 @@ internal object EnergyStats {
     /** Etichetta di riferimento delle app in primo piano: le altre app si confrontano con il desktop vuoto. */
     const val REFERENCE_TAG = "app:desktop"
 
+    /**
+     * Sotto questo livello (%) i minuti restano fuori dalla stima del costo aggiuntivo: con la batteria quasi
+     * scarica il telefono di prova arriva a consumare 2–3 volte tanto per lo stesso lavoro (tensione bassa,
+     * caldo), e la funzione attiva in quei minuti si prenderebbe un costo che non è suo.
+     */
+    const val LOW_BATTERY_LEVEL = 20
+
+    /**
+     * Corregge le righe registrate prima del 27/12/2026: lo schermo virtuale del desktop nel browser finiva
+     * anche in "cast:altro" (Schermo esterno), contato due volte. Il browser si ferma quando si collega un
+     * monitor, quindi "web" e "cast:altro" nello stesso minuto erano sempre lo stesso schermo.
+     */
+    fun fixLegacyTags(row: EnergyRow): EnergyRow =
+        if ("web" in row.tags && "cast:altro" in row.tags) row.copy(tags = row.tags - "cast:altro") else row
+
     fun summarize(rows: List<EnergyRow>): EnergySummary {
         var seconds = 0L
         var batterySeconds = 0L
@@ -168,10 +183,11 @@ internal object EnergyStats {
      * Entrano solo le funzioni con almeno [minMinutes] a batteria sia attive sia spente (le altre restano
      * nella "base"). Le app in primo piano sono confrontate con [REFERENCE_TAG] (il desktop vuoto),
      * che resta fuori: le quote delle app sommano a 1 e altrimenti non si distinguerebbero dalla base.
-     * Vuota se i dati non bastano.
+     * Restano fuori anche i minuti con la batteria sotto [LOW_BATTERY_LEVEL]. Vuota se i dati non bastano.
      */
     fun extraCosts(rows: List<EnergyRow>, minMinutes: Double = MIN_MINUTES_FOR_EXTRA): Map<String, Double> {
-        val usable = rows.filter { !it.charging && it.durSec >= 30 }
+        // Livello sconosciuto (-1) = la riga si tiene.
+        val usable = rows.filter { !it.charging && it.durSec >= 30 && (it.level < 0 || it.level >= LOW_BATTERY_LEVEL) }
         if (usable.size < 2 * minMinutes) return emptyMap()
         val on = HashMap<String, Double>()
         for (r in usable) for (t in r.tags.keys) on[t] = (on[t] ?: 0.0) + r.share(t) * r.durSec / 60.0

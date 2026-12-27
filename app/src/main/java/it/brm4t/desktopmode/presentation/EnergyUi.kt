@@ -263,9 +263,13 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                 else -> "in carica"
             }
             val temp = sum.maxTempTenths?.takeIf { it > 0 }?.let { "  ·  max ${it / 10} °C" }.orEmpty()
+            // Livello all'inizio e alla fine: si vede subito se la sessione era a batteria quasi scarica
+            // (sotto il 20% il telefono consuma molto di più per lo stesso lavoro). Il livello di una riga
+            // è quello alla fine del suo minuto: per l'inizio basta la prima.
+            val levels = s.first().level.let { a -> s.last().level.let { b -> if (a >= 0 && b >= 0) "  ·  batteria $a% → $b%" else "" } }
             Column {
                 Text(
-                    "${day.format(Date(s.first().startMs))}–${hour.format(Date(s.last().endMs))}  ·  ${span(sum.seconds.toDouble())}  ·  $use$temp",
+                    "${day.format(Date(s.first().startMs))}–${hour.format(Date(s.last().endMs))}$levels  ·  ${span(sum.seconds.toDouble())}  ·  $use$temp",
                     color = EText, fontSize = 12.sp,
                 )
                 Text(what, color = EMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

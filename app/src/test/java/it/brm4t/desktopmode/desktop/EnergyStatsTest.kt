@@ -119,6 +119,28 @@ class EnergyStatsTest {
     }
 
     @Test
+    fun minutiABatteriaQuasiScaricaFuoriDallaStima() {
+        // KDE non costa niente, ma i suoi minuti sotto il 20% consumano il triplo: non devono contare.
+        val rows = (0 until 200).map { i ->
+            val kde = i % 2 == 0
+            val low = kde && i % 4 == 0
+            row(i * 60_000L, uah = if (low) 30_000 else 10_000, tags = if (kde) mapOf("kde" to 60) else emptyMap())
+                .copy(level = if (low) 15 else 60)
+        }
+        assertEquals(0.0, EnergyStats.extraCosts(rows).getValue("kde"), 1.0)
+        // Livello sconosciuto: le righe restano, e allora KDE sembra costare (+600 mA in media).
+        assertEquals(600.0, EnergyStats.extraCosts(rows.map { it.copy(level = -1) }).getValue("kde"), 30.0)
+    }
+
+    @Test
+    fun schermoDelBrowserNonPiuContatoDueVolte() {
+        val old = row(0, tags = mapOf("web" to 60, "cast:altro" to 60, "app:desktop" to 60))
+        assertEquals(mapOf("web" to 60, "app:desktop" to 60), EnergyStats.fixLegacyTags(old).tags)
+        val monitor = row(0, tags = mapOf("cast:altro" to 60))
+        assertEquals(monitor, EnergyStats.fixLegacyTags(monitor))
+    }
+
+    @Test
     fun csvConEtichetteLeggibili() {
         val csv = EnergyStats.toCsv(
             listOf(row(0, uah = 1_500, tags = mapOf("app:kart" to 60))),
