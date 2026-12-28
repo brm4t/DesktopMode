@@ -421,9 +421,10 @@ fun PresentationDesktop(
             // - sulla TV ricompare tenendo il cursore sul bordo basso per 600 ms
             // - sul telefono ricompare subito all'uscita dallo schermo intero o toccando/trascinando la tacca in basso.
             val immersive = top?.immersive == true
-            // Gioco dal PC a schermo intero: la barra non ricompare mai dal bordo (in basso c'è la
-            // barra di Windows del PC). Si esce con F11; Ctrl+Esc apre comunque il nostro Start.
-            val noEdgeReveal = immersive && top.state is RemoteStreamState
+            // Gioco dal PC e PC remoto a schermo intero: la barra non ricompare mai dal bordo (in
+            // basso c'è la barra di Windows del PC). Si esce col cerchio ✕ in alto (o F11 nel
+            // gioco); Ctrl+Esc apre comunque il nostro Start.
+            val noEdgeReveal = immersive && (top.state is RemoteStreamState || top.appId == APP_REMOTE)
             var taskbarVisible by remember { mutableStateOf(true) }
             var cursorOverBar by remember { mutableStateOf(false) }
             val panelsOpen = controller.panelsOpenOn(screenKey)

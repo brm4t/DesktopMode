@@ -235,7 +235,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 // Gioco dal PC in onda: il cursore del PC è già nel video, il nostro sarebbe doppio.
                 (w.state as? RemoteStreamState)?.let { s ->
                     val b = s.imageBounds
-                    s.state == RemoteStreamApi.STATE_STREAMING && b != null &&
+                    s.state == RemoteStreamApi.STATE_STREAMING && b != null && !s.exitCircleShown &&
                         inRect(p.x, p.y, b.left, b.top, b.right, b.bottom)
                 } == true,
         )

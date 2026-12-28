@@ -206,6 +206,9 @@ class RemoteStreamState(context: Context) {
 
     val immersive: Boolean get() = connected && fullscreen
 
+    /** Cerchio ✕ per uscire dallo schermo intero visibile: sopra l'immagine il nostro cursore torna. */
+    var exitCircleShown = false
+
     /**
      * Dove sta l'immagine del PC (pixel della plancia): sopra di lei il nostro cursore si nasconde,
      * perché il PC disegna già il suo dentro il video.
@@ -574,7 +577,26 @@ private class PcFieldTarget(private val s: RemoteStreamState, private val addres
 fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as RemoteStreamState
     SideEffect { window.title = if (state.connected && state.pcName.isNotEmpty()) "Gioco dal PC – ${state.pcName}" else "Gioco dal PC" }
-    if (state.connected) StreamView(state) else PcChooser(state, controller)
+    if (state.connected) {
+        Box(Modifier.fillMaxSize()) {
+            StreamView(state)
+            // A schermo intero, cursore sul bordo alto: cerchio ✕ per uscire, come nei video.
+            if (state.fullscreen && !controller.touchMode) {
+                val displayId = controller.screens.firstOrNull { it.key == controller.screenOf(window) }?.displayId
+                FullscreenExitCircle(
+                    displayId = displayId,
+                    pageTop = 0f,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                    onShown = { state.exitCircleShown = it },
+                ) {
+                    state.exitCircleShown = false
+                    state.fullscreen = false
+                }
+            }
+        }
+    } else {
+        PcChooser(state, controller)
+    }
 }
 
 private val Panel = Color(0xFF17191E)

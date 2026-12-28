@@ -85,10 +85,17 @@ private fun android.view.ViewGroup.skipPerFrameSurfaces() {
 
 /**
  * Schermo intero: portando il cursore sul bordo alto compare un cerchio con ✕ che esce dallo
- * schermo intero (come in Chrome). Resta finché il cursore è nella fascia in alto.
+ * schermo intero (come in Chrome). Resta finché il cursore è nella fascia in alto. Usato anche da
+ * Gioco dal PC; [onShown] dice quando compare (lì il nostro cursore va rimostrato).
  */
 @Composable
-private fun FullscreenExitCircle(displayId: Int?, pageTop: Float, modifier: Modifier, onExit: () -> Unit) {
+internal fun FullscreenExitCircle(
+    displayId: Int?,
+    pageTop: Float,
+    modifier: Modifier,
+    onShown: (Boolean) -> Unit = {},
+    onExit: () -> Unit,
+) {
     val cursor = DesktopSession.cursor
     val density = androidx.compose.ui.platform.LocalDensity.current
     val edgePx = with(density) { 6.dp.toPx() }
@@ -107,6 +114,7 @@ private fun FullscreenExitCircle(displayId: Int?, pageTop: Float, modifier: Modi
             }
         }
     }
+    LaunchedEffect(shown) { onShown(shown) }
     androidx.compose.animation.AnimatedVisibility(
         visible = shown,
         modifier = modifier.padding(top = 14.dp),
