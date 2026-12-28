@@ -1196,7 +1196,6 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
             // di sistema TYPE_NULL (PointerIcon.equals confronta il tipo).
             override fun onPointerIconChange(session: GeckoSession, icon: android.view.PointerIcon) {
                 val none = icon == android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL)
-                Log.d("FDC-Cursor", "onPointerIconChange $icon none=$none")
                 tab.pointerHidden = none
             }
 
