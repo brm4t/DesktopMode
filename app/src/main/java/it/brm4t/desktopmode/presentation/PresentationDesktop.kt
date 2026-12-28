@@ -532,9 +532,9 @@ fun PresentationDesktop(
                         controller.closePanels()
                         controller.open(APP_SCREENS)
                     },
-                    StartAction("File", FdcIcons.Folder, "File") {
+                    StartAction("Attività", FdcIcons.Pulse, "Attività") {
                         controller.closePanels()
-                        controller.open(APP_FILES)
+                        controller.open(APP_TASKS)
                     },
                 ),
                 trayExtras = trayExtras,
