@@ -38,26 +38,6 @@ data class NvApp(val id: Int, val title: String)
 class StreamError(message: String, val unauthorized: Boolean = false) : IOException(message)
 
 /**
- * Solo TLS 1.2 verso Sunshine. Con TLS 1.3 Android 16 manda un primo messaggio grande (chiave
- * post-quantistica) e Sunshine non risponde: l'handshake resta appeso fino al timeout. La 1.2 è
- * quella delle GameStream di NVIDIA e Sunshine la accetta.
- */
-private class Tls12Only(private val base: javax.net.ssl.SSLSocketFactory) : javax.net.ssl.SSLSocketFactory() {
-    private fun fix(s: java.net.Socket) = s.also {
-        (it as? javax.net.ssl.SSLSocket)?.enabledProtocols = arrayOf("TLSv1.2")
-    }
-    override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
-    override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
-    override fun createSocket(s: java.net.Socket?, host: String?, port: Int, autoClose: Boolean) = fix(base.createSocket(s, host, port, autoClose))
-    override fun createSocket(host: String?, port: Int) = fix(base.createSocket(host, port))
-    override fun createSocket(host: String?, port: Int, localHost: java.net.InetAddress?, localPort: Int) =
-        fix(base.createSocket(host, port, localHost, localPort))
-    override fun createSocket(host: java.net.InetAddress?, port: Int) = fix(base.createSocket(host, port))
-    override fun createSocket(address: java.net.InetAddress?, port: Int, localAddress: java.net.InetAddress?, localPort: Int) =
-        fix(base.createSocket(address, port, localAddress, localPort))
-}
-
-/**
  * Le richieste HTTP/HTTPS a Sunshine (protocollo GameStream): informazioni sul PC, associazione col
  * PIN, elenco delle app, avvio o ripresa della sessione. La parte di streaming vero la fa
  * moonlight-common-c. [serverCert] = certificato del PC salvato all'associazione: in https si
@@ -75,7 +55,12 @@ class NvHttp(
     /** Richiesta in corso (per interromperla da [cancel], es. l'attesa del PIN). */
     @Volatile private var current: HttpURLConnection? = null
 
-    private fun common() = "uniqueid=${identity.uniqueId}&uuid=${UUID.randomUUID()}"
+    /**
+     * uniqueid fisso come Moonlight (che manda sempre [MOONLIGHT_UNIQUE_ID]): Sunshine riconosce i
+     * client dal certificato, e con un uniqueid diverso la richiesta https restava senza risposta
+     * bloccando tutta la parte https di Sunshine (anche Moonlight) fino al suo riavvio.
+     */
+    private fun common() = "uniqueid=$MOONLIGHT_UNIQUE_ID&uuid=${UUID.randomUUID()}"
 
     fun cancel() {
         runCatching { current?.disconnect() }
@@ -243,9 +228,9 @@ class NvHttp(
             }
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
-        conn.sslSocketFactory = Tls12Only(SSLContext.getInstance("TLS").apply {
+        conn.sslSocketFactory = SSLContext.getInstance("TLS").apply {
             init(identity.keyManagers(), arrayOf(trust), random)
-        }.socketFactory)
+        }.socketFactory
         // Indirizzo IP e certificato autofirmato: il nome non si controlla (lo fa il "pin" qui sopra).
         conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
         return read(conn, readTimeoutMs)
@@ -271,6 +256,8 @@ class NvHttp(
     private fun randomBytes(n: Int) = ByteArray(n).also { random.nextBytes(it) }
 
     companion object {
+        const val MOONLIGHT_UNIQUE_ID = "0123456789ABCDEF"
+
         fun sha256(b: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(b)
 
         fun aes(key: ByteArray, data: ByteArray, mode: Int): ByteArray =
