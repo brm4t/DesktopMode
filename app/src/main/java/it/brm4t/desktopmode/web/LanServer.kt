@@ -6,7 +6,6 @@ import java.io.BufferedOutputStream
 import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
-import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -321,10 +320,8 @@ class LanServer private constructor(
         return isPrivate(runCatching { InetAddress.getByName(name) }.getOrNull())
     }
 
-    private fun isPrivate(a: InetAddress?): Boolean =
-        a != null && (a.isSiteLocalAddress || a.isLinkLocalAddress || a.isLoopbackAddress ||
-            // Indirizzi IPv6 locali (fc00::/7): alcuni hotspot li danno.
-            (a !is Inet4Address && (a.address[0].toInt() and 0xFE) == 0xFC))
+    /** Rete locale o VPN (anche Tailscale, 100.64/10): vedi [LanNet.isLanOrVpn]. */
+    private fun isPrivate(a: InetAddress?): Boolean = a != null && LanNet.isLanOrVpn(a.address)
 
     private fun respond(out: OutputStream, r: LanResponse) {
         val status = when (r.code) {

@@ -163,7 +163,10 @@ fun WebShareDialog() {
 
 @Composable
 private fun ActivePanel() {
-    val address = WebShare.address
+    val lan = WebShare.address
+    val vpn = WebShare.vpnAddress
+    // Senza Wi‑Fi ma con una VPN accesa (es. Tailscale sulla rete mobile) si entra dalla VPN.
+    val address = lan ?: vpn
     if (address == null) {
         Text(
             "Il telefono non è collegato a una rete Wi‑Fi: collegalo, oppure attiva l'hotspot e collega lì l'altro dispositivo.",
@@ -172,8 +175,21 @@ private fun ActivePanel() {
         )
         Action("Riprova") { WebShare.refreshAddress() }
     } else {
-        Text("Apri il browser sull'altro dispositivo (stessa Wi‑Fi) e scrivi:", color = Dim, fontSize = 13.sp)
+        Text(
+            if (lan != null) {
+                "Apri il browser sull'altro dispositivo (stessa Wi‑Fi) e scrivi:"
+            } else {
+                "Apri il browser sull'altro dispositivo (collegato alla stessa VPN) e scrivi:"
+            },
+            color = Dim,
+            fontSize = 13.sp,
+        )
         BigBox("$address/${WebShare.code}", 20.sp)
+        // Wi‑Fi e VPN insieme: l'indirizzo della VPN serve a chi è fuori casa.
+        if (lan != null && vpn != null) {
+            Text("Da fuori casa, con la VPN (es. Tailscale):", color = Dim, fontSize = 12.sp)
+            BigBox("$vpn/${WebShare.code}", 16.sp)
+        }
         Text("oppure scrivi solo l'indirizzo e poi il codice:", color = Dim, fontSize = 12.sp)
         BigBox(WebShare.code, 32.sp, letterSpacing = true)
         WebShare.qrUrl?.let { url ->

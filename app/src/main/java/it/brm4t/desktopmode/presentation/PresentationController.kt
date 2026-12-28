@@ -922,11 +922,6 @@ class PresentationController(private val context: Context) : PresentationHost, S
     }
 
     /**
-     * Tastiera fisica: Alt+Tab (o Alt+\`) = selettore finestre, Win + frecce (o Ctrl + Alt + frecce)
-     * = aggancio, Esc = sblocca il mouse preso da un gioco, Ctrl+Esc = menu Start ed esce dallo schermo intero,
-     * Alt+F4 = chiude la finestra, Win da solo = menu Start. true = tasto usato (non va oltre).
-     */
-    /**
      * In primo piano c'è PC remoto con "Tasti al PC" acceso: Alt+Tab, Alt+F4, Win e Win+frecce vanno
      * alla pagina (cioè al PC). Ctrl+Esc resta sempre nostro, così dal PC remoto si esce sempre.
      * Con menu o Alt+Tab già aperti i tasti servono a quelli.
@@ -937,16 +932,41 @@ class PresentationController(private val context: Context) : PresentationHost, S
         return w.appId == APP_REMOTE && RemotePc.keysToPc(w)
     }
 
+    /**
+     * Tasto diretto alla pagina di PC remoto, intero (codice, modificatori, rilascio). Non passa dal
+     * campo di scrittura del monitor: Chrome Remote Desktop tiene un campo nascosto in focus e da lì
+     * Alt+Tab e Alt+F4 non arrivavano al PC. Anche Alt, Ctrl e Win da soli: il PC li vuole premuti e
+     * rilasciati come tasti veri, non come stato dei modificatori.
+     */
+    private fun remotePageKey(event: android.view.KeyEvent): Boolean {
+        val tab = (topWindow?.state as? FireState)?.active ?: return false
+        val sent = pageKey(tab, event)
+        android.util.Log.d(
+            "FDC-Remote",
+            "Tasto al PC: ${android.view.KeyEvent.keyCodeToString(event.keyCode)} action=${event.action} " +
+                "meta=${event.metaState} scan=${event.scanCode} inviato=$sent",
+        )
+        return sent
+    }
+
+    /**
+     * Tastiera fisica: Alt+Tab (o Alt+\`) = selettore finestre, Win + frecce (o Ctrl + Alt + frecce)
+     * = aggancio, Esc = sblocca il mouse preso da un gioco, Ctrl+Esc = menu Start ed esce dallo schermo intero,
+     * Alt+F4 = chiude la finestra, Win da solo = menu Start. true = tasto usato (non va oltre).
+     */
     override fun windowKey(event: android.view.KeyEvent): Boolean {
         val code = event.keyCode
         val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        // PC remoto con "Tasti al PC": tutta la tastiera va al PC, tranne Ctrl+Esc (il nostro Start,
+        // per uscire) e i tasti di sistema e del controller.
+        if (remoteKeysToPc() && !event.isSystem && !android.view.KeyEvent.isGamepadButton(code) &&
+            !(code == android.view.KeyEvent.KEYCODE_ESCAPE && event.isCtrlPressed)
+        ) {
+            metaAlone = false
+            return remotePageKey(event)
+        }
         // Win premuto e rilasciato da solo (tastiera fisica o tastiera PC): menu Start, come su Windows.
         if (code == android.view.KeyEvent.KEYCODE_META_LEFT || code == android.view.KeyEvent.KEYCODE_META_RIGHT) {
-            // PC remoto con "Tasti al PC": il tasto Win apre lo Start del PC, non il nostro.
-            if (remoteKeysToPc()) {
-                metaAlone = false
-                return false
-            }
             if (down) {
                 if (event.repeatCount == 0) metaAlone = true
                 return false
@@ -991,7 +1011,6 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
         // Alt+F4: chiude la finestra in primo piano, come su Windows (il browser con tutte le schede).
         if (code == android.view.KeyEvent.KEYCODE_F4 && event.isAltPressed && !event.isCtrlPressed) {
-            if (remoteKeysToPc()) return false
             if (down && event.repeatCount == 0) topWindow?.let { close(it) }
             return true
         }
@@ -1018,12 +1037,11 @@ class PresentationController(private val context: Context) : PresentationHost, S
         if (event.isAltPressed && !event.isCtrlPressed &&
             (code == android.view.KeyEvent.KEYCODE_TAB || code == android.view.KeyEvent.KEYCODE_GRAVE)
         ) {
-            if (remoteKeysToPc()) return false
             if (down && event.repeatCount == 0) openSwitcher(backward = event.isShiftPressed)
             return true
         }
         val winCombo = event.isMetaPressed || (event.isCtrlPressed && event.isAltPressed)
-        if (!winCombo || remoteKeysToPc()) return false
+        if (!winCombo) return false
         when (code) {
             android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {

@@ -56,6 +56,10 @@ object WebShare {
     /** Indirizzo da scrivere nel browser, senza "http://" (es. 192.168.1.37:8080). */
     var address by mutableStateOf<String?>(null)
         private set
+
+    /** Indirizzo del telefono nella VPN (Tailscale, WireGuard…), per aprirlo anche fuori casa. null = nessuna VPN. */
+    var vpnAddress by mutableStateOf<String?>(null)
+        private set
     var viewers by mutableIntStateOf(0)
         private set
 
@@ -134,7 +138,7 @@ object WebShare {
     fun isWebDisplay(d: Display?): Boolean = d != null && virtualDisplay != null && d.displayId == displayId
 
     /** Indirizzo completo col codice (per il QR): chi lo inquadra entra senza scrivere nulla. */
-    val qrUrl: String? get() = address?.let { "http://$it/$code" }
+    val qrUrl: String? get() = (address ?: vpnAddress)?.let { "http://$it/$code" }
 
     fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
@@ -403,6 +407,7 @@ object WebShare {
     fun refreshAddress() {
         val port = server?.port ?: return
         address = LanNet.address(port)
+        vpnAddress = LanNet.vpnAddress(port)
     }
 
     fun requestKeyFrame() {
