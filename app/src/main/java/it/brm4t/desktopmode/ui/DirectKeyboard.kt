@@ -476,7 +476,6 @@ internal class DirectInputView(context: Context) : View(context) {
             val used = it.brm4t.desktopmode.desktop.ZoomShortcuts.onKey(event) ||
                 host?.windowKey(event) == true ||
                 (if (target != null) physicalKey(event) else isAlphabeticKeyboard(event) && host?.keyboardKey(event) == true)
-            android.util.Log.d("FDC-Kbd", "preIme ${KeyEvent.keyCodeToString(keyCode)} action=${event.action} campo=${target != null} host=${host != null} usato=$used")
             if (used) return true
         }
         return super.onKeyPreIme(keyCode, event)

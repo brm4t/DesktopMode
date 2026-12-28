@@ -11,10 +11,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.ComposeView
@@ -108,19 +105,7 @@ class DesktopPresentation(
     @Composable
     private fun FixedDensity(densityDpi: Int, content: @Composable () -> Unit) {
         val current = LocalDensity.current
-        val config = LocalConfiguration.current
-        val ctx = LocalContext.current
         val expected = densityDpi / 160f
-        // Diagnosi temporanea: quando e come cambia la densità che Compose riceve.
-        LaunchedEffect(current.density, config.densityDpi) {
-            if (current.density != expected || config.densityDpi != densityDpi) {
-                android.util.Log.w(
-                    "FDC-Scale",
-                    "display $displayId: compose=${current.density} config=${config.densityDpi} " +
-                        "res=${ctx.resources.displayMetrics.densityDpi} attesa=$densityDpi",
-                )
-            }
-        }
         val fixed = remember(expected, current.fontScale) { Density(expected, current.fontScale) }
         CompositionLocalProvider(LocalDensity provides fixed) { content() }
     }
