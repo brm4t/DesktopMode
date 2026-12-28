@@ -132,14 +132,26 @@ object KdeConnect {
     // --- Comandi dall'interfaccia ---
 
     /**
-     * Tocco sul tasto KDE: se un PC è già collegato apre la finestra con il suo stato,
-     * altrimenti cerca i PC. Uno solo = si collega da solo; più di uno = si sceglie.
+     * Tocco sul tasto KDE: cerca i PC. Uno solo = si collega da solo; più di uno = si sceglie.
+     * Se un PC è già collegato la finestra mostra il suo stato e, sotto, gli altri trovati:
+     * si cerca lo stesso, così si può passare a un altro senza scollegarsi.
      */
     fun open() {
         message = null
         dialogOpen = true
-        if (connected != null) return
         search()
+    }
+
+    /** PC collegato prima di sceglierne un altro: se l'associazione col nuovo non va, si torna a questo. */
+    private var previousId: String? = null
+
+    private fun restorePrevious() {
+        val prev = previousId ?: return
+        previousId = null
+        if (core?.device(prev)?.paired == true) {
+            chosenId = prev
+            refresh()
+        }
     }
 
     fun closeDialog() {
@@ -149,7 +161,11 @@ object KdeConnect {
         val c = core
         pcs.filter { it.pairState == KdePairState.REQUESTED || it.pairState == KdePairState.REQUESTED_BY_PEER }
             .forEach { pc -> c?.device(pc.id)?.let(c::rejectPair) }
-        if (connected == null && !reconnecting) chosenId = null
+        if (connected == null && !reconnecting) {
+            chosenId = null
+            // Cambio di PC annullato a metà: si resta sul PC di prima.
+            restorePrevious()
+        }
         endDiscovery()
     }
 
@@ -199,6 +215,8 @@ object KdeConnect {
         val c = core ?: return
         val device = c.device(id) ?: return
         message = null
+        // Passaggio da un PC collegato a un altro: ci si ricorda del primo (vedi restorePrevious).
+        connected?.let { if (it.id != id) previousId = it.id }
         chosenId = id
         prefs()?.edit()?.putString("last", id)?.apply()
         if (device.paired) {
@@ -213,6 +231,7 @@ object KdeConnect {
     fun acceptFromPc(id: String) {
         val c = core ?: return
         c.device(id)?.let {
+            connected?.let { pc -> if (pc.id != id) previousId = pc.id }
             chosenId = id
             c.acceptPair(it)
         }
@@ -221,6 +240,7 @@ object KdeConnect {
     /** Scollega il PC (resta associato: la prossima volta basta toccare KDE). */
     fun disconnect() {
         chosenId = null
+        previousId = null
         reconnecting = false
         main.removeCallbacks(reconnectTick)
         dialogOpen = false
@@ -245,6 +265,7 @@ object KdeConnect {
     }
 
     private fun connectedNow(name: String) {
+        previousId = null
         dialogOpen = false
         searching = false
         reconnecting = false
@@ -298,7 +319,10 @@ object KdeConnect {
                     if (device.id == chosenId) connectedNow(device.name)
                 } else if (device.id == chosenId) {
                     if (reason != null) message = reason
-                    if (dialogOpen) chosenId = null
+                    if (dialogOpen) {
+                        chosenId = null
+                        restorePrevious()
+                    }
                 }
                 refresh()
             }

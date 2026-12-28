@@ -156,6 +156,12 @@ private fun SearchPanel() {
 
 @Composable
 private fun ConnectedPanel(pc: KdePc) {
+    val others = KdeConnect.pcs.filter { it.id != pc.id }
+    // Un altro PC chiede di associarsi mentre siamo collegati: prima la sua richiesta.
+    others.firstOrNull { it.pairState == KdePairState.REQUESTED_BY_PEER }?.let {
+        IncomingPanel(it)
+        return
+    }
     Text("Collegato a", color = Dim, fontSize = 13.sp)
     PcRow(pc, onClick = null)
     Text(
@@ -167,6 +173,26 @@ private fun ConnectedPanel(pc: KdePc) {
         SmallAction("Scollega", onClick = KdeConnect::disconnect)
         SmallAction("Dimentica il PC", color = Color(0xFFFF8A80), onClick = KdeConnect::forget)
     }
+    // Gli altri dispositivi trovati: un tocco e si passa a quello, senza scollegarsi prima.
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (KdeConnect.searching) {
+            CircularProgressIndicator(Modifier.size(18.dp), color = Accent, strokeWidth = 2.dp)
+        }
+        Text(
+            when {
+                others.isNotEmpty() -> "Altri dispositivi:"
+                KdeConnect.searching -> "Cerco altri dispositivi…"
+                else -> "Nessun altro dispositivo trovato"
+            },
+            color = Dim,
+            fontSize = 13.sp,
+        )
+    }
+    others.forEach { other -> PcRow(other) { KdeConnect.choose(other.id) } }
+    if (!KdeConnect.searching) {
+        SmallAction("Cerca ancora", onClick = KdeConnect::search)
+    }
+    KdeConnect.message?.let { Text(it, color = Color(0xFFFFB4A9), fontSize = 13.sp) }
 }
 
 @Composable
