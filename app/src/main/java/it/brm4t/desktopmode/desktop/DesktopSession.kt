@@ -120,6 +120,7 @@ object DesktopSession {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("desktop", Context.MODE_PRIVATE)
         prefs = p
+        initStateFiles(context.applicationContext)
         pinned = p.getString(KEY_PINNED, "").orEmpty().split('\n').filter { it.isNotBlank() }
         loadStartPrefs(p)
         pcKeyboard = p.getBoolean(KEY_PC_KEYBOARD, true)
@@ -473,12 +474,69 @@ object DesktopSession {
 
     private const val KEY_MEDIA_KEYS_OPEN = "media_keys_open"
 
+    // --- File di stato di plancia e browser (fuori dalle SharedPreferences) ---
+
+    /**
+     * Cartella (in filesDir) con stato delle finestre, schede dell'ultimo browser chiuso, cronologia e
+     * ultima pagina. Prima stavano nel file "desktop" delle preferenze, che pesa alcuni MB e veniva
+     * riscritto intero 3-4 volte per ogni pagina aperta. Va anche nel backup (DesktopBackup.FILE_ROOTS).
+     */
+    const val STATE_DIR = "plancia_stato"
+
+    private var presentationFile: StateFile? = null
+    private var closedBrowserFile: StateFile? = null
+    /** Cronologia: con 500 voci pesa ~100 KB, quindi le visite ravvicinate diventano una sola scrittura. */
+    private var historyFile: StateFile? = null
+    private var lastUrlFile: StateFile? = null
+
+    private fun initStateFiles(app: Context) {
+        val dir = java.io.File(app.filesDir, STATE_DIR)
+        presentationFile = StateFile(java.io.File(dir, "finestre.json"))
+        closedBrowserFile = StateFile(java.io.File(dir, "browser_chiuso.json"))
+        historyFile = StateFile(java.io.File(dir, "cronologia.json"), delayMs = 3_000)
+        lastUrlFile = StateFile(java.io.File(dir, "ultima_pagina.txt"), delayMs = 3_000)
+    }
+
+    /**
+     * Legge [file]; se non c'è ancora (primo avvio dopo l'aggiornamento, o backup vecchio appena importato)
+     * prende la vecchia chiave [key] delle preferenze, la copia nel file e solo allora la toglie.
+     * File vuoto = nessun valore (ma i dati vecchi sono già stati spostati).
+     */
+    private fun readMigrating(file: StateFile?, key: String): String? {
+        val p = prefs ?: return null
+        if (file == null) return p.getString(key, null)
+        if (file.exists()) {
+            // Avanzo di uno spostamento interrotto a metà: il file c'è già, la chiave non serve più.
+            if (!saveFrozen && p.contains(key)) p.edit().remove(key).apply()
+            return file.read()?.takeIf { it.isNotEmpty() }
+        }
+        val old = p.getString(key, null)
+        // Scrittura sincrona: succede una volta sola, e la chiave si toglie solo se il file è su disco.
+        file.writeNow(old.orEmpty())
+        if (file.exists() && !saveFrozen && p.contains(key)) p.edit().remove(key).apply()
+        return old?.takeIf { it.isNotEmpty() }
+    }
+
     // --- Browser interno: riapre l'ultima pagina visitata ---
 
+    private var lastBrowserUrlCache: String? = null
+    private var lastBrowserUrlLoaded = false
+
+    /** Cambia a ogni pagina aperta: in memoria, e sul suo file poco dopo (vedi [lastUrlFile]). */
     var lastBrowserUrl: String?
-        get() = prefs?.getString(KEY_LAST_URL, null)
+        get() {
+            if (!lastBrowserUrlLoaded && lastUrlFile != null) {
+                lastBrowserUrlLoaded = true
+                lastBrowserUrlCache = readMigrating(lastUrlFile, KEY_LAST_URL)
+            }
+            return lastBrowserUrlCache
+        }
         set(value) {
-            prefs?.edit()?.putString(KEY_LAST_URL, value)?.apply()
+            val file = lastUrlFile ?: return
+            if (lastBrowserUrlLoaded && value == lastBrowserUrlCache) return
+            lastBrowserUrlLoaded = true
+            lastBrowserUrlCache = value
+            file.post(value.orEmpty())
         }
 
     private const val KEY_LAST_URL = "last_browser_url"
@@ -648,7 +706,7 @@ object DesktopSession {
     fun loadHistory() {
         if (historyLoaded) return
         historyLoaded = true
-        val json = prefs?.getString(KEY_HISTORY, null) ?: return
+        val json = readMigrating(historyFile, KEY_HISTORY) ?: return
         history = runCatching {
             val arr = org.json.JSONArray(json)
             (0 until arr.length()).map {
@@ -678,6 +736,7 @@ object DesktopSession {
     }
 
     fun removeHistory(url: String) {
+        loadHistory()
         history = history.filterNot { it.url == url }
         saveHistory()
     }
@@ -687,12 +746,19 @@ object DesktopSession {
         saveHistory()
     }
 
+    /**
+     * Sul suo file, in sottofondo e raggruppando le modifiche ravvicinate (pagina aperta + titolo arrivato
+     * subito dopo = una scrittura). Il JSON si costruisce sul thread di scrittura: la lista non cambia.
+     */
     private fun saveHistory() {
-        val arr = org.json.JSONArray()
-        history.forEach {
-            arr.put(org.json.JSONObject().put("title", it.title).put("url", it.url).put("time", it.time))
+        val list = history
+        historyFile?.post {
+            val arr = org.json.JSONArray()
+            list.forEach {
+                arr.put(org.json.JSONObject().put("title", it.title).put("url", it.url).put("time", it.time))
+            }
+            arr.toString()
         }
-        prefs?.edit()?.putString(KEY_HISTORY, arr.toString())?.apply()
     }
 
     private const val KEY_HISTORY = "browser_history"
@@ -817,7 +883,7 @@ object DesktopSession {
     fun obtainPresentation(context: Context): it.brm4t.desktopmode.presentation.PresentationController {
         init(context)
         return savedPresentation ?: it.brm4t.desktopmode.presentation.PresentationController(context.applicationContext).also {
-            it.restoreState(prefs?.getString(KEY_PRESENTATION_STATE, null))
+            it.restoreState(readMigrating(presentationFile, KEY_PRESENTATION_STATE))
             savedPresentation = it
         }
     }
@@ -837,16 +903,27 @@ object DesktopSession {
         savedPresentation?.detachAllScreens()
     }
 
-    /** [sync] = scrive su disco prima di tornare (prima di chiudere il processo, vedi RestartActivity). */
+    /**
+     * [sync] = scrive su disco prima di tornare (prima di chiudere il processo, vedi RestartActivity,
+     * o prima di copiare i file nel backup). Senza [sync] (onStop, pausa della plancia) la scrittura
+     * parte subito ma in sottofondo: prima era un apply() delle preferenze, che riscriveva il file
+     * "desktop" intero e allo stop dell'Activity faceva aspettare il thread principale.
+     */
     fun savePresentation(sync: Boolean = false) {
         // Backup appena importato: il processo sta per chiudersi e lo stato in memoria (quello
         // vecchio) non deve sovrascrivere quello importato.
         if (saveFrozen) return
         val json = savedPresentation?.saveState()
-        val editor = prefs?.edit() ?: return
-        if (json != null) editor.putString(KEY_PRESENTATION_STATE, json)
-        // commit() riscrive tutto il file "desktop", comprese le modifiche ancora in coda con apply().
-        if (sync) editor.commit() else if (json != null) editor.apply()
+        if (json != null) presentationFile?.post(json)
+        val files = listOfNotNull(presentationFile, closedBrowserFile, historyFile, lastUrlFile)
+        if (sync) {
+            files.forEach { it.flush() }
+            // commit() scrive su disco le modifiche alle preferenze ancora in coda con apply().
+            prefs?.edit()?.commit()
+        } else {
+            // Anche cronologia e ultima pagina, che aspetterebbero qualche secondo: l'app può essere chiusa.
+            files.forEach { it.flushSoon() }
+        }
     }
 
     private const val KEY_PRESENTATION_STATE = "presentation_state"
@@ -858,7 +935,10 @@ object DesktopSession {
     // Salvataggio automatico poco dopo ogni cambiamento (non solo all'uscita):
     // se Android chiude l'app di colpo, alla riapertura ritroviamo le pagine giuste.
     private val saveHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val saveRunnable = Runnable { savePresentation() }
+    // Solo le finestre: cronologia e ultima pagina seguono i loro tempi (vedi initStateFiles).
+    private val saveRunnable = Runnable {
+        if (!saveFrozen) savedPresentation?.saveState()?.let { presentationFile?.post(it) }
+    }
 
     fun scheduleSavePresentation() {
         saveHandler.removeCallbacks(saveRunnable)
@@ -867,10 +947,22 @@ object DesktopSession {
 
     /** Schede dell'ultimo FireBrowser chiuso: riaprendolo torna com'era. */
     var closedBrowser: String?
-        get() = prefs?.getString(KEY_CLOSED_BROWSER, null)
-        set(value) {
-            prefs?.edit()?.apply { if (value == null) remove(KEY_CLOSED_BROWSER) else putString(KEY_CLOSED_BROWSER, value) }?.apply()
+        get() {
+            if (!closedBrowserLoaded && closedBrowserFile != null) {
+                closedBrowserLoaded = true
+                closedBrowserCache = readMigrating(closedBrowserFile, KEY_CLOSED_BROWSER)
+            }
+            return closedBrowserCache
         }
+        set(value) {
+            val file = closedBrowserFile ?: return
+            closedBrowserLoaded = true
+            closedBrowserCache = value
+            // Vuoto = nessun browser da riaprire (il file resta: dice che i dati vecchi sono già spostati).
+            file.post(value.orEmpty())
+        }
+    private var closedBrowserCache: String? = null
+    private var closedBrowserLoaded = false
 
     private const val KEY_CLOSED_BROWSER = "closed_browser"
 

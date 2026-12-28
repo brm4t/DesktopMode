@@ -570,7 +570,7 @@ private fun BackupSection() {
 
 /** Pallini dei colori d'accento: quello scelto ha un anello bianco. */
 @Composable
-private fun AccentPicker() {
+internal fun AccentPicker() {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         Accent.entries.forEach { a ->
             val on = DisplaySettings.accentChoice == a
@@ -587,9 +587,9 @@ private fun AccentPicker() {
     }
 }
 
-/** Anteprime degli sfondi predefiniti (disegnati come sul monitor). */
+/** Anteprime degli sfondi predefiniti (disegnati come sul monitor). Anche in Impostazioni → Desktop sul monitor. */
 @Composable
-private fun WallpaperPicker() {
+internal fun WallpaperPicker() {
     val context = LocalContext.current
     val photo = DesktopWallpaper.image != null
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

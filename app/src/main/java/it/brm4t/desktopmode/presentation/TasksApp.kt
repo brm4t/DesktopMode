@@ -69,6 +69,8 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
     var procs by remember { mutableStateOf<List<RunningApps.Proc>?>(null) }
+    /** CPU recente per pacchetto (% di un core), letta insieme all'elenco: null = non ancora o senza Shizuku. */
+    var cpu by remember { mutableStateOf<Map<String, Float>?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val ready = ShizukuShell.ready
     // dumpsys meminfo è pesante (circa 3 s di lavoro): lo rileggiamo ogni 20 s, la memoria ogni 5 s.
@@ -84,7 +86,10 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
         var n = 0
         while (true) {
             if (DesktopSession.presentationHost != null || DesktopSession.phoneDesktopVisible) {
-                if (n % 4 == 0 && tab == 0) procs = if (ready) RunningApps.list() else null
+                if (n % 4 == 0 && tab == 0) {
+                    procs = if (ready) RunningApps.list() else null
+                    cpu = if (ready) RunningApps.cpu() else null
+                }
                 n++
                 tick++
             }
@@ -119,7 +124,10 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
         if (!refreshing) scope.launch {
             refreshing = true
             if (tab == 0) {
-                if (ready) procs = RunningApps.list()
+                if (ready) {
+                    procs = RunningApps.list()
+                    cpu = RunningApps.cpu()
+                }
                 memRefresh++
             } else {
                 runCatching { PhoneStatus.refresh(context, forceThermal = true) }
@@ -142,14 +150,17 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
                 ) {
                     if (tab != 2) RefreshRow(refreshing, refreshNow, if (tab == 0) memory else null)
                     when (tab) {
-                        0 -> ProcessesTab(window, controller, procs, ready, own) { pkg, name ->
+                        0 -> ProcessesTab(window, controller, procs, cpu, ready, own) { pkg, name ->
                             scope.launch {
                                 val done = RunningApps.forceStop(pkg)
                                 message = if (done) "$name chiusa." else "Impossibile chiudere $name."
                                 procs = RunningApps.list()
                             }
                         }
-                        1 -> PerformanceTab(ready)
+                        1 -> {
+                            PerformanceTab(ready)
+                            OwnLiveSection(window)
+                        }
                         else -> EnergyPanel(controller, compact)
                     }
                     if (tab == 0) message?.let { Text(it, color = Color(0xFFE6E8EC), fontSize = 12.sp) }
@@ -176,7 +187,7 @@ private fun RefreshRow(busy: Boolean, onClick: () -> Unit, memory: RunningApps.M
             )
         }
         Spacer(Modifier.weight(1f))
-        SmallButton(if (busy) "Aggiorno…" else "Aggiorna", onClick)
+        SmallButton(if (busy) "Aggiorno…" else "Aggiorna", onClick = onClick)
     }
 }
 
@@ -264,6 +275,63 @@ private fun PerformanceTab(ready: Boolean) {
         }
 }
 
+/**
+ * CPU e rete di questa app adesso (media degli ultimi 5 s), in Prestazioni. Letti solo mentre la scheda si
+ * vede e la finestra non è ridotta: processo principale da [android.os.Process.getElapsedCpuTime] (gratis),
+ * processi del browser dalle statistiche del sistema (come i Consumi), rete da TrafficStats.
+ */
+@Composable
+private fun OwnLiveSection(window: InternalWindow) {
+    val context = LocalContext.current
+    var live by remember { mutableStateOf<OwnLive?>(null) }
+    LaunchedEffect(window.minimized) {
+        if (window.minimized) return@LaunchedEffect
+        val uid = android.os.Process.myUid()
+        suspend fun sample() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            OwnSample(
+                android.os.SystemClock.elapsedRealtime(),
+                android.os.Process.getElapsedCpuTime(),
+                it.brm4t.desktopmode.desktop.EnergyRecorder.geckoCpu(context).values.sum(),
+                android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0),
+                android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0),
+            )
+        }
+        var prev = sample()
+        while (true) {
+            delay(5_000)
+            val cur = sample()
+            val sec = ((cur.at - prev.at) / 1000.0).coerceAtLeast(0.5)
+            live = OwnLive(
+                appPct = (cur.cpuApp - prev.cpuApp).coerceAtLeast(0) / 10.0 / sec,
+                // Un processo del browser ripartito ricomincia da zero: quel giro non si conta.
+                webPct = (cur.cpuWeb - prev.cpuWeb).coerceAtLeast(0) / 10.0 / sec,
+                rxKbs = (cur.rx - prev.rx).coerceAtLeast(0) / 1024.0 / sec,
+                txKbs = (cur.tx - prev.tx).coerceAtLeast(0) / 1024.0 / sec,
+            )
+            prev = cur
+        }
+    }
+    Section("Questa app adesso") {
+        val l = live
+        if (l == null) {
+            Text("Misura in corso…", color = Muted, fontSize = 12.sp)
+        } else {
+            // % di un core; tra parentesi i secondi di CPU al minuto, la stessa unità dei Consumi.
+            fun cpuText(pct: Double) = "${pct.roundToInt()}% (${"%.1f".format(pct * 0.6)} s/min)"
+            Text(
+                "CPU: desktop e app interne ${cpuText(l.appPct)}  ·  browser ${cpuText(l.webPct)}",
+                color = Color(0xFFE6E8EC), fontSize = 13.sp,
+            )
+            fun rate(kbs: Double) = if (kbs >= 1024) "%.1f MB/s".format(kbs / 1024) else "${kbs.roundToInt()} KB/s"
+            Text("Rete: ↓ ${rate(l.rxKbs)}  ·  ↑ ${rate(l.txKbs)}", color = Color(0xFFE6E8EC), fontSize = 13.sp)
+            Text("Media degli ultimi 5 secondi; la CPU è in percentuale di un core.", color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+private class OwnSample(val at: Long, val cpuApp: Long, val cpuWeb: Long, val rx: Long, val tx: Long)
+private class OwnLive(val appPct: Double, val webPct: Double, val rxKbs: Double, val txKbs: Double)
+
 /** RAM della nostra app: il processo principale nel dettaglio e le voci per funzione (KB). */
 private class OwnMemory(val main: AppMemory.Main, val parts: List<Pair<AppMemory.Part, Long>>) {
     val totalKb: Long get() = parts.sumOf { it.second }
@@ -321,11 +389,22 @@ private fun ProcessesTab(
     window: InternalWindow,
     controller: PresentationController,
     procs: List<RunningApps.Proc>?,
+    cpu: Map<String, Float>?,
     ready: Boolean,
     own: OwnMemory?,
     onForceStop: (String, String) -> Unit,
 ) {
         val context = LocalContext.current
+        // CPU recente accanto alla RAM (solo con Shizuku): "" se non si sa.
+        fun cpuOf(pkg: String): String = cpu?.let { m -> "${(m[pkg] ?: 0f).roundToInt()}% CPU  ·  " }.orEmpty()
+        // Chiusura forzata a due tocchi: la prima volta il tasto chiede conferma (si perde il lavoro non salvato).
+        var confirmStop by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(confirmStop) {
+            if (confirmStop != null) {
+                delay(4_000)
+                confirmStop = null
+            }
+        }
         // Finestre della plancia (sempre disponibili).
         Section("Finestre aperte sulla plancia") {
             val open = controller.windows.filter { it !== window }
@@ -368,7 +447,7 @@ private fun ProcessesTab(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(own?.let { mb(it.totalKb) } ?: "…", color = Muted, fontSize = 12.sp)
+                Text(cpuOf(context.packageName) + (own?.let { mb(it.totalKb) } ?: "…"), color = Muted, fontSize = 12.sp)
             }
             own?.let { OwnMemoryRows(it, controller, ready) }
             if (!ready) {
@@ -396,8 +475,16 @@ private fun ProcessesTab(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Text("${p.memoryKb / 1024} MB", color = Muted, fontSize = 12.sp)
-                        SmallButton("Chiudi") { onForceStop(p.packageName, app?.label ?: p.packageName) }
+                        Text(cpuOf(p.packageName) + "${p.memoryKb / 1024} MB", color = Muted, fontSize = 12.sp)
+                        val confirming = confirmStop == p.packageName
+                        SmallButton(if (confirming) "Conferma" else "Chiudi", danger = confirming) {
+                            if (confirming) {
+                                confirmStop = null
+                                onForceStop(p.packageName, app?.label ?: p.packageName)
+                            } else {
+                                confirmStop = p.packageName
+                            }
+                        }
                     }
                 }
             }
@@ -416,14 +503,14 @@ private fun Section(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SmallButton(label: String, onClick: () -> Unit) {
+private fun SmallButton(label: String, danger: Boolean = false, onClick: () -> Unit) {
     Text(
         label,
         color = Color.White,
         fontSize = 12.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF2E3138))
+            .background(if (danger) Color(0xFFB3261E) else Color(0xFF2E3138))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 5.dp),
     )

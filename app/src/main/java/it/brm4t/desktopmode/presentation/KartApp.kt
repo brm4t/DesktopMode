@@ -112,6 +112,8 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
     // Con 4 riquadri i testi dell'HUD sono una ventina: con la cache predefinita (8) si rimisuravano
     // tutti a ogni fotogramma (fotogrammi al 99° percentile a 31 ms nella prova).
     val measurer = rememberTextMeasurer(cacheSize = 64)
+    // Fino a 4 riquadri da 4 numeri, riempiti a ogni fotogramma (vedi il Canvas qui sotto).
+    val rects = remember { FloatArray(16) }
 
     // Ciclo: a ogni fotogramma finché la finestra è visibile. In pausa gira solo per le frecce del
     // menu pausa (update non avanza la gara e non chiede un fotogramma nuovo: niente ridisegno).
@@ -147,27 +149,40 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
             val w2 = (w - gap) / 2
             val h2 = (h - gap) / 2
             // 2 = sopra e sotto (larghi: si vede di più la strada); 3 e 4 = quadranti.
-            val rects = when (n) {
-                1 -> listOf(floatArrayOf(0f, 0f, w, h))
-                2 -> listOf(floatArrayOf(0f, 0f, w, h2), floatArrayOf(0f, h2 + gap, w, h2))
-                else -> listOf(
-                    floatArrayOf(0f, 0f, w2, h2), floatArrayOf(w2 + gap, 0f, w2, h2),
-                    floatArrayOf(0f, h2 + gap, w2, h2), floatArrayOf(w2 + gap, h2 + gap, w2, h2),
-                )
+            // Riquadri (x, y, larghezza, altezza) scritti in un array riusato: niente liste a ogni fotogramma.
+            val q = rects
+            val count = when (n) {
+                1 -> {
+                    q.setRect(0, 0f, 0f, w, h)
+                    1
+                }
+                2 -> {
+                    q.setRect(0, 0f, 0f, w, h2)
+                    q.setRect(1, 0f, h2 + gap, w, h2)
+                    2
+                }
+                else -> {
+                    q.setRect(0, 0f, 0f, w2, h2)
+                    q.setRect(1, w2 + gap, 0f, w2, h2)
+                    q.setRect(2, 0f, h2 + gap, w2, h2)
+                    q.setRect(3, w2 + gap, h2 + gap, w2, h2)
+                    4
+                }
             }
             val gfx = game.gfx
             val level = gfx.level(n)
-            rects.forEachIndexed { i, q ->
+            for (i in 0 until count) {
+                val o = i * 4
                 if (i < n) {
                     val kart = views[i]
                     rd.drawViewport(
-                        this, i, q[0], q[1], q[2], q[3], r, kart, colors, accent, measurer,
+                        this, i, q[o], q[o + 1], q[o + 2], q[o + 3], r, kart, colors, accent, measurer,
                         hud = game.phase != KartGame.Phase.MENU, split = n > 1,
                         gfx = gfx, level = level, fx = game.fx,
                     )
                 } else {
                     // 3 schermi: il quarto riquadro mostra mappa e classifica.
-                    rd.drawMapPanel(this, q[0], q[1], q[2], q[3], r, colors, measurer)
+                    rd.drawMapPanel(this, q[o], q[o + 1], q[o + 2], q[o + 3], r, colors, measurer)
                 }
             }
         }
@@ -180,6 +195,15 @@ fun KartApp(window: InternalWindow, controller: PresentationController) {
             game.phase == KartGame.Phase.RESULTS -> KartResults(game, colors, accent, fs, art)
         }
     }
+}
+
+/** Riquadro [i] (x, y, larghezza, altezza) nell'array dei riquadri, 4 numeri ciascuno. */
+private fun FloatArray.setRect(i: Int, x: Float, y: Float, w: Float, h: Float) {
+    val o = i * 4
+    this[o] = x
+    this[o + 1] = y
+    this[o + 2] = w
+    this[o + 3] = h
 }
 
 @Composable

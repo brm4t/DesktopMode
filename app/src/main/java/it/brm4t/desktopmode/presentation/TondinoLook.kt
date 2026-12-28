@@ -6,12 +6,14 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
@@ -156,6 +158,38 @@ private fun bodyPath(shape: Int, x: Float, y: Float, r: Float, sx: Float, sy: Fl
     else -> Path().apply { addOval(Rect(x - r * sx, y - r * sy, x + r * sx, y + r * sy)) }
 }
 
+/**
+ * Sagome già pronte, centrate nell'origine, per forma e raggio (la goccia unisce due figure: farlo a ogni
+ * fotogramma costa). Chiave: forma (o accessorio) nei 32 bit alti, raggio in quelli bassi. Pochi raggi in
+ * uso (mappa, fascia in alto, anteprima dell'editor): se l'anteprima cambia grandezza si svuota.
+ */
+private val bodyCache = HashMap<Long, Path>()
+private val accCache = HashMap<Long, Path>()
+private fun cacheKey(kind: Int, r: Float) = (kind.toLong() shl 32) or (r.toRawBits().toLong() and 0xFFFFFFFFL)
+
+/** Sagoma del corpo di questo fotogramma: la copia pronta schiacciata (camminata) e spostata al suo posto. */
+private val bodyNow = Path()
+private val bodyMatrix = Matrix()
+
+/**
+ * Corpo nel punto ([x], [y]) con lo schiacciamento ([sx], [sy]): fermo è solo uno spostamento (identico
+ * a costruirlo lì); camminando la sagoma pronta viene stirata, e sugli angoli arrotondati di quadro e
+ * punta la differenza col costruirla già schiacciata è sotto il pixel. Riusa sempre la stessa Path.
+ */
+private fun bodyAt(shape: Int, x: Float, y: Float, r: Float, sx: Float, sy: Float): Path {
+    if (bodyCache.size > 32) bodyCache.clear()
+    val base = bodyCache.getOrPut(cacheKey(shape, r)) { bodyPath(shape, 0f, 0f, r, 1f, 1f) }
+    bodyMatrix.reset()
+    bodyMatrix.values[Matrix.ScaleX] = sx
+    bodyMatrix.values[Matrix.ScaleY] = sy
+    bodyMatrix.values[Matrix.TranslateX] = x
+    bodyMatrix.values[Matrix.TranslateY] = y
+    bodyNow.reset()
+    bodyNow.addPath(base)
+    bodyNow.transform(bodyMatrix)
+    return bodyNow
+}
+
 /** Altezza della cima della testa (per cappelli, antenne…). */
 private fun headTop(shape: Int, y: Float, r: Float): Float = when (shape) {
     1 -> y - r * 0.92f
@@ -201,7 +235,7 @@ internal fun DrawScope.drawTondino(
         drawOval(outline, Offset(x + r * 0.12f, y + r * 0.72f + step), Size(r * 0.5f, r * 0.32f))
     }
 
-    val body = bodyPath(look.shape, x, by, r, sx, sy)
+    val body = bodyAt(look.shape, x, by, r, sx, sy)
     drawPath(body, color)
     clipPath(body) {
         when (look.pattern) {
@@ -237,7 +271,8 @@ internal fun DrawScope.drawTondino(
     }
     val big = look.eyes == 3
     val er = r * (if (big) 0.29f else 0.24f)
-    for (side in listOf(-1f, 1f)) {
+    for (k in 0..1) {
+        val side = if (k == 0) -1f else 1f
         val c = Offset(x + side * ex, ey)
         when (e) {
             TExpr.SLEEP -> drawArc(ink, 20f, 140f, false, Offset(c.x - r * 0.18f, c.y - r * 0.12f), Size(r * 0.36f, r * 0.24f), style = Stroke(r * 0.09f, cap = StrokeCap.Round))
@@ -278,6 +313,7 @@ internal fun DrawScope.drawTondino(
 
 private fun DrawScope.drawAccessory(look: TondinoLook, x: Float, y: Float, r: Float, ey: Float, t: Float) {
     val top = headTop(look.shape, y, r)
+    if (accCache.size > 32) accCache.clear()
     val c2 = look.second
     val ink = Color(0xFF1B1B24)
     when (look.accessory) {
@@ -289,17 +325,20 @@ private fun DrawScope.drawAccessory(look: TondinoLook, x: Float, y: Float, r: Fl
         2 -> { // Fiocco
             val cx = x + r * 0.45f
             val cy = top + r * 0.08f
-            val p = Path().apply {
-                moveTo(cx, cy)
-                lineTo(cx - r * 0.42f, cy - r * 0.26f)
-                lineTo(cx - r * 0.42f, cy + r * 0.26f)
-                close()
-                moveTo(cx, cy)
-                lineTo(cx + r * 0.42f, cy - r * 0.26f)
-                lineTo(cx + r * 0.42f, cy + r * 0.26f)
-                close()
+            // Sagoma pronta centrata nel nodo, spostata al suo posto (solo riempimento: identica).
+            val p = accCache.getOrPut(cacheKey(2, r)) {
+                Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(-r * 0.42f, -r * 0.26f)
+                    lineTo(-r * 0.42f, r * 0.26f)
+                    close()
+                    moveTo(0f, 0f)
+                    lineTo(r * 0.42f, -r * 0.26f)
+                    lineTo(r * 0.42f, r * 0.26f)
+                    close()
+                }
             }
-            drawPath(p, c2)
+            translate(cx, cy) { drawPath(p, c2) }
             drawCircle(dark(c2), r * 0.11f, Offset(cx, cy))
         }
         3 -> { // Occhiali tondi
@@ -324,17 +363,20 @@ private fun DrawScope.drawAccessory(look: TondinoLook, x: Float, y: Float, r: Fl
             drawCircle(c2, r * 0.15f, Offset(x + sway, top - r * 0.6f))
         }
         7 -> { // Corona
-            val p = Path().apply {
-                moveTo(x - r * 0.45f, top + r * 0.05f)
-                lineTo(x - r * 0.45f, top - r * 0.38f)
-                lineTo(x - r * 0.22f, top - r * 0.15f)
-                lineTo(x, top - r * 0.46f)
-                lineTo(x + r * 0.22f, top - r * 0.15f)
-                lineTo(x + r * 0.45f, top - r * 0.38f)
-                lineTo(x + r * 0.45f, top + r * 0.05f)
-                close()
+            // Sagoma pronta con l'origine al centro della cima della testa.
+            val p = accCache.getOrPut(cacheKey(7, r)) {
+                Path().apply {
+                    moveTo(-r * 0.45f, r * 0.05f)
+                    lineTo(-r * 0.45f, -r * 0.38f)
+                    lineTo(-r * 0.22f, -r * 0.15f)
+                    lineTo(0f, -r * 0.46f)
+                    lineTo(r * 0.22f, -r * 0.15f)
+                    lineTo(r * 0.45f, -r * 0.38f)
+                    lineTo(r * 0.45f, r * 0.05f)
+                    close()
+                }
             }
-            drawPath(p, Color(0xFFFFC94A))
+            translate(x, top) { drawPath(p, Color(0xFFFFC94A)) }
             drawCircle(Color(0xFFFF5C7A), r * 0.07f, Offset(x, top - r * 0.12f))
         }
     }

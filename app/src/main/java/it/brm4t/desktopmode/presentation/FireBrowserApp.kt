@@ -545,8 +545,24 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
 private fun HistoryPanel(modifier: Modifier, onOpen: (String) -> Unit) {
     LaunchedEffect(Unit) { DesktopSession.loadHistory() }
     val history = DesktopSession.history
-    val dayFormat = remember { SimpleDateFormat("EEEE d MMMM", Locale.ITALIAN) }
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.ITALIAN) }
+    // Giorni e ore formattati una volta sola quando cambia la cronologia: prima SimpleDateFormat
+    // girava per ognuna delle 500 voci a ogni ridisegno del pannello.
+    val rows = remember(history) {
+        val dayFormat = SimpleDateFormat("EEEE d MMMM", Locale.ITALIAN)
+        val timeFormat = SimpleDateFormat("HH:mm", Locale.ITALIAN)
+        var lastDay = ""
+        history.map { entry ->
+            val day = dayFormat.format(Date(entry.time))
+            val newDay = day != lastDay
+            lastDay = day
+            HistoryRow(
+                entry = entry,
+                time = timeFormat.format(Date(entry.time)),
+                dayKey = if (newDay) "day-$day-${entry.time}" else null,
+                dayLabel = day.replaceFirstChar { it.uppercase() },
+            )
+        }
+    }
     Column(
         modifier
             .width(440.dp)
@@ -587,14 +603,12 @@ private fun HistoryPanel(modifier: Modifier, onOpen: (String) -> Unit) {
             )
         }
         LazyColumn {
-            var lastDay = ""
-            history.forEach { entry ->
-                val day = dayFormat.format(Date(entry.time))
-                if (day != lastDay) {
-                    lastDay = day
-                    item(key = "day-$day-${entry.time}") {
+            rows.forEach { row ->
+                val entry = row.entry
+                row.dayKey?.let { dayKey ->
+                    item(key = dayKey) {
                         Text(
-                            day.replaceFirstChar { it.uppercase() },
+                            row.dayLabel,
                             color = Color(0xFF8A8F99),
                             fontSize = 10.sp,
                             modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 2.dp),
@@ -613,7 +627,7 @@ private fun HistoryPanel(modifier: Modifier, onOpen: (String) -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            timeFormat.format(Date(entry.time)),
+                            row.time,
                             color = Color(0xFF8A8F99),
                             fontSize = 11.sp,
                             modifier = Modifier.width(44.dp),
@@ -642,6 +656,14 @@ private fun HistoryPanel(modifier: Modifier, onOpen: (String) -> Unit) {
         }
     }
 }
+
+/** Voce del pannello Cronologia già pronta da mostrare; [dayKey] non null = prima voce del giorno (titolo sopra). */
+private class HistoryRow(
+    val entry: DesktopSession.HistoryEntry,
+    val time: String,
+    val dayKey: String?,
+    val dayLabel: String,
+)
 
 /** Schede di FireBrowser nella barra del titolo della finestra. */
 @Composable

@@ -47,8 +47,6 @@ private val Muted = Color(0xFFB0B4BC)
 private val Good = Color(0xFF69F0AE)
 private val Warn = Color(0xFFFFB74D)
 private val Off = Color(0xFF6B7078)
-private val ButtonOn: Color get() = it.brm4t.desktopmode.ui.theme.Fdc.accentFill
-private val ButtonOff = Color(0xFF2E3138)
 
 const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
 
@@ -84,16 +82,16 @@ fun AdvancedSettings() {
             Text(status.label, color = Color.White, fontSize = 13.sp)
         }
         Text("Facoltative", color = Muted, fontSize = 11.sp)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsChipRow {
             when (status) {
-                ShizukuShell.Status.NO_PERMISSION -> Button("Concedi il permesso (sul telefono)") { ShizukuShell.requestPermission() }
+                ShizukuShell.Status.NO_PERMISSION -> SettingsAction("Concedi il permesso (sul telefono)") { ShizukuShell.requestPermission() }
                 ShizukuShell.Status.NOT_RUNNING, ShizukuShell.Status.DENIED, ShizukuShell.Status.TOO_OLD ->
-                    Button("Apri Shizuku sul telefono") {
+                    SettingsAction("Apri Shizuku sul telefono") {
                         if (!openShizuku(context)) feedback = "Shizuku non è installato."
                     }
                 else -> Unit
             }
-            Button("Aggiorna stato") {
+            SettingsAction("Aggiorna stato") {
                 ShizukuShell.refresh()
                 tick++
             }
@@ -101,9 +99,9 @@ fun AdvancedSettings() {
 
         // --- Punto 2: input vero ---
         Feature("Mouse vero sui monitor") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Choice("Attivo", AdvancedPrefs.realInput && ready, enabled = ready) { AdvancedPrefs.updateRealInput(true) }
-                Choice("Tocchi simulati", !AdvancedPrefs.realInput || !ready) { AdvancedPrefs.updateRealInput(false) }
+            SettingsChipRow {
+                SettingsChip("Attivo", AdvancedPrefs.realInput && ready, enabled = ready) { AdvancedPrefs.updateRealInput(true) }
+                SettingsChip("Tocchi simulati", !AdvancedPrefs.realInput || !ready) { AdvancedPrefs.updateRealInput(false) }
             }
             Note(
                 if (ready) "Clic, passaggio e rotella come un mouse USB" else "Richiede Shizuku",
@@ -122,7 +120,7 @@ fun AdvancedSettings() {
             StatusLine("Accesso a tutti i file", files)
             StatusLine("Riattivazione automatica dell'accessibilità", secure)
             if (ready) {
-                Button("Concedi tutto con Shizuku") {
+                SettingsAction("Concedi tutto con Shizuku") {
                     scope.launch {
                         val failed = AutoPermissions.grantAllWithShizuku(context)
                         feedback = if (failed.isEmpty()) "Permessi concessi." else "Non riuscito: ${failed.joinToString()}"
@@ -140,12 +138,12 @@ fun AdvancedSettings() {
                 )
             }
             if (!acc && !ready) {
-                Button("Apri impostazioni Accessibilità") {
+                SettingsAction("Apri impostazioni Accessibilità") {
                     openOnPhone(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
             }
             if (!acc && secure) {
-                Button("Riattiva accessibilità") {
+                SettingsAction("Riattiva accessibilità") {
                     scope.launch {
                         AutoPermissions.enableAccessibility(context)
                         tick++
@@ -158,9 +156,9 @@ fun AdvancedSettings() {
         Feature("Protezione dalla chiusura (MIUI)") {
             val exempt = remember(tick) { AntiKill.batteryExempt(context) }
             StatusLine("Escluso dall'ottimizzazione batteria", exempt)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsChipRow {
                 if (ready) {
-                    Button("Proteggi con Shizuku") {
+                    SettingsAction("Proteggi con Shizuku") {
                         scope.launch {
                             val ok = AntiKill.enableWithShizuku(context)
                             feedback = if (ok) "Protezione attiva: Doze, background e standby sbloccati."
@@ -169,9 +167,9 @@ fun AdvancedSettings() {
                         }
                     }
                 } else if (!exempt) {
-                    Button("Escludi dall'ottimizzazione (sul telefono)") { AntiKill.requestBatteryExemption(context) }
+                    SettingsAction("Escludi dall'ottimizzazione (sul telefono)") { AntiKill.requestBatteryExemption(context) }
                 }
-                if (AntiKill.isXiaomi) Button("Avvio automatico Xiaomi") { AntiKill.openXiaomiAutostart(context) }
+                if (AntiKill.isXiaomi) SettingsAction("Avvio automatico Xiaomi") { AntiKill.openXiaomiAutostart(context) }
             }
             if (!ready) Note("Con Shizuku: anche Doze e standby")
         }
@@ -239,30 +237,3 @@ private fun Dot(color: Color) {
     Box(Modifier.size(9.dp).clip(CircleShape).background(color))
 }
 
-@Composable
-private fun Choice(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (enabled) Color.White else Muted,
-        fontSize = 13.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected && enabled) ButtonOn else ButtonOff)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-}
-
-@Composable
-private fun Button(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (enabled) Color.White else Muted,
-        fontSize = 13.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (enabled) ButtonOn else ButtonOff)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
-}

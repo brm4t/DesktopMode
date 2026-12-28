@@ -374,8 +374,30 @@ class FireTab(val id: Int, val session: GeckoSession) {
     internal val fieldTarget: GeckoFieldTarget by lazy { GeckoFieldTarget(this) }
     /** Collegamenti con lo script dello zoom nella pagina (uno per pagina caricata). */
     val zoomPorts = mutableListOf<WebExtension.Port>()
-    /** Stato completo di Gecko (cronologia della scheda, scorrimento, moduli): per riaprirla uguale. */
-    var sessionState: String? = null
+    /**
+     * Stato completo di Gecko (cronologia della scheda, scorrimento, moduli): per riaprirla uguale.
+     * Gecko lo manda a ogni scorrimento: teniamo l'oggetto com'è arrivato ([updateSessionState]) e lo
+     * convertiamo in testo (centinaia di KB) solo quando serve davvero, cioè al salvataggio; il testo
+     * resta in memoria finché non arriva uno stato nuovo. Da un salvataggio arriva invece già come testo.
+     */
+    var sessionState: String?
+        get() = sessionStateText ?: sessionStateObject?.toString()?.also { sessionStateText = it }
+        set(value) {
+            sessionStateText = value
+            sessionStateObject = null
+        }
+    private var sessionStateObject: GeckoSession.SessionState? = null
+    private var sessionStateText: String? = null
+
+    /** Stato nuovo da Gecko: niente conversione in testo qui (vedi [sessionState]). */
+    fun updateSessionState(state: GeckoSession.SessionState) {
+        sessionStateObject = state
+        sessionStateText = null
+    }
+
+    /** Lo stato da ridare a Gecko per riaprire la scheda: l'oggetto se c'è, altrimenti letto dal testo salvato. */
+    fun restorableState(): GeckoSession.SessionState? =
+        sessionStateObject ?: sessionStateText?.let { runCatching { GeckoSession.SessionState.fromString(it) }.getOrNull() }
     /** Riaperture dopo un crash/chiusura del processo della pagina (riapplica attiva/priorità). */
     var recoveries by mutableStateOf(0)
     /**
@@ -624,7 +646,7 @@ class FireState(
         tab.unloaded = false
         runCatching {
             if (!tab.session.isOpen) tab.session.open(runtime)
-            val state = tab.sessionState?.let { runCatching { GeckoSession.SessionState.fromString(it) }.getOrNull() }
+            val state = tab.restorableState()
             if (state != null) tab.session.restoreState(state) else tab.session.loadUri(tab.url.ifBlank { HOME_URL })
         }.onFailure { Log.w(FIRE_TAG, "Scheda non riaperta", it) }
     }
@@ -1076,7 +1098,7 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
             if (tab !in tabs) return@post
             runCatching {
                 if (!tab.session.isOpen) tab.session.open(runtime)
-                val state = tab.sessionState?.let { runCatching { GeckoSession.SessionState.fromString(it) }.getOrNull() }
+                val state = tab.restorableState()
                 when {
                     tooMany -> tab.session.loadUri(crashedPage(tab.url))
                     state != null -> tab.session.restoreState(state)
@@ -1216,7 +1238,7 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
             }
 
             override fun onSessionStateChange(session: GeckoSession, sessionState: GeckoSession.SessionState) {
-                tab.sessionState = sessionState.toString()
+                tab.updateSessionState(sessionState)
                 controller.stateChanged()
             }
         }

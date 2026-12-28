@@ -7,12 +7,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.hardware.display.DisplayManager
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -126,30 +125,33 @@ private fun ScreensPage(controller: PresentationController) {
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Chip("Identifica schermi", selected = false) { controller.identifyScreens() }
+        SettingsChip("Identifica schermi", selected = false) { controller.identifyScreens() }
         if (second != null) {
-            Chip("Scambia 1 e 2", selected = false) {
+            SettingsChip("Scambia 1 e 2", selected = false) {
                 ScreenLayout.setPrimary(second.key)
                 controller.identifyScreens()
             }
         }
     }
 
-    Section("Lo schermo 2 si trova") {
-        Chip("A sinistra", ScreenLayout.secondSide == ScreenSide.LEFT) { ScreenLayout.updateSecondSide(ScreenSide.LEFT) }
-        Chip("A destra", ScreenLayout.secondSide == ScreenSide.RIGHT) { ScreenLayout.updateSecondSide(ScreenSide.RIGHT) }
-        Chip("Sopra", ScreenLayout.secondSide == ScreenSide.TOP) { ScreenLayout.updateSecondSide(ScreenSide.TOP) }
-        Chip("Sotto", ScreenLayout.secondSide == ScreenSide.BOTTOM) { ScreenLayout.updateSecondSide(ScreenSide.BOTTOM) }
-    }
+    // Scelte che contano solo con due monitor: con uno solo non avrebbero effetto e confondono.
+    if (second != null) {
+        SettingsSection("Lo schermo 2 si trova") {
+            SettingsChip("A sinistra", ScreenLayout.secondSide == ScreenSide.LEFT) { ScreenLayout.updateSecondSide(ScreenSide.LEFT) }
+            SettingsChip("A destra", ScreenLayout.secondSide == ScreenSide.RIGHT) { ScreenLayout.updateSecondSide(ScreenSide.RIGHT) }
+            SettingsChip("Sopra", ScreenLayout.secondSide == ScreenSide.TOP) { ScreenLayout.updateSecondSide(ScreenSide.TOP) }
+            SettingsChip("Sotto", ScreenLayout.secondSide == ScreenSide.BOTTOM) { ScreenLayout.updateSecondSide(ScreenSide.BOTTOM) }
+        }
 
-    Section("Le app nuove si aprono") {
-        Chip("Dove c'è il cursore", ScreenLayout.openOnCursor) { ScreenLayout.updateOpenOnCursor(true) }
-        Chip("Sempre sull'1", !ScreenLayout.openOnCursor) { ScreenLayout.updateOpenOnCursor(false) }
-    }
+        SettingsSection("Le app nuove si aprono") {
+            SettingsChip("Dove c'è il cursore", ScreenLayout.openOnCursor) { ScreenLayout.updateOpenOnCursor(true) }
+            SettingsChip("Sempre sull'1", !ScreenLayout.openOnCursor) { ScreenLayout.updateOpenOnCursor(false) }
+        }
 
-    Section("Barra delle applicazioni") {
-        Chip("Su entrambi", ScreenLayout.taskbarOnBoth) { ScreenLayout.updateTaskbarOnBoth(true) }
-        Chip("Solo sull'1", !ScreenLayout.taskbarOnBoth) { ScreenLayout.updateTaskbarOnBoth(false) }
+        SettingsSection("Barra delle applicazioni") {
+            SettingsChip("Su entrambi", ScreenLayout.taskbarOnBoth) { ScreenLayout.updateTaskbarOnBoth(true) }
+            SettingsChip("Solo sull'1", !ScreenLayout.taskbarOnBoth) { ScreenLayout.updateTaskbarOnBoth(false) }
+        }
     }
 
     // Risoluzione e dimensione dell'interfaccia di ogni monitor.
@@ -160,34 +162,39 @@ private fun ScreensPage(controller: PresentationController) {
     BrowserDensitySettings(controller)
 }
 
-/** Pagina Desktop: icone, sfondo, widget, barra in basso e notifiche. */
+/** Pagina Desktop: aspetto, icone, sfondo, widget, barra in basso e notifiche. */
 @Composable
 private fun DesktopPage(controller: PresentationController) {
     val second = controller.secondaryScreen
 
-    Section("Icone del desktop") {
-        Chip("Schermo 1", ScreenLayout.iconsOn == ScreenChoice.FIRST) { ScreenLayout.updateIconsOn(ScreenChoice.FIRST) }
-        Chip("Schermo 2", ScreenLayout.iconsOn == ScreenChoice.SECOND) { ScreenLayout.updateIconsOn(ScreenChoice.SECOND) }
-        Chip("Entrambi", ScreenLayout.iconsOn == ScreenChoice.BOTH) { ScreenLayout.updateIconsOn(ScreenChoice.BOTH) }
+    AppearanceSettings()
+
+    // Su quale schermo: solo con due monitor (con uno le icone stanno comunque lì).
+    if (second != null) {
+        SettingsSection("Icone del desktop") {
+            SettingsChip("Schermo 1", ScreenLayout.iconsOn == ScreenChoice.FIRST) { ScreenLayout.updateIconsOn(ScreenChoice.FIRST) }
+            SettingsChip("Schermo 2", ScreenLayout.iconsOn == ScreenChoice.SECOND) { ScreenLayout.updateIconsOn(ScreenChoice.SECOND) }
+            SettingsChip("Entrambi", ScreenLayout.iconsOn == ScreenChoice.BOTH) { ScreenLayout.updateIconsOn(ScreenChoice.BOTH) }
+        }
     }
 
-    Section("Aprire le icone del desktop") {
-        Chip("Un clic apre", !ScreenLayout.iconDoubleClick) { ScreenLayout.updateIconDoubleClick(false) }
-        Chip("Un clic seleziona, doppio clic apre", ScreenLayout.iconDoubleClick) { ScreenLayout.updateIconDoubleClick(true) }
+    SettingsSection("Aprire le icone del desktop") {
+        SettingsChip("Un clic apre", !ScreenLayout.iconDoubleClick) { ScreenLayout.updateIconDoubleClick(false) }
+        SettingsChip("Un clic seleziona, doppio clic apre", ScreenLayout.iconDoubleClick) { ScreenLayout.updateIconDoubleClick(true) }
     }
 
     // Lo sfondo si sceglie aprendo una foto (File → Foto → "Usa come sfondo").
-    Section(if (DesktopWallpaper.image == null) "Sfondo (scegli una foto in File → Foto)" else "Sfondo") {
+    SettingsSection(if (DesktopWallpaper.image == null) "Sfondo (scegli una foto in File → Foto)" else "Sfondo") {
         if (DesktopWallpaper.image != null) {
             val context = LocalContext.current
             if (second != null) {
-                Chip("Schermo 1", ScreenLayout.wallpaperOn == ScreenChoice.FIRST) { ScreenLayout.updateWallpaperOn(ScreenChoice.FIRST) }
-                Chip("Schermo 2", ScreenLayout.wallpaperOn == ScreenChoice.SECOND) { ScreenLayout.updateWallpaperOn(ScreenChoice.SECOND) }
-                Chip("Entrambi", ScreenLayout.wallpaperOn == ScreenChoice.BOTH) { ScreenLayout.updateWallpaperOn(ScreenChoice.BOTH) }
+                SettingsChip("Schermo 1", ScreenLayout.wallpaperOn == ScreenChoice.FIRST) { ScreenLayout.updateWallpaperOn(ScreenChoice.FIRST) }
+                SettingsChip("Schermo 2", ScreenLayout.wallpaperOn == ScreenChoice.SECOND) { ScreenLayout.updateWallpaperOn(ScreenChoice.SECOND) }
+                SettingsChip("Entrambi", ScreenLayout.wallpaperOn == ScreenChoice.BOTH) { ScreenLayout.updateWallpaperOn(ScreenChoice.BOTH) }
             }
-            Chip("Rimuovi la foto", selected = false) { DesktopWallpaper.clear(context) }
+            SettingsChip("Rimuovi la foto", selected = false) { DesktopWallpaper.clear(context) }
         } else {
-            Chip("Apri le foto", selected = false) {
+            SettingsChip("Apri le foto", selected = false) {
                 val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
                 controller.open(APP_FILES, FilesState().apply { if (dir.isDirectory) this.dir = dir })
             }
@@ -195,27 +202,76 @@ private fun DesktopPage(controller: PresentationController) {
     }
 
     if (ScreenLayout.iconOrder.isNotEmpty()) {
-        Section("Ordine delle icone (tasto destro su un'icona per spostarla)") {
-            Chip("Ripristina ordine", selected = false) { ScreenLayout.updateIconOrder(emptyList()) }
+        SettingsSection("Ordine delle icone (tasto destro su un'icona per spostarla)") {
+            SettingsChip("Ripristina ordine", selected = false) { ScreenLayout.updateIconOrder(emptyList()) }
         }
     }
 
     // Popup delle notifiche in arrivo e notifica di prova (pulsanti + risposta rapida).
-    Section("Notifiche") {
+    SettingsSection("Notifiche") {
         val context = LocalContext.current
-        Chip("Popup per 3 s", ScreenLayout.notificationPopups) { ScreenLayout.updateNotificationPopups(true) }
-        Chip("Non disturbare", !ScreenLayout.notificationPopups) { ScreenLayout.updateNotificationPopups(false) }
-        Chip("Invia notifica di prova", selected = false) { TestNotification.send(context) }
+        SettingsChip("Popup per 3 s", ScreenLayout.notificationPopups) { ScreenLayout.updateNotificationPopups(true) }
+        SettingsChip("Non disturbare", !ScreenLayout.notificationPopups) { ScreenLayout.updateNotificationPopups(false) }
+        SettingsChip("Invia notifica di prova", selected = false) { TestNotification.send(context) }
     }
 
-    Section("Widget") {
-        Chip("Schermo 1", ScreenLayout.widgetsOn == ScreenChoice.FIRST) { ScreenLayout.updateWidgetsOn(ScreenChoice.FIRST) }
-        Chip("Schermo 2", ScreenLayout.widgetsOn == ScreenChoice.SECOND) { ScreenLayout.updateWidgetsOn(ScreenChoice.SECOND) }
+    if (second != null) {
+        SettingsSection("Widget") {
+            SettingsChip("Schermo 1", ScreenLayout.widgetsOn == ScreenChoice.FIRST) { ScreenLayout.updateWidgetsOn(ScreenChoice.FIRST) }
+            SettingsChip("Schermo 2", ScreenLayout.widgetsOn == ScreenChoice.SECOND) { ScreenLayout.updateWidgetsOn(ScreenChoice.SECOND) }
+        }
     }
 
-    Section("Barra in basso") {
-        Chip("Si nasconde", !ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(false) }
-        Chip("Sempre visibile", ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(true) }
+    SettingsSection("Barra in basso") {
+        SettingsChip("Si nasconde", !ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(false) }
+        SettingsChip("Sempre visibile", ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(true) }
+    }
+}
+
+/**
+ * Aspetto del desktop, le stesse scelte del ⚙ del telefono (prima solo lì: sul monitor chi cercava il
+ * colore d'accento non lo trovava). Usa le stesse funzioni di DisplaySettings, quindi i due posti
+ * restano sempre uguali.
+ */
+@Composable
+private fun AppearanceSettings() {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(it.brm4t.desktopmode.ui.theme.Fdc.Surface)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Aspetto", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text("Colore d'accento", color = Color(0xFFD5D8DE), fontSize = 13.sp)
+        Box(Modifier.widthIn(max = 420.dp)) { it.brm4t.desktopmode.ui.AccentPicker() }
+        Text("Sfondo predefinito", color = Color(0xFFD5D8DE), fontSize = 13.sp)
+        // Larghezza massima: le anteprime sono pensate per il dialogo del telefono.
+        Box(Modifier.widthIn(max = 520.dp)) { it.brm4t.desktopmode.ui.WallpaperPicker() }
+        SettingsSubsection("Effetto vetro (taskbar e menu)") {
+            SettingsChip("Vetro smerigliato", DisplaySettings.desktopGlass) { DisplaySettings.chooseDesktopGlass(true) }
+            SettingsChip("Tinta unita", !DisplaySettings.desktopGlass) { DisplaySettings.chooseDesktopGlass(false) }
+        }
+        if (DisplaySettings.glassOnDesktop) {
+            SettingsSubsection("Barre del titolo delle finestre") {
+                SettingsChip("Sfondo sfocato", DisplaySettings.micaOn) { DisplaySettings.chooseMicaOn(true) }
+                SettingsChip("Tinta unita", !DisplaySettings.micaOn) { DisplaySettings.chooseMicaOn(false) }
+            }
+        }
+        SettingsSubsection("Stile delle icone") {
+            DisplaySettings.IconStyle.entries.forEach { s ->
+                SettingsChip(s.label, DisplaySettings.iconStyle == s) { DisplaySettings.chooseIconStyle(s) }
+            }
+        }
+        SettingsSubsection("Icone della taskbar") {
+            SettingsChip("A sinistra", !DisplaySettings.taskbarCentered) { DisplaySettings.chooseTaskbarCentered(false) }
+            SettingsChip("Al centro", DisplaySettings.taskbarCentered) { DisplaySettings.chooseTaskbarCentered(true) }
+        }
+        SettingsSubsection("Animazioni di finestre e menu") {
+            SettingsChip("Sì", DisplaySettings.animations) { DisplaySettings.chooseAnimations(true) }
+            SettingsChip("No", !DisplaySettings.animations) { DisplaySettings.chooseAnimations(false) }
+        }
     }
 }
 
@@ -287,9 +343,9 @@ private fun BrowserDensitySettings(controller: PresentationController) {
             color = Muted,
             fontSize = 12.sp,
         )
-        FlowSection("Dimensione") {
+        SettingsSubsection("Dimensione") {
             BROWSER_DENSITIES.forEach { (value, label) ->
-                Chip(label, kotlin.math.abs(chosen - value) < 0.01f) {
+                SettingsChip(label, kotlin.math.abs(chosen - value) < 0.01f) {
                     chosen = value
                     it.brm4t.desktopmode.desktop.DesktopSession.browserDensity = value
                 }
@@ -315,7 +371,7 @@ private fun BrowserDensitySettings(controller: PresentationController) {
         if (needsRestart) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Il browser è già aperto: la scelta vale dal riavvio.", color = Color(0xFFE6E8EC), fontSize = 12.sp)
-                Chip("Riavvia ora", selected = true) { it.brm4t.desktopmode.RestartActivity.restart(context) }
+                SettingsChip("Riavvia ora", selected = true) { it.brm4t.desktopmode.RestartActivity.restart(context) }
             }
         }
     }
@@ -365,21 +421,21 @@ private fun MonitorSettings(screen: DesktopScreen, number: Int, showNumber: Bool
         val presets = remember(display) { ResolutionControl.presets(display) }
         if (presets.size > 1) {
             val shizuku = ShizukuShell.ready
-            FlowSection(if (shizuku) "Risoluzione" else "Risoluzione (richiede Shizuku)") {
+            SettingsSubsection(if (shizuku) "Risoluzione" else "Risoluzione (richiede Shizuku)") {
                 presets.forEachIndexed { i, p ->
                     val selected = if (i == 0) choice.width == 0 || (choice.width == p.width && choice.height == p.height)
                     else choice.width == p.width && choice.height == p.height
-                    Chip(p.label, selected, enabled = shizuku) {
+                    SettingsChip(p.label, selected, enabled = shizuku) {
                         DisplaySettings.setMode(key, if (i == 0) DisplaySettings.ModeChoice() else DisplaySettings.ModeChoice(p.width, p.height))
                         scope.launch { ResolutionControl.apply(display) }
                     }
                 }
             }
         }
-        FlowSection("Dimensione dell'interfaccia") {
+        SettingsSubsection("Dimensione dell'interfaccia") {
             val scale = DisplaySettings.uiScale(key)
             DisplaySettings.UI_SCALES.forEach { (value, label) ->
-                Chip(label, scale == value) { DisplaySettings.setUiScale(key, value) }
+                SettingsChip(label, scale == value) { DisplaySettings.setUiScale(key, value) }
             }
         }
     }
@@ -398,17 +454,17 @@ private fun PointerSettings() {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Puntatore", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        FlowSection("Stile") {
+        SettingsSubsection("Stile") {
             DisplaySettings.PointerStyle.entries.forEach { style ->
                 PointerStyleOption(style, DisplaySettings.pointerStyle == style) { DisplaySettings.setPointer(style = style) }
             }
         }
-        FlowSection("Dimensione") {
+        SettingsSubsection("Dimensione") {
             DisplaySettings.POINTER_SIZES.forEach { (value, label) ->
-                Chip(label, DisplaySettings.pointerSize == value) { DisplaySettings.setPointer(size = value) }
+                SettingsChip(label, DisplaySettings.pointerSize == value) { DisplaySettings.setPointer(size = value) }
             }
         }
-        FlowSection("Colore") {
+        SettingsSubsection("Colore") {
             DisplaySettings.POINTER_COLORS.forEach { argb ->
                 val selected = DisplaySettings.pointerColor == argb
                 Box(
@@ -421,20 +477,20 @@ private fun PointerSettings() {
                 )
             }
         }
-        FlowSection("Velocità") {
+        SettingsSubsection("Velocità") {
             // La sensibilità si può scegliere anche col cursore nelle impostazioni ⚙ del telefono:
             // si evidenzia la scelta più vicina.
             val nearest = DisplaySettings.POINTER_SPEEDS.minByOrNull { kotlin.math.abs(it - DisplaySettings.pointerSpeed) }
             DisplaySettings.POINTER_SPEEDS.forEach { value ->
-                Chip("${(value * 100).roundToInt()}%", nearest == value) {
+                SettingsChip("${(value * 100).roundToInt()}%", nearest == value) {
                     DisplaySettings.setPointer(speed = value)
                 }
             }
         }
         // Come sul PC: fermo per 3 s sopra un video sparisce, al primo movimento ricompare.
-        FlowSection("Nascondi sopra i video") {
-            Chip("Sì", DisplaySettings.hideCursorOverVideo) { DisplaySettings.chooseHideCursorOverVideo(true) }
-            Chip("No", !DisplaySettings.hideCursorOverVideo) { DisplaySettings.chooseHideCursorOverVideo(false) }
+        SettingsSubsection("Nascondi sopra i video") {
+            SettingsChip("Sì", DisplaySettings.hideCursorOverVideo) { DisplaySettings.chooseHideCursorOverVideo(true) }
+            SettingsChip("No", !DisplaySettings.hideCursorOverVideo) { DisplaySettings.chooseHideCursorOverVideo(false) }
         }
         Text("Solo nelle app interne: sopra un video sparisce dopo 3 s da fermo, ricompare muovendo, cliccando o con la rotella.", color = Muted, fontSize = 11.sp)
         Text("Scorrimento e PC (KDE): ⚙ sul telefono", color = Muted, fontSize = 11.sp)
@@ -471,19 +527,6 @@ private fun PointerStyleOption(style: DisplaySettings.PointerStyle, selected: Bo
     }
 }
 
-/** Come [Section] ma le voci vanno a capo se non ci stanno. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun FlowSection(title: String, chips: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = Color(0xFFD5D8DE), fontSize = 13.sp)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) { chips() }
-    }
-}
-
 /** Monitor nella mini mappa, proporzionato alla risoluzione. */
 @Composable
 private fun MonitorBox(number: Int, width: Int, height: Int, active: Boolean) {
@@ -502,32 +545,4 @@ private fun MonitorBox(number: Int, width: Int, height: Int, active: Boolean) {
             if (width > 0) Text("$width×$height", color = Color(0xCCFFFFFF), fontSize = 11.sp)
         }
     }
-}
-
-/** Titolo e scelte; le scelte vanno a capo nelle finestre strette (telefono, finestra affiancata). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun Section(title: String, chips: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) { chips() }
-        Spacer(Modifier.height(2.dp))
-    }
-}
-
-@Composable
-private fun Chip(label: String, selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (enabled) Color.White else Color(0xFF7A7F88),
-        fontSize = 13.sp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected && enabled) Accent else ChipOff)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
 }

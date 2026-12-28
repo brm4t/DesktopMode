@@ -901,7 +901,7 @@ internal class KartRenderer(private val art: KartArt) {
      */
     private fun DrawScope.drawDriftFx(x: Float, y: Float, w: Float, h: Float, s: Float, k: Kart, accent: Color) {
         val level = KartRace.driftLevel(k.driftT)
-        for (side in floatArrayOf(-0.44f, 0.44f)) {
+        for (side in DRIFT_SIDES) {
             val wx = x + w * side
             val wy = y - h * 0.1f
             if (level == 3) {
@@ -918,9 +918,9 @@ internal class KartRenderer(private val art: KartArt) {
                 }
             } else {
                 // Scintille: tratti verso l'esterno e in alto, più numerose, lunghe e spesse a ogni livello.
-                val count = intArrayOf(3, 5, 8)[level - 1]
-                val minLen = floatArrayOf(3f, 5f, 8f)[level - 1]
-                val width = floatArrayOf(1.3f, 1.8f, 2.4f)[level - 1]
+                val count = SPARK_COUNT[level - 1]
+                val minLen = SPARK_LEN[level - 1]
+                val width = SPARK_WIDTH[level - 1]
                 repeat(count) { i ->
                     val len = (minLen + Random.nextFloat() * minLen * 1.4f) * s
                     val dx = kotlin.math.sign(side) * (0.3f + Random.nextFloat() * 0.7f)
@@ -951,3 +951,8 @@ private val MOUNT_AMP = floatArrayOf(0.085f, 0.062f, 0.04f)
 /** Ruote della sagoma dall'alto (x, y in unità della sagoma). */
 private val TOP_WHEELS = floatArrayOf(-10f, -10f, 6f, -10f, -10f, 5f, 6f, 5f)
 private val FLAME_OFFS = floatArrayOf(-0.18f, 0.18f)
+/** Derapata: ruote dietro (frazione della larghezza) e scintille per livello 1..3 (numero, lunghezza, spessore). */
+private val DRIFT_SIDES = floatArrayOf(-0.44f, 0.44f)
+private val SPARK_COUNT = intArrayOf(3, 5, 8)
+private val SPARK_LEN = floatArrayOf(3f, 5f, 8f)
+private val SPARK_WIDTH = floatArrayOf(1.3f, 1.8f, 2.4f)

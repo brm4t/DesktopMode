@@ -77,8 +77,30 @@ object RunningApps {
             .mapValues { it.value.sum() }
     }
 
+    /**
+     * CPU recente per pacchetto (% di un core, sommata sui processi), da `dumpsys cpuinfo`: è la media che il
+     * sistema tiene degli ultimi minuti, non l'istante, ma costa una chiamata sola. null senza Shizuku.
+     */
+    suspend fun cpu(): Map<String, Float>? {
+        val r = ShizukuShell.exec("dumpsys cpuinfo", 10_000) ?: return null
+        if (!r.ok) return null
+        return withContext(Dispatchers.Default) { parseCpuinfo(r.output) }
+    }
+
+    /** Parte pura di [cpu], separata per i test. Righe come "  12% 1234/com.app:servizio: 8% user + 4% kernel". */
+    internal fun parseCpuinfo(output: String): Map<String, Float> {
+        val byPackage = HashMap<String, Float>()
+        CPU_LINE.findAll(output).forEach { m ->
+            val pct = m.groupValues[1].replace(',', '.').toFloatOrNull() ?: return@forEach
+            val pkg = m.groupValues[2].substringBefore(':')
+            byPackage[pkg] = (byPackage[pkg] ?: 0f) + pct
+        }
+        return byPackage
+    }
+
     suspend fun forceStop(packageName: String): Boolean =
         ShizukuShell.exec("am force-stop ${ShizukuShell.quote(packageName)}")?.ok == true
 
+    private val CPU_LINE = Regex("""^\s*([\d.,]+)% \d+/(\S+?): """, RegexOption.MULTILINE)
     private val LINE = Regex("""^\s*([\d.,]+)K: (\S+) \(pid (\d+)""", RegexOption.MULTILINE)
 }

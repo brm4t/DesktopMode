@@ -43,10 +43,15 @@ object DesktopBackup {
     private val PREFS = listOf("desktop", "phone_joystick", "pc_keyboard", "word_suggestions")
 
     /**
-     * Cartelle e file (dentro filesDir) che si portano: web app, mini-app, sfondo, parole imparate e piste di
-     * Curva aggiunte da file (senza, all'importazione la pista scelta spariva e i suoi record restavano orfani).
+     * Cartelle e file (dentro filesDir) che si portano: web app, mini-app, sfondo, parole imparate, piste di
+     * Curva aggiunte da file (senza, all'importazione la pista scelta spariva e i suoi record restavano orfani)
+     * e lo stato della plancia ([DesktopSession.STATE_DIR]: finestre, schede, cronologia, ultima pagina, che
+     * prima stavano nelle preferenze "desktop"). Un backup vecchio non ha la cartella: all'importazione
+     * viene cancellata e al riavvio DesktopSession sposta di nuovo i dati dalle chiavi vecchie delle preferenze.
      */
-    private val FILE_ROOTS = listOf("webapps", "miniapps", "wallpaper.jpg", "suggest_user.tsv", "curva_piste")
+    private val FILE_ROOTS = listOf(
+        "webapps", "miniapps", "wallpaper.jpg", "suggest_user.tsv", "curva_piste", DesktopSession.STATE_DIR,
+    )
 
     /**
      * Chiavi del file "desktop" che descrivono questo dispositivo e non le scelte dell'utente: non si esportano
@@ -188,6 +193,8 @@ object DesktopBackup {
 
                 // 2) Da qui si sostituisce: niente più salvataggi dello stato vecchio.
                 DesktopSession.saveFrozen = true
+                // Una scrittura dello stato vecchio già partita finisce prima che si copino i file importati.
+                StateFile.awaitWrites()
                 PREFS.forEach { name ->
                     val values = prefs.optJSONObject(name) ?: return@forEach
                     val sp = app.getSharedPreferences(name, Context.MODE_PRIVATE)

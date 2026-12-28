@@ -631,18 +631,34 @@ class KartGame(context: Context) : InternalGame, PartyHost {
 
     /** Riquadri: uno per giocatore vero (telefono + amici in gara); se "Schermi" è di più, gli altri seguono i robot. */
     private fun viewKarts(r: KartRace): IntArray {
-        if (phase == Phase.MENU) return intArrayOf(followed)
-        val list = ArrayList<Int>(4)
-        list += 0
-        racingSeats.sorted().forEach { if (it < r.karts.size) list += it }
-        var i = 1
-        while (list.size < screens.coerceAtMost(r.karts.size) && i < r.karts.size) {
-            if (i !in list) list += i
-            i++
+        // Si compone in [viewScratch] (gira a ogni fotogramma) e si crea un array nuovo solo se i
+        // riquadri cambiano: chi legge [views] vede sempre lo stesso array finché resta uguale.
+        val s = viewScratch
+        var n = 0
+        if (phase == Phase.MENU) {
+            s[n++] = followed
+        } else {
+            s[n++] = 0
+            // I posti degli amici in ordine crescente (come racingSeats.sorted()), senza liste.
+            for (seat in 0 until r.karts.size) if (n < 4 && seat in racingSeats) s[n++] = seat
+            var i = 1
+            while (n < screens.coerceAtMost(r.karts.size).coerceAtMost(4) && i < r.karts.size) {
+                var present = false
+                for (j in 0 until n) if (s[j] == i) present = true
+                if (!present) s[n++] = i
+                i++
+            }
         }
-        val out = list.take(4).toIntArray()
-        return if (out.contentEquals(views)) views else out
+        val v = views
+        if (v.size == n) {
+            var same = true
+            for (j in 0 until n) if (v[j] != s[j]) same = false
+            if (same) return v
+        }
+        return s.copyOf(n)
     }
+
+    private val viewScratch = IntArray(4)
 
     /** Comandi degli amici in gara; chi è scollegato lascia guidare il robot finché non rientra. */
     private fun friendsInput(r: KartRace) {

@@ -69,7 +69,7 @@ object DisplaySettings {
 
     fun chooseHideCursorOverVideo(value: Boolean) {
         hideCursorOverVideo = value
-        prefs?.edit()?.putBoolean(KEY_HIDE_CURSOR_OVER_VIDEO, value)?.apply()
+        prefs.save(KEY_HIDE_CURSOR_OVER_VIDEO, value)
     }
 
     // Sensibilità separate (moltiplicatori, 1 = normale). Il touchpad sopra le altre app ha la sua
@@ -97,7 +97,7 @@ object DisplaySettings {
 
     fun chooseEdgeScroll(value: Float) {
         edgeScroll = value.coerceIn(0f, MAX_EDGE_SCROLL)
-        prefs?.edit()?.putFloat(KEY_EDGE_SCROLL, edgeScroll)?.apply()
+        prefs.save(KEY_EDGE_SCROLL, edgeScroll)
     }
 
     /**
@@ -115,7 +115,7 @@ object DisplaySettings {
 
     fun chooseEdgeScrollSpeed(value: Float) {
         edgeScrollSpeed = value.coerceIn(MIN_SPEED, MAX_SPEED)
-        prefs?.edit()?.putFloat(KEY_EDGE_SCROLL_SPEED, edgeScrollSpeed)?.apply()
+        prefs.save(KEY_EDGE_SCROLL_SPEED, edgeScrollSpeed)
     }
 
     /**
@@ -128,7 +128,7 @@ object DisplaySettings {
 
     fun chooseWearGyroSpeed(value: Float) {
         wearGyroSpeed = value.coerceIn(MIN_SPEED, MAX_SPEED)
-        prefs?.edit()?.putFloat(KEY_WEAR_GYRO_SPEED, wearGyroSpeed)?.apply()
+        prefs.save(KEY_WEAR_GYRO_SPEED, wearGyroSpeed)
     }
 
     /**
@@ -145,17 +145,17 @@ object DisplaySettings {
 
     fun choosePhonePointerEnabled(value: Boolean) {
         phonePointerEnabled = value
-        prefs?.edit()?.putBoolean(KEY_PHONE_POINTER_ENABLED, value)?.apply()
+        prefs.save(KEY_PHONE_POINTER_ENABLED, value)
     }
 
     fun choosePhonePointerOn(value: Boolean) {
         phonePointerOn = value
-        prefs?.edit()?.putBoolean(KEY_PHONE_POINTER_ON, value)?.apply()
+        prefs.save(KEY_PHONE_POINTER_ON, value)
     }
 
     fun choosePhoneGyroSpeed(value: Float) {
         phoneGyroSpeed = value.coerceIn(MIN_SPEED, MAX_SPEED)
-        prefs?.edit()?.putFloat(KEY_PHONE_GYRO_SPEED, phoneGyroSpeed)?.apply()
+        prefs.save(KEY_PHONE_GYRO_SPEED, phoneGyroSpeed)
     }
 
     /**
@@ -168,7 +168,7 @@ object DisplaySettings {
 
     fun chooseDesktopGlass(value: Boolean) {
         desktopGlass = value
-        prefs?.edit()?.putBoolean(KEY_DESKTOP_GLASS, value)?.apply()
+        prefs.save(KEY_DESKTOP_GLASS, value)
     }
 
     /**
@@ -186,7 +186,7 @@ object DisplaySettings {
 
     fun choosePhoneGlass(value: PhoneGlass) {
         phoneGlass = value
-        prefs?.edit()?.putString(KEY_PHONE_GLASS, value.name)?.apply()
+        prefs.save(KEY_PHONE_GLASS, value)
     }
 
     /** Mica (sfondo sfocato) su barre del titolo e menu nelle finestre; spenta = tinta unita. */
@@ -195,7 +195,7 @@ object DisplaySettings {
 
     fun chooseMicaOn(value: Boolean) {
         micaOn = value
-        prefs?.edit()?.putBoolean(KEY_MICA, value)?.apply()
+        prefs.save(KEY_MICA, value)
     }
 
     /** Colore d'accento di tutta l'interfaccia (indicatori, selezioni, pulsanti principali). */
@@ -204,7 +204,7 @@ object DisplaySettings {
 
     fun chooseAccent(value: Accent) {
         accentChoice = value
-        prefs?.edit()?.putString(KEY_ACCENT, value.name)?.apply()
+        prefs.save(KEY_ACCENT, value)
     }
 
     /**
@@ -216,7 +216,7 @@ object DisplaySettings {
 
     fun chooseTaskbarCentered(value: Boolean) {
         taskbarCentered = value
-        prefs?.edit()?.putBoolean(KEY_TASKBAR_CENTERED, value)?.apply()
+        prefs.save(KEY_TASKBAR_CENTERED, value)
     }
 
     /** Sfondo predefinito del desktop (quando non c'è una foto scelta). */
@@ -225,7 +225,7 @@ object DisplaySettings {
 
     fun chooseWallpaperPreset(value: WallpaperPreset) {
         wallpaperPreset = value
-        prefs?.edit()?.putString(KEY_WALLPAPER_PRESET, value.name)?.apply()
+        prefs.save(KEY_WALLPAPER_PRESET, value)
     }
 
     /**
@@ -242,7 +242,7 @@ object DisplaySettings {
 
     fun chooseIconStyle(value: IconStyle) {
         iconStyle = value
-        prefs?.edit()?.putString(KEY_ICON_STYLE, value.name)?.apply()
+        prefs.save(KEY_ICON_STYLE, value)
     }
 
     /** Animazioni brevi di finestre e menu; spente = tutto istantaneo come prima. */
@@ -251,7 +251,7 @@ object DisplaySettings {
 
     fun chooseAnimations(value: Boolean) {
         animations = value
-        prefs?.edit()?.putBoolean(KEY_ANIMATIONS, value)?.apply()
+        prefs.save(KEY_ANIMATIONS, value)
     }
 
     /**
@@ -266,7 +266,7 @@ object DisplaySettings {
 
     fun choosePhoneMotion(value: PhoneMotion) {
         phoneMotion = value
-        prefs?.edit()?.putString(KEY_PHONE_MOTION, value.name)?.apply()
+        prefs.save(KEY_PHONE_MOTION, value)
     }
 
     /** Velocità delle animazioni del telefono: [factor] moltiplica le durate. */
@@ -277,7 +277,7 @@ object DisplaySettings {
 
     fun chooseMotionSpeed(value: MotionSpeed) {
         motionSpeed = value
-        prefs?.edit()?.putString(KEY_MOTION_SPEED, value.name)?.apply()
+        prefs.save(KEY_MOTION_SPEED, value)
     }
 
     /** Limiti degli slider delle sensibilità. */
@@ -335,8 +335,7 @@ object DisplaySettings {
             }
         }
         pointerSize = p.getFloat(KEY_POINTER_SIZE, DEFAULT_POINTER_SIZE)
-        pointerStyle = runCatching { PointerStyle.valueOf(p.getString(KEY_POINTER_STYLE, null) ?: "") }
-            .getOrDefault(PointerStyle.CLASSIC)
+        pointerStyle = p.getEnum(KEY_POINTER_STYLE, PointerStyle.CLASSIC)
         pointerColor = p.getInt(KEY_POINTER_COLOR, 0xFFFFFFFF.toInt())
         // Velocità dentro gli stessi limiti degli slider (come fanno le choose*): un backup vecchio o
         // modificato a mano poteva portare valori fuori scala.
@@ -355,18 +354,15 @@ object DisplaySettings {
         // Prima c'era una scelta sola (Spento / Solo desktop / App e desktop): la si traduce.
         val old = p.getString(KEY_GLASS_MODE, null)
         desktopGlass = p.getBoolean(KEY_DESKTOP_GLASS, old != "OFF")
-        phoneGlass = runCatching { PhoneGlass.valueOf(p.getString(KEY_PHONE_GLASS, null) ?: "") }
-            .getOrDefault(if (old == null || old == "ALL") PhoneGlass.FROSTED else PhoneGlass.OFF)
+        phoneGlass = p.getEnum(KEY_PHONE_GLASS, if (old == null || old == "ALL") PhoneGlass.FROSTED else PhoneGlass.OFF)
         micaOn = p.getBoolean(KEY_MICA, true)
-        accentChoice = runCatching { Accent.valueOf(p.getString(KEY_ACCENT, null) ?: "") }.getOrDefault(Accent.BLUE)
+        accentChoice = p.getEnum(KEY_ACCENT, Accent.BLUE)
         taskbarCentered = p.getBoolean(KEY_TASKBAR_CENTERED, false)
         animations = p.getBoolean(KEY_ANIMATIONS, true)
-        phoneMotion = runCatching { PhoneMotion.valueOf(p.getString(KEY_PHONE_MOTION, null) ?: "") }.getOrDefault(PhoneMotion.BOUNCY)
-        motionSpeed = runCatching { MotionSpeed.valueOf(p.getString(KEY_MOTION_SPEED, null) ?: "") }.getOrDefault(MotionSpeed.NORMAL)
-        wallpaperPreset = runCatching { WallpaperPreset.valueOf(p.getString(KEY_WALLPAPER_PRESET, null) ?: "") }
-            .getOrDefault(WallpaperPreset.DARK)
-        iconStyle = runCatching { IconStyle.valueOf(p.getString(KEY_ICON_STYLE, null) ?: "") }
-            .getOrDefault(IconStyle.CLEAR)
+        phoneMotion = p.getEnum(KEY_PHONE_MOTION, PhoneMotion.BOUNCY)
+        motionSpeed = p.getEnum(KEY_MOTION_SPEED, MotionSpeed.NORMAL)
+        wallpaperPreset = p.getEnum(KEY_WALLPAPER_PRESET, WallpaperPreset.DARK)
+        iconStyle = p.getEnum(KEY_ICON_STYLE, IconStyle.CLEAR)
     }
 
     // --- Monitor ---
@@ -398,7 +394,7 @@ object DisplaySettings {
                 JSONObject().put("w", m.width).put("h", m.height).put("hz", m.refresh.toDouble()).put("scale", uiScale(key).toDouble()),
             )
         }
-        prefs?.edit()?.putString(KEY_MONITORS, o.toString())?.apply()
+        prefs.save(KEY_MONITORS, o.toString())
     }
 
     // --- Puntatore ---

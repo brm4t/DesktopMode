@@ -249,7 +249,54 @@ private val TV_COLORS = listOf(
     Color(0xFF7FD4FF), Color(0xFFFFD27A), Color(0xFF9BF6A3), Color(0xFFFF9EC7), Color(0xFFB8A6FF), Color(0xFFEFF6FF),
 )
 
-internal fun DrawScope.drawTiles(time: Float) {
+/**
+ * Oggetti che cambiano durante la partita: si ridisegnano a ogni fotogramma, gli altri stanno nella
+ * mappa ferma ([drawStaticMap]). Frigo (pasti), doccia (getto), TV (scene e luce), scrivanie (schermi),
+ * letto (coperta col colore dell'omino). Il divano sta qui anche se non cambia: la luce della TV accesa
+ * gli passa sotto (la TV viene prima nella lista), e ridisegnarlo sopra la copia ferma scurirebbe le
+ * sue righe semitrasparenti.
+ */
+private fun isDynamic(k: Kind) = when (k) {
+    Kind.FRIDGE, Kind.SHOWER, Kind.TV, Kind.DESK, Kind.DESK_NPC, Kind.BED, Kind.SOFA -> true
+    else -> false
+}
+
+/**
+ * Parte ferma della mappa (caselle senza le onde dell'acqua, tappeti e mobili che non cambiano), nello
+ * stesso ordine del disegno completo: va disegnata una volta in un'immagine e riusata. Le scritte
+ * (che cambiano: negozio aperto/chiuso) non stanno qui e vanno sopra; non toccano nessun mobile.
+ */
+internal fun DrawScope.drawStaticMap() {
+    drawTiles()
+    THINGS.forEach { if (!it.kind.blocks) drawThing(it, 0f, 0, false, false, false, false, Color.Transparent) }
+    THINGS.forEach { if (it.kind.blocks && !isDynamic(it.kind)) drawThing(it, 0f, 0, false, false, false, false, Color.Transparent) }
+}
+
+/**
+ * Oggetti che cambiano, sopra la mappa ferma e nell'ordine della lista. Nessuno tocca un mobile fermo
+ * disegnato dopo di lui (la luce della TV arriva al divano, che per questo sta qui).
+ */
+internal fun DrawScope.drawLiveMap(time: Float, meals: Int, tvOn: Boolean, deskOn: Boolean, npcDeskOn: Boolean, showerOn: Boolean, bedBlanket: Color) {
+    THINGS.forEach { if (isDynamic(it.kind)) drawThing(it, time, meals, tvOn, deskOn, npcDeskOn, showerOn, bedBlanket) }
+}
+
+/**
+ * Onde del laghetto (prima delle scritte e degli oggetti, come nel disegno completo: niente le copre).
+ * Restano entro la casella, quindi l'ordine rispetto alle caselle vicine non cambia.
+ */
+internal fun DrawScope.drawWaterWaves(time: Float) {
+    for (i in 0 until COLS * ROWS) {
+        if (TILES[i] != T_WATER) continue
+        val x = (i % COLS) * TILE
+        val y = MAP_Y + (i / COLS) * TILE
+        val w = sin(time * 2f + i) * 4f
+        drawLine(Color(0x66FFFFFF), Offset(x + 8f + w, y + 14f), Offset(x + 21f + w, y + 14f), 2.5f, StrokeCap.Round)
+        drawLine(Color(0x44FFFFFF), Offset(x + 18f - w, y + 27f), Offset(x + 31f - w, y + 27f), 2.5f, StrokeCap.Round)
+    }
+}
+
+/** Caselle senza le onde dell'acqua (quelle le disegna [drawWaterWaves] a ogni fotogramma). */
+private fun DrawScope.drawTiles() {
     drawRect(Grass, Offset(0f, MAP_Y), Size(TW, TH - MAP_Y))
     val t = TILE
     for (i in 0 until COLS * ROWS) {
@@ -286,12 +333,7 @@ internal fun DrawScope.drawTiles(time: Float) {
                 drawRect(Color(0xFFAFB8C8), o, sz)
                 drawRect(Color(0x14000000), o, sz, style = Stroke(1f))
             }
-            T_WATER -> {
-                drawRect(Color(0xFF4FA3D9), o, sz)
-                val w = sin(time * 2f + i) * 4f
-                drawLine(Color(0x66FFFFFF), Offset(x + 8f + w, y + 14f), Offset(x + 21f + w, y + 14f), 2.5f, StrokeCap.Round)
-                drawLine(Color(0x44FFFFFF), Offset(x + 18f - w, y + 27f), Offset(x + 31f - w, y + 27f), 2.5f, StrokeCap.Round)
-            }
+            T_WATER -> drawRect(Color(0xFF4FA3D9), o, sz)
             T_TREE -> {
                 drawOval(Color(0x33000000), Offset(x + 5f, y + 27f), Size(30f, 10f))
                 drawRect(Color(0xFF7A4E2D), Offset(x + 17f, y + 19f), Size(6f, 15f))

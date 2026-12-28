@@ -42,8 +42,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -62,6 +64,7 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -1573,6 +1576,41 @@ class TondinoGame : InternalGame {
 
     private val iconPath = Path()
 
+    // Immagine della mappa ferma, in pixel dello schermo: si rifà solo se cambia la grandezza dell'area
+    // (la mappa non cambia mai durante la partita; la notte è un velo disegnato sopra).
+    private var mapImage: ImageBitmap? = null
+    private var mapW = -1f
+    private var mapH = -1f
+    private var mapX = 0
+    private var mapY = 0
+
+    /**
+     * Mappa ferma per un'area [DrawScope.size]. L'immagine parte dal pixel intero sotto l'angolo della
+     * mappa e dentro si disegna con lo stesso spostamento frazionario e la stessa scala dello schermo:
+     * i bordi sfumati dei disegni vengono identici a quelli disegnati direttamente.
+     */
+    private fun staticMap(scope: DrawScope, s: Float, ox: Float, oy: Float): ImageBitmap = with(scope) {
+        val cached = mapImage
+        if (cached != null && mapW == size.width && mapH == size.height) return cached
+        val x0 = floor(ox).toInt()
+        val y0 = floor(oy + MAP_Y * s).toInt()
+        val w = (ceil(ox + TW * s).toInt() - x0).coerceAtLeast(1)
+        val h = (ceil(oy + TH * s).toInt() - y0).coerceAtLeast(1)
+        val img = ImageBitmap(w, h)
+        CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(img), Size(w.toFloat(), h.toFloat())) {
+            withTransform({
+                translate(ox - x0, oy - y0)
+                scale(s, s, pivot = Offset.Zero)
+            }) { drawStaticMap() }
+        }
+        mapImage = img
+        mapW = size.width
+        mapH = size.height
+        mapX = x0
+        mapY = y0
+        return img
+    }
+
     /** Disegna mappa e fascia in alto adattate all'area (letterbox 16:9). */
     fun draw(scope: DrawScope, tm: TextMeasurer) = with(scope) {
         val s = min(size.width / TW, size.height / TH)
@@ -1581,19 +1619,22 @@ class TondinoGame : InternalGame {
         drawScale = s
         drawOx = ox
         drawOy = oy
+        // Mappa ferma (800 caselle e mobili) da un'immagine fatta una volta: a pixel interi, quindi
+        // copiata così com'è, senza sfocature.
+        val map = staticMap(this, s, ox, oy)
+        drawImage(map, topLeft = Offset(mapX.toFloat(), mapY.toFloat()))
         withTransform({
             translate(ox, oy)
             scale(s, s, pivot = Offset.Zero)
         }) {
-            drawTiles(time)
+            drawWaterWaves(time)
             drawLabels(tm)
             val tvOn = activity == TondinoAction.SOFA
             val deskOn = activity == TondinoAction.WORK
             val npcDesk = npc.working(hour)
             val showerOn = activity == TondinoAction.SHOWER
-            // Prima tappeti e sedie (ci si cammina sopra), poi il resto.
-            THINGS.forEach { if (!it.kind.blocks) drawThing(it, time, meals, tvOn, deskOn, npcDesk, showerOn, look.second) }
-            THINGS.forEach { if (it.kind.blocks) drawThing(it, time, meals, tvOn, deskOn, npcDesk, showerOn, look.second) }
+            // Tappeti, sedie e mobili fermi sono già nell'immagine; qui quelli che cambiano.
+            drawLiveMap(time, meals, tvOn, deskOn, npcDesk, showerOn, look.second)
             drawTarget()
             // Chi sta più in basso si disegna dopo (sta "davanti").
             val my = drawPos().second
@@ -1618,20 +1659,23 @@ class TondinoGame : InternalGame {
 
     // --- Testi in unità logiche (indipendenti dalla densità della TV) ---
 
-    private fun DrawScope.style(sizeU: Float, color: Color, bold: Boolean) = TextStyle(
-        color = color,
+    /**
+     * Stile senza colore: il colore (e la trasparenza delle scritte che svaniscono) si passa a drawText.
+     * Così la misura resta nella cache del TextMeasurer anche quando il colore cambia a ogni fotogramma.
+     */
+    private fun DrawScope.style(sizeU: Float, bold: Boolean) = TextStyle(
         fontSize = (sizeU / (density * fontScale)).sp,
         fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
     )
 
     private fun DrawScope.label(tm: TextMeasurer, text: String, x: Float, y: Float, sizeU: Float, color: Color, bold: Boolean = false) {
-        val layout = tm.measure(text, style(sizeU, color, bold))
-        drawText(layout, topLeft = Offset(x - layout.size.width / 2f, y - layout.size.height / 2f))
+        val layout = tm.measure(text, style(sizeU, bold))
+        drawText(layout, color.copy(alpha = 1f), Offset(x - layout.size.width / 2f, y - layout.size.height / 2f), alpha = color.alpha)
     }
 
     private fun DrawScope.labelLeft(tm: TextMeasurer, text: String, x: Float, y: Float, sizeU: Float, color: Color, bold: Boolean = false) {
-        val layout = tm.measure(text, style(sizeU, color, bold))
-        drawText(layout, topLeft = Offset(x, y - layout.size.height / 2f))
+        val layout = tm.measure(text, style(sizeU, bold))
+        drawText(layout, color.copy(alpha = 1f), Offset(x, y - layout.size.height / 2f), alpha = color.alpha)
     }
 
     private fun DrawScope.drawLabels(tm: TextMeasurer) {
@@ -1784,13 +1828,13 @@ class TondinoGame : InternalGame {
             cx = t.cx
             top = t.top
         }
-        val layout = tm.measure(text, style(18f, Color.White, true))
+        val layout = tm.measure(text, style(18f, true))
         val w = layout.size.width + 18f
         val hgt = layout.size.height + 6f
         val x = (cx - w / 2).coerceIn(4f, TW - w - 4f)
         val y = max(MAP_Y + 2f, top - hgt - 5f)
         drawRoundRect(Color(0xCC12151E), Offset(x, y), Size(w, hgt), CornerRadius(hgt / 2, hgt / 2))
-        drawText(layout, topLeft = Offset(x + 9f, y + 3f))
+        drawText(layout, Color.White, Offset(x + 9f, y + 3f))
     }
 
     private fun DrawScope.drawHud(tm: TextMeasurer) {

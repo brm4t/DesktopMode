@@ -260,7 +260,7 @@ class KartRace(
     val alpha: Float get() = (acc / STEP).coerceIn(0f, 1f)
 
     fun step(h: Float) {
-        ranksCache = null
+        ranksValid = false
         // Riferimento dell'elastico dei robot: il giocatore vero più avanti ancora in gara (-1 = nessuno).
         leadHuman = -1f
         for (k in karts) {
@@ -337,11 +337,33 @@ class KartRace(
      * vicino a un miliardo va a passi di 64 e rendeva pari arrivi distanti meno di un minuto (vinceva
      * l'ordine dei kart, non il tempo).
      */
-    fun ranks(): List<Kart> = ranksCache
-        ?: (finishOrder.filter { it in karts } + karts.filter { !it.done }.sortedByDescending { progress(it) })
-            .also { ranksCache = it }
+    fun ranks(): List<Kart> {
+        if (ranksValid) return ranksList
+        // Sempre la stessa lista, riempita di nuovo (prima 3 liste nuove a ogni passo): chi la legge la usa
+        // subito, nessuno la tiene da un passo all'altro.
+        val out = ranksList
+        out.clear()
+        for (i in finishOrder.indices) finishOrder[i].let { if (it in karts) out += it }
+        val from = out.size
+        for (i in karts.indices) karts[i].let { if (!it.done) out += it }
+        // Chi non è arrivato, per strada fatta decrescente. Ordinamento per inserzione: stabile come
+        // sortedByDescending (a pari strada resta l'ordine dei kart) e senza copie (sono al massimo 8).
+        for (i in from + 1 until out.size) {
+            val key = out[i]
+            val pk = progress(key)
+            var j = i - 1
+            while (j >= from && progress(out[j]) < pk) {
+                out[j + 1] = out[j]
+                j--
+            }
+            out[j + 1] = key
+        }
+        ranksValid = true
+        return out
+    }
 
-    private var ranksCache: List<Kart>? = null
+    private val ranksList = ArrayList<Kart>(8)
+    private var ranksValid = false
     private var leadHuman = -1f
 
     /**

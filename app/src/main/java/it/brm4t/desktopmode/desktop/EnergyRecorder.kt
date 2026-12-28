@@ -483,8 +483,8 @@ object EnergyRecorder {
         )
     }
 
-    /** Processi `<pacchetto>:qualcosa` di GeckoView (schede, gpu, media, utility). */
-    private fun geckoCpu(ctx: Context): Map<String, Long> = runCatching {
+    /** Processi `<pacchetto>:qualcosa` di GeckoView (schede, gpu, media, utility). Anche per Attività → Prestazioni. */
+    internal fun geckoCpu(ctx: Context): Map<String, Long> = runCatching {
         val shm = ctx.getSystemService(SystemHealthManager::class.java) ?: return emptyMap()
         val s = shm.takeMyUidSnapshot()
         if (!s.hasStats(UidHealthStats.STATS_PROCESSES)) return emptyMap()
@@ -538,11 +538,30 @@ object EnergyRecorder {
         return withContext(Dispatchers.IO) {
             // Anche qui e non solo all'avvio: col processo vivo per giorni i file vecchi entravano nei conti.
             cleanup(context.applicationContext)
-            val saved = dir(context.applicationContext).listFiles()?.sortedBy { it.name }?.flatMap { f ->
-                runCatching { f.readLines().mapNotNull(EnergyRow::decode) }.getOrDefault(emptyList())
-            }.orEmpty()
+            val files = dir(context.applicationContext).listFiles()?.sortedBy { it.name }.orEmpty()
+            val saved = synchronized(fileCache) {
+                fileCache.keys.retainAll(files.map { it.name }.toSet())
+                files.flatMap { f -> cachedRows(f) }
+            }
             (saved + inMemory).map(EnergyStats::fixLegacyTags).sortedBy { it.startMs }
         }
+    }
+
+    /**
+     * Righe già lette per file (nome → dimensione, data, righe). Consumi si rilegge a ogni scrittura (circa
+     * ogni 5 minuti) e a ogni Aggiorna: prima rileggeva tutti i 30 file, ma quelli dei giorni passati non
+     * cambiano più; ora si rilegge solo il file cambiato (di solito quello di oggi).
+     */
+    private class CachedFile(val length: Long, val modified: Long, val rows: List<EnergyRow>)
+    private val fileCache = HashMap<String, CachedFile>()
+
+    private fun cachedRows(f: File): List<EnergyRow> {
+        val length = f.length()
+        val modified = f.lastModified()
+        fileCache[f.name]?.let { if (it.length == length && it.modified == modified) return it.rows }
+        val rows = runCatching { f.readLines().mapNotNull(EnergyRow::decode) }.getOrDefault(emptyList())
+        fileCache[f.name] = CachedFile(length, modified, rows)
+        return rows
     }
 
     /** Cancella tutto (anche il minuto in corso). */
@@ -555,6 +574,7 @@ object EnergyRecorder {
         }
         fileLock.withLock {
             withContext(Dispatchers.IO) { dir(context.applicationContext).deleteRecursively() }
+            synchronized(fileCache) { fileCache.clear() }
         }
         revision++
     }

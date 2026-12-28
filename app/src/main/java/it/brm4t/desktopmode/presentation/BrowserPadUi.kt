@@ -128,8 +128,15 @@ private fun PadTopBar(
 ) {
     Row(modifier.height(40.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         GameSmallButton("✕ Esci", Modifier.weight(0.8f)) { pad.exit() }
-        // Esc sempre a portata (pausa e menu dei giochi), anche in modalità controller.
-        GameSmallButton("Esc", Modifier.weight(0.6f)) { pad.tap(KeyEvent.KEYCODE_ESCAPE) }
+        if (editing) {
+            // Mentre si personalizza, al posto di Esc: rimette i tasti di serie del sito (formato e modo restano).
+            GameSmallButton("↺ Di serie", Modifier.weight(0.9f)) {
+                pad.updateSettings { it.copy(xbox = SitePad.XBOX_DEFAULT, custom = SitePad.CUSTOM_DEFAULT) }
+            }
+        } else {
+            // Esc sempre a portata (pausa e menu dei giochi), anche in modalità controller.
+            GameSmallButton("Esc", Modifier.weight(0.6f)) { pad.tap(KeyEvent.KEYCODE_ESCAPE) }
+        }
         // Col formato Xbox si vede se il sito riceve un controller o tastiera e mouse.
         val output = if (s.layout == PadLayout.XBOX) (if (pad.gamepadMode) " · controller" else " · tastiera") else ""
         GameSmallButton("🎮 ${s.layout.label}$output ▾", Modifier.weight(1.6f), onClick = onLayout)
