@@ -242,30 +242,23 @@ private fun VideoSettings() {
             options = WebQuality.entries.map { Opt(it.label, false, true) },
             selected = v.quality.ordinal,
         ) { WebShare.changeVideo(v.copy(quality = WebQuality.entries[it])) }
-        // "Nessuno" solo senza audio: con l'audio non ci sarebbe niente da tenere allineato.
+        // Buffer minimo: sopra lo 0 la pagina lo alza da sé se la rete fa intoppi e poi riscende.
         val buf = WebShare.buffer
         OptionLine(
             title = "Buffer",
-            options = WebBuffer.entries.map { Opt(it.label, it.experimental, it != WebBuffer.NONE || !WebShare.audioWanted) },
+            options = WebBuffer.entries.map { Opt(it.label, false, true) },
             selected = buf.ordinal,
-        ) {
-            val b = WebBuffer.entries[it]
-            if (b != WebBuffer.NONE || !WebShare.audioWanted) WebShare.changeBuffer(b)
-        }
-        when (buf) {
-            WebBuffer.NORMAL -> Unit
-            WebBuffer.HALF -> Text(
-                "Sperimentale: video più pronto (da 50 ms), l'audio può arrivare un po' dopo le immagini",
-                color = Experimental,
-                fontSize = 11.sp,
-            )
-            WebBuffer.NONE -> Text(
-                if (WebShare.audioWanted) "Con l'audio acceso vale come «Dimezzato»"
-                else "Sperimentale: ogni fotogramma appena arriva; con il Wi‑Fi meno pulito si vedono scatti",
-                color = Experimental,
-                fontSize = 11.sp,
-            )
-        }
+        ) { WebShare.changeBuffer(WebBuffer.entries[it]) }
+        Text(
+            when (buf) {
+                WebBuffer.B0 -> "Ogni fotogramma appena arriva: il più reattivo, ma con il Wi‑Fi meno pulito si vedono scatti"
+                WebBuffer.B50 -> "Più reattivo; l'audio può arrivare un attimo dopo le immagini"
+                WebBuffer.B100 -> "Consigliato: audio e video allineati"
+                WebBuffer.B200 -> "Per reti lente o affollate"
+            } + if (buf != WebBuffer.B0) ". Sale da solo se la rete fa intoppi, poi torna giù" else "",
+            color = Dim,
+            fontSize = 11.sp,
+        )
         // Spiegazioni sotto, solo quando servono.
         if (v.res.experimental || v.fps.experimental) {
             Text(

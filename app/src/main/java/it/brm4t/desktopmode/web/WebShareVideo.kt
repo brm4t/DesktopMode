@@ -31,17 +31,30 @@ enum class WebQuality(val label: String, val factor: Float) {
 }
 
 /**
- * Buffer del browser contro gli intoppi della rete. [code] è quello che riceve la pagina.
- * - Normale: parte da 100 ms e sale se la rete fa intoppi; audio e video allineati.
- * - Dimezzato: il video parte da 50 ms; l'audio resta al minimo che gli serve per non spezzarsi,
- *   quindi può arrivare un po' dopo le immagini.
- * - Nessuno: solo senza audio. Ogni fotogramma appena arriva (salto oltre 300 ms di ritardo):
- *   il più reattivo, ma ogni intoppo del Wi‑Fi si vede.
+ * Buffer minimo del browser contro gli intoppi della rete ([ms] è quello che riceve la pagina).
+ * Sopra lo 0 è un minimo: se la rete fa intoppi la pagina lo alza da sé e poi riscende piano.
+ * - 0: ogni fotogramma appena arriva (salto oltre 300 ms di ritardo), non si adatta.
+ * - 50: il video da 50 ms.
+ * - 100 (di serie) e 200 (reti lente o affollate): audio e video allineati.
+ * Sotto i 100 l'audio resta al minimo che gli serve per non spezzarsi (~100 ms): può arrivare
+ * un po' dopo le immagini, ma provato il 28/12 lo sfasamento si nota poco.
+ * [legacy]: nomi salvati dalle versioni con Normale/Dimezzato/Nessuno.
  */
-enum class WebBuffer(val label: String, val code: String, val experimental: Boolean = false) {
-    NORMAL("Normale", "normal"),
-    HALF("Dimezzato", "half", experimental = true),
-    NONE("Nessuno", "none", experimental = true),
+enum class WebBuffer(val ms: Int, val legacy: String) {
+    B0(0, "NONE"),
+    B50(50, "HALF"),
+    B100(100, "NORMAL"),
+    B200(200, ""),
+    ;
+
+    val label: String get() = "$ms ms"
+
+    companion object {
+        val DEFAULT = B100
+
+        fun fromSaved(name: String?): WebBuffer =
+            entries.firstOrNull { it.name == name || (it.legacy.isNotEmpty() && it.legacy == name) } ?: DEFAULT
+    }
 }
 
 data class WebVideoSettings(

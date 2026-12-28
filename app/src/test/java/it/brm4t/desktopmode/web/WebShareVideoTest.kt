@@ -7,6 +7,19 @@ import org.junit.Test
 /** Misura dello schermo del browser, velocità dei dati e livello H.264 per le scelte del video. */
 class WebShareVideoTest {
     @Test
+    fun buffer_sceltePrecedentiConvertite() {
+        // Nomi salvati dalle versioni con Normale/Dimezzato/Nessuno.
+        assertEquals(WebBuffer.B100, WebBuffer.fromSaved("NORMAL"))
+        assertEquals(WebBuffer.B50, WebBuffer.fromSaved("HALF"))
+        assertEquals(WebBuffer.B0, WebBuffer.fromSaved("NONE"))
+        assertEquals(WebBuffer.B200, WebBuffer.fromSaved("B200"))
+        // Niente salvato o valore sconosciuto: quello di serie (100 ms).
+        assertEquals(WebBuffer.B100, WebBuffer.fromSaved(null))
+        assertEquals(WebBuffer.B100, WebBuffer.fromSaved(""))
+        assertEquals(WebBuffer.B100, WebBuffer.fromSaved("boh"))
+    }
+
+    @Test
     fun finestraGrande_scendeAlTetto() {
         // Monitor 4K a schermo intero (dpr 1,5: 2560 pixel CSS).
         assertEquals(WebSize(1920, 1072, 120), WebShareVideo.sizeFor(3840, 2160, 2560, WebRes.P1080))

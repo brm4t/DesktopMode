@@ -30,13 +30,13 @@ class WebShareServer private constructor(private val context: Context) : LanServ
     /** Parametri dell'audio AAC (null = audio spento). */
     @Volatile private var audioConfig: ByteArray? = null
 
-    /** Buffer scelto sul telefono ([WebBuffer.code]): lo riceve ogni pagina appena si presenta. */
-    @Volatile private var bufferMode = WebBuffer.NORMAL.code
+    /** Buffer minimo scelto sul telefono (ms): lo riceve ogni pagina appena si presenta. */
+    @Volatile private var bufferMs = WebBuffer.DEFAULT.ms
 
-    private fun bufferMessage() = """{"t":"buf","m":"$bufferMode"}"""
+    private fun bufferMessage() = """{"t":"buf","ms":$bufferMs}"""
 
-    fun setBuffer(code: String) {
-        bufferMode = code
+    fun setBuffer(ms: Int) {
+        bufferMs = ms
         viewers.forEach { if (it.ready) it.sendText(bufferMessage()) }
     }
 

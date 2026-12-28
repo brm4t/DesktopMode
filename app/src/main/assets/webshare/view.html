@@ -216,20 +216,20 @@ function phoneNow() {
 }
 
 /*
- * Buffer scelto sul telefono (messaggio "buf"): normal = da 100 ms, audio e video allineati;
- * half = il video da 50 ms (margine più stretto), l'audio resta al minimo che gli serve;
- * none = solo senza audio, ogni fotogramma appena arriva. Con l'audio acceso none vale half.
+ * Buffer minimo scelto sul telefono (messaggio "buf", ms): 0, 50, 100 (di serie) o 200.
+ * Sopra lo 0 è un minimo: l'obiettivo sale con gli intoppi e riscende fin lì.
+ * Da 100 in su audio e video restano allineati; sotto, l'audio tiene il suo minimo (~100 ms,
+ * sotto si spezzerebbe) e il video va più veloce: lo sfasamento si nota poco (provato 28/12).
+ * Con 0 il video mostra ogni fotogramma appena arriva e non si adatta.
  */
-let bufMode = 'normal';
-function effectiveBuf() {
-  return bufMode === 'none' && (pcm.on || audioTrack.init) ? 'half' : bufMode;
-}
+let bufMs = 100;
+function synced() { return bufMs >= BUF_MIN; }
 
 function updateTarget() {
   const worst = clock.lates.concat([clock.lateNow]).sort((a, b) => b - a);
   const seen = worst.length > 1 ? worst[1] : (worst[0] || 0);
-  const normal = effectiveBuf() === 'normal';
-  const min = normal ? BUF_MIN : 50, margin = normal ? BUF_MARGIN : 25;
+  // Con 0 l'obiettivo serve solo all'audio (che non scende sotto i suoi 100 ms): minimo 50.
+  const min = bufMs || 50, margin = synced() ? BUF_MARGIN : 25;
   const want = Math.min(BUF_MAX, Math.max(min, seen + margin));
   clock.target = want > clock.target ? want : Math.max(want, clock.target - 2); // tick ogni 200 ms
 }
@@ -494,16 +494,16 @@ function getAudioCtx() {
   return audioCtx;
 }
 
-// bump: margine in più per l'audio dopo pezzi arrivati tardi (solo col buffer dimezzato; col
-// normale si alza il buffer comune, così audio e video restano allineati).
+// bump: margine in più per l'audio dopo pezzi arrivati tardi (solo sotto i 100 ms; da 100 in su
+// si alza il buffer comune, così audio e video restano allineati).
 const pcm = { on: false, next: null, bump: 0 };
 
 /**
  * Ritardo obiettivo dell'audio (ms dalla cattura); [audioShift] positivo = audio più tardi.
- * Col buffer dimezzato l'audio non scende sotto i 100 ms che gli servono per non spezzarsi.
+ * Sotto i 100 ms di buffer l'audio non scende sotto i 100 ms che gli servono per non spezzarsi.
  */
 function pcmTarget() {
-  const base = effectiveBuf() === 'normal' ? clock.target : Math.max(clock.target, BUF_MIN + pcm.bump);
+  const base = synced() ? clock.target : Math.max(clock.target, BUF_MIN + pcm.bump);
   return base + Math.max(0, audioShift);
 }
 
@@ -542,7 +542,7 @@ function onPcm(ptsUs, data) {
   // rispetto al buffer sottile e si perdevano a catena (buchi udibili).
   if (start < ctx.currentTime + 0.005) {
     start = ctx.currentTime + 0.01;
-    if (effectiveBuf() === 'normal') clock.target = Math.min(BUF_MAX, clock.target + 30);
+    if (synced()) clock.target = Math.min(BUF_MAX, clock.target + 30);
     else pcm.bump = Math.min(BUF_MAX - BUF_MIN, pcm.bump + 30);
   }
   const src = ctx.createBufferSource();
@@ -612,13 +612,13 @@ setInterval(() => {
   updateTarget();
   pcm.bump = Math.max(0, pcm.bump - 2); // riscende piano, come il buffer comune
   const now = phoneNow();
-  if (pcm.on) {
-    videoTrack.control(now, clock.target + Math.max(0, -audioShift));
+  // Buffer 0: sempre sull'ultimo fotogramma, salto oltre 300 ms (anche con l'audio).
+  if (bufMs === 0 && (pcm.on || !audioTrack.init)) {
+    videoTrack.control(now, 0, 300);
     return;
   }
-  // Senza audio e senza buffer: sempre sull'ultimo fotogramma, salto oltre 300 ms.
-  if (effectiveBuf() === 'none') {
-    videoTrack.control(now, 0, 300);
+  if (pcm.on) {
+    videoTrack.control(now, clock.target + Math.max(0, -audioShift));
     return;
   }
   const t = performance.now();
@@ -649,7 +649,7 @@ setInterval(() => {
 // fotogrammi al secondo (desktop quasi fermo): tra un fotogramma e l'altro il lettore aspetta
 // sempre, e prima ogni volta il buffer saliva (misurato: da 150 a 290 ms con 2 fps).
 video.addEventListener('waiting', () => {
-  if (effectiveBuf() === 'none') return;
+  if (bufMs === 0) return;
   const now = phoneNow(), m = videoTrack.map;
   if (now === null || m.length < 2) return;
   const last = m[m.length - 1], prev = m[m.length - 2];
@@ -677,7 +677,7 @@ function connect() {
       if (!e.data) return;
       try {
         const o = JSON.parse(e.data);
-        if (o.t === 'buf') { bufMode = o.m; return; }
+        if (o.t === 'buf') { if (o.ms >= 0) bufMs = o.ms; return; }
         if (o.t === 'bye') { ended = true; onAudioOff(); show('Condivisione terminata dal telefono'); ws.close(); }
         else if (o.t === 'noaudio') onAudioOff();
       } catch (_) {}
