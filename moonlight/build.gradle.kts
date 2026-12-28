@@ -1,7 +1,8 @@
 // Plugin "Gioco dal PC" (Moonlight): APK separato dal desktop, con licenza GPL-3.0 sua (LICENSE in
 // questa cartella), perché conterrà moonlight-common-c (GPL-3). Parla col desktop solo tramite
 // l'interfaccia di :remote-api (Apache-2.0): due programmi distinti in due processi.
-// Per ora è un prototipo: disegna una prova sulla Surface del desktop, senza Moonlight.
+// La parte nativa (src/main/cpp) usa i submodule git moonlight-common-c e mbedtls:
+// `git submodule update --init --recursive`. NDK e CMake li scarica Gradle.
 import java.util.Properties
 
 plugins {
@@ -26,7 +27,18 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = buildNumber
-        versionName = "0.1.$buildNumber"
+        versionName = "0.2.$buildNumber"
+
+        // Come il desktop: solo arm64.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
 
     // Stessa chiave del desktop: il permesso "signature" del servizio vale solo fra app con la stessa firma.
@@ -52,4 +64,5 @@ android {
 
 dependencies {
     implementation(project(":remote-api"))
+    testImplementation(libs.junit)
 }

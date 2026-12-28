@@ -33,6 +33,7 @@ import it.brm4t.desktopmode.desktop.ScreenSide
 import it.brm4t.desktopmode.desktop.TextTarget
 import it.brm4t.desktopmode.ui.filterApps
 import org.json.JSONArray
+import it.brm4t.desktopmode.remote.api.RemoteStreamApi
 import org.json.JSONObject
 import java.io.File
 
@@ -229,8 +230,14 @@ class PresentationController(private val context: Context) : PresentationHost, S
             immersive = w.immersive,
             playingVideo = (w.state as? MediaState)?.let { it.playing && !it.isAudio } == true,
             // Solo sopra la pagina: barra degli indirizzi e schede restano col cursore.
-            pageHidesPointer = fire?.active?.pointerHidden == true && page != null &&
-                inRect(p.x, p.y, page.left, page.top, page.right, page.bottom),
+            pageHidesPointer = (fire?.active?.pointerHidden == true && page != null &&
+                inRect(p.x, p.y, page.left, page.top, page.right, page.bottom)) ||
+                // Gioco dal PC in onda: il cursore del PC è già nel video, il nostro sarebbe doppio.
+                (w.state as? RemoteStreamState)?.let { s ->
+                    val b = s.imageBounds
+                    s.state == RemoteStreamApi.STATE_STREAMING && b != null &&
+                        inRect(p.x, p.y, b.left, b.top, b.right, b.bottom)
+                } == true,
         )
         return shouldHideCursor(enabled = true, idle = idle, spot = spot)
     }
@@ -964,6 +971,16 @@ class PresentationController(private val context: Context) : PresentationHost, S
         ) {
             metaAlone = false
             return remotePageKey(event)
+        }
+        // Gioco dal PC collegato: come "Tasti al PC", tutta la tastiera al PC (anche Alt+Tab e Alt+F4
+        // servono nei giochi); Ctrl+Esc resta il nostro Start per uscire.
+        val stream = topWindow?.state as? RemoteStreamState
+        if (stream != null && stream.state == RemoteStreamApi.STATE_STREAMING && switcherWindows == null &&
+            !panelsOpenOn(activeScreen?.key) && !event.isSystem && !android.view.KeyEvent.isGamepadButton(code) &&
+            !(code == android.view.KeyEvent.KEYCODE_ESCAPE && event.isCtrlPressed)
+        ) {
+            metaAlone = false
+            return stream.key(event)
         }
         // Win premuto e rilasciato da solo (tastiera fisica o tastiera PC): menu Start, come su Windows.
         if (code == android.view.KeyEvent.KEYCODE_META_LEFT || code == android.view.KeyEvent.KEYCODE_META_RIGHT) {

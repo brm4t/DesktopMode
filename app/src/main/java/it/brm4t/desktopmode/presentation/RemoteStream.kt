@@ -12,6 +12,9 @@ import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +70,12 @@ class RemoteStreamState(context: Context) {
         private set
     var message by mutableStateOf("Collegamento al plugin…")
         private set
+
+    /**
+     * Dove sta l'immagine del PC (pixel della plancia): sopra di lei il nostro cursore si nasconde,
+     * perché il PC disegna già il suo dentro il video.
+     */
+    var imageBounds: androidx.compose.ui.geometry.Rect? = null
 
     private var service: IRemoteStream? = null
     private var bound = false
@@ -212,7 +221,14 @@ class RemoteStreamState(context: Context) {
 fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as RemoteStreamState
     SideEffect { window.title = "Gioco dal PC" }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+      // Il PC manda 16:9: l'immagine sta in un riquadro 16:9 (bande nere ai lati), così non si
+      // deforma e le coordinate del mouse corrispondono a quelle del PC.
+      Box(
+          Modifier
+              .aspectRatio(16f / 9f)
+              .onGloballyPositioned { state.imageBounds = it.boundsInRoot() },
+      ) {
         AndroidView(
             factory = { ctx ->
                 TextureView(ctx).apply {
@@ -273,6 +289,7 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
                     }
                 },
         )
+      }
         if (state.state != RemoteStreamApi.STATE_STREAMING) {
             Text(
                 state.message.ifBlank { "In attesa del plugin…" },
@@ -280,6 +297,7 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
                 fontSize = 15.sp,
                 modifier = Modifier
                     .align(Alignment.Center)
+                    .padding(24.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xCC202228))
                     .padding(horizontal = 18.dp, vertical = 10.dp),

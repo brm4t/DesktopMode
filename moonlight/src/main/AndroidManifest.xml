@@ -13,8 +13,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- usesCleartextTraffic: Sunshine risponde in http sulla porta 47989 (informazioni e PIN);
+         il resto passa in https col certificato del PC salvato all'associazione. -->
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="true"
         android:icon="@drawable/ic_plugin"
         android:label="Desktop – Gioco dal PC">
 

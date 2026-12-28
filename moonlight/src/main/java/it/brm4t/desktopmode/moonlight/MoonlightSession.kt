@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package it.brm4t.desktopmode.moonlight
+
+import android.content.Context
+import android.util.Base64
+import android.util.Log
+import android.view.Surface
+import it.brm4t.desktopmode.remote.api.RemoteStreamApi
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.util.concurrent.Executors
+
+private const val TAG = "FDC-Moonlight"
+
+/**
+ * Una sessione di gioco dal PC: trova il PC (indirizzo scritto a mano, ricerca in rete o
+ * l'ultimo usato), lo associa col PIN se serve, avvia (o riprende) il desktop su Sunshine e
+ * collega moonlight-common-c al decoder video e all'audio. [report] = stato per il desktop.
+ *
+ * Tutto il lavoro lungo va su un unico thread condiviso da tutte le sessioni: moonlight-common-c
+ * ha uno stato globale, quindi la chiusura di una sessione finisce sempre prima che parta la
+ * successiva (es. finestra spostata su un altro monitor).
+ */
+class MoonlightSession(
+    private val context: Context,
+    surface: Surface,
+    private val hostOption: String?,
+    private val report: (state: Int, message: String) -> Unit,
+) : MoonBridge.Listener {
+    @Volatile private var stopped = false
+    @Volatile private var connecting = false
+    @Volatile private var started = false
+    @Volatile private var streaming = false
+    @Volatile private var http: NvHttp? = null
+    @Volatile private var lastError: String? = null
+    private val video = VideoDecoder(surface)
+    private val audio = AudioPlayer()
+
+    fun start() {
+        WORKER.execute {
+            try {
+                connect()
+            } catch (e: Exception) {
+                Log.w(TAG, "Collegamento non riuscito", e)
+                if (!stopped) report(RemoteStreamApi.STATE_ERROR, (e as? StreamError)?.message ?: "Collegamento non riuscito: ${e.message}")
+            } finally {
+                connecting = false
+            }
+        }
+    }
+
+    private fun connect() {
+        report(RemoteStreamApi.STATE_CONNECTING, "Preparo il collegamento…")
+        val identity = ClientIdentity.get(context)
+        val prefs = Hosts.prefs(context)
+        val host = hostOption?.takeIf { it.isNotBlank() }
+            ?: Hosts.manual(context)
+            ?: run {
+                report(RemoteStreamApi.STATE_CONNECTING, "Cerco il PC con Sunshine in rete…")
+                Discovery.findFirst(context)
+            }
+            ?: prefs.getString(Hosts.LAST, null)
+            ?: throw StreamError(
+                "Nessun PC con Sunshine trovato in rete. Sul telefono apri «Desktop – Gioco dal PC» e scrivi l'indirizzo del PC.",
+            )
+        if (stopped) return
+        Log.i(TAG, "PC: $host")
+        val nv = NvHttp(host, identity, null)
+        http = nv
+
+        report(RemoteStreamApi.STATE_CONNECTING, "Collegamento a $host…")
+        // Prima in http per sapere chi è (uniqueid di Sunshine): il certificato salvato è legato a
+        // lui e non all'indirizzo, che può cambiare. Poi in https, che dice se siamo associati.
+        val first = nv.serverInfo()
+        val pcId = first.uniqueId.ifEmpty { host }
+        nv.serverCert = Hosts.serverCert(context, pcId)
+        // Senza certificato salvato non siamo associati, qualunque cosa dica la risposta in http.
+        var info = if (nv.serverCert != null) nv.serverInfo() else first.copy(paired = false)
+        if (!info.paired) {
+            val pin = NvHttp.newPin()
+            report(
+                RemoteStreamApi.STATE_CONNECTING,
+                "Associa il telefono: sul PC apri Sunshine (https://localhost:47990) → PIN, scrivi  $pin  e un nome",
+            )
+            val cert = nv.pair(pin)
+            Hosts.saveServerCert(context, pcId, cert)
+            if (stopped) return
+            report(RemoteStreamApi.STATE_CONNECTING, "Associato a ${info.hostname}")
+            info = nv.serverInfo()
+        }
+        prefs.edit().putString(Hosts.LAST, host).apply()
+        if (stopped) return
+
+        val apps = nv.appList()
+        val app = apps.firstOrNull { it.title.equals("Desktop", ignoreCase = true) }
+            ?: apps.firstOrNull()
+            ?: throw StreamError("Sunshine non ha app da avviare: aggiungi «Desktop» nella sua pagina Applications")
+        val riKey = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val riKeyId = SecureRandom().nextInt()
+        val resume = info.currentGame != 0
+        report(RemoteStreamApi.STATE_CONNECTING, if (resume) "Riprendo la sessione su ${info.hostname}…" else "Avvio «${app.title}» su ${info.hostname}…")
+        val rtsp = nv.launchOrResume(
+            appId = app.id, resume = resume, width = WIDTH, height = HEIGHT, fps = FPS,
+            riKey = riKey, riKeyId = riKeyId, surroundInfo = MoonBridge.SURROUND_INFO_STEREO,
+            extraQuery = MoonBridge.nativeLaunchQueryParameters(),
+        )
+        if (stopped) return
+
+        val hevc = VideoCodecs.hevc && (info.codecModeSupport and MoonBridge.SCM_HEVC) != 0
+        val formats = MoonBridge.VIDEO_FORMAT_H264 or (if (hevc) MoonBridge.VIDEO_FORMAT_H265 else 0)
+        val iv = ByteBuffer.allocate(16).putInt(riKeyId).array()
+        Log.i(TAG, "Avvio streaming ${WIDTH}x$HEIGHT a $FPS fps, H.265=${hevc}")
+        MoonBridge.listener = this
+        connecting = true
+        lastError = null
+        val result = MoonBridge.nativeStartConnection(
+            host, info.appVersion, info.gfeVersion, rtsp, info.codecModeSupport,
+            WIDTH, HEIGHT, FPS, BITRATE_KBPS, PACKET_SIZE, MoonBridge.STREAM_CFG_AUTO,
+            MoonBridge.AUDIO_CONFIGURATION_STEREO, formats, FPS * 100, MoonBridge.ENCFLG_AUDIO,
+            riKey, iv, 0,
+        )
+        connecting = false
+        if (result != 0) {
+            if (!stopped) report(RemoteStreamApi.STATE_ERROR, lastError ?: "Collegamento allo stream non riuscito ($result)")
+            return
+        }
+        started = true
+        if (stopped) stopConnection()
+    }
+
+    /** Chiude la connessione (sul thread condiviso, dopo un eventuale avvio in corso). */
+    fun stop() {
+        stopped = true
+        http?.cancel()
+        if (connecting) runCatching { MoonBridge.nativeInterruptConnection() }
+        WORKER.execute { stopConnection() }
+    }
+
+    private fun stopConnection() {
+        if (started) {
+            started = false
+            streaming = false
+            Log.i(TAG, "Chiudo lo streaming")
+            runCatching { MoonBridge.nativeStopConnection() }
+        }
+        if (MoonBridge.listener === this) MoonBridge.listener = null
+    }
+
+    fun changeSurface(surface: Surface) = video.changeSurface(surface)
+
+    // --- Input dal desktop
+
+    fun pointer(x: Float, y: Float) {
+        if (!streaming) return
+        MoonBridge.nativeMousePosition((x * WIDTH).toInt().toShort(), (y * HEIGHT).toInt().toShort(), WIDTH.toShort(), HEIGHT.toShort())
+    }
+
+    fun button(button: Int, down: Boolean) {
+        if (!streaming) return
+        MoonBridge.nativeMouseButton(if (down) MoonBridge.BUTTON_ACTION_PRESS else MoonBridge.BUTTON_ACTION_RELEASE, button)
+    }
+
+    fun scroll(dx: Float, dy: Float) {
+        if (!streaming) return
+        // 120 = uno scatto di rotellina (come su Windows).
+        if (dy != 0f) MoonBridge.nativeScroll((dy * 120).toInt().coerceIn(-32000, 32000).toShort())
+        if (dx != 0f) MoonBridge.nativeHScroll((dx * 120).toInt().coerceIn(-32000, 32000).toShort())
+    }
+
+    fun key(keyCode: Int, metaState: Int, down: Boolean) {
+        if (!streaming) return
+        val vk = KeyMap.vk(keyCode) ?: return
+        MoonBridge.nativeKeyboard(
+            (0x8000 or vk).toShort(),
+            if (down) MoonBridge.KEY_ACTION_DOWN else MoonBridge.KEY_ACTION_UP,
+            KeyMap.modifiers(metaState).toByte(),
+        )
+    }
+
+    // --- Da moonlight-common-c
+
+    override fun setupVideo(format: Int, width: Int, height: Int, fps: Int): Int = video.setup(format, width, height, fps)
+    override fun cleanupVideo() = video.release()
+    override fun submitVideo(configLen: Int, totalLen: Int, frameNumber: Int, frameType: Int, ptsUs: Long): Int =
+        video.submit(configLen, totalLen, frameType, ptsUs)
+
+    override fun initAudio(sampleRate: Int, channels: Int, streams: Int, coupled: Int, samplesPerFrame: Int): Int =
+        audio.init(sampleRate, channels, samplesPerFrame)
+    override fun cleanupAudio() = audio.cleanup()
+    override fun playAudio(data: ByteArray, length: Int) = audio.play(data, length)
+
+    override fun stageStarting(stage: Int) {
+        if (!stopped) report(RemoteStreamApi.STATE_CONNECTING, "Collegamento: ${MoonBridge.nativeStageName(stage)}…")
+    }
+
+    override fun stageFailed(stage: Int, error: Int) {
+        val name = MoonBridge.nativeStageName(stage)
+        Log.w(TAG, "Fase $name non riuscita: $error")
+        lastError = "Collegamento non riuscito nella fase «$name» (errore $error). " +
+            "Controlla che il firewall del PC lasci passare Sunshine (TCP 47984-48010, UDP 47998-48010)."
+    }
+
+    override fun connectionStarted() {
+        Log.i(TAG, "Streaming avviato")
+        streaming = true
+        report(RemoteStreamApi.STATE_STREAMING, "")
+    }
+
+    override fun connectionTerminated(error: Int) {
+        Log.w(TAG, "Streaming finito: $error")
+        streaming = false
+        if (!stopped) {
+            report(
+                RemoteStreamApi.STATE_ERROR,
+                when (error) {
+                    MoonBridge.ML_ERROR_GRACEFUL_TERMINATION -> "Sessione chiusa dal PC"
+                    MoonBridge.ML_ERROR_NO_VIDEO_TRAFFIC ->
+                        "Nessun video dal PC: controlla il firewall del PC (UDP 47998-48010)"
+                    else -> "Collegamento col PC perso (errore $error)"
+                },
+            )
+        }
+        WORKER.execute { stopConnection() }
+    }
+
+    override fun connectionStatus(poor: Boolean) {
+        Log.i(TAG, if (poor) "Connessione scarsa" else "Connessione buona")
+    }
+
+    private companion object {
+        /** Scelta dell'utente: si parte da 1080p a 60 fps (H.265 se il telefono lo decodifica). */
+        const val WIDTH = 1920
+        const val HEIGHT = 1080
+        const val FPS = 60
+        const val BITRATE_KBPS = 20_000
+        const val PACKET_SIZE = 1392
+
+        val WORKER = Executors.newSingleThreadExecutor { r -> Thread(r, "FDC-MoonSession") }
+    }
+}
+
+/** PC conosciuti: indirizzo scritto a mano, ultimo usato e certificato salvato all'associazione. */
+object Hosts {
+    const val LAST = "last"
+    private const val MANUAL = "manual"
+
+    fun prefs(context: Context) = context.getSharedPreferences("hosts", Context.MODE_PRIVATE)
+
+    fun manual(context: Context): String? = prefs(context).getString(MANUAL, null)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun setManual(context: Context, host: String) {
+        prefs(context).edit().putString(MANUAL, host.trim()).apply()
+    }
+
+    fun serverCert(context: Context, host: String): X509Certificate? =
+        prefs(context).getString("cert_$host", null)?.let { b64 ->
+            runCatching {
+                CertificateFactory.getInstance("X.509")
+                    .generateCertificate(Base64.decode(b64, Base64.DEFAULT).inputStream()) as X509Certificate
+            }.getOrNull()
+        }
+
+    fun saveServerCert(context: Context, host: String, cert: X509Certificate) {
+        prefs(context).edit().putString("cert_$host", Base64.encodeToString(cert.encoded, Base64.NO_WRAP)).apply()
+    }
+
+    /** Dimentica le associazioni (es. per rifarle da capo). */
+    fun forgetPairings(context: Context) {
+        val p = prefs(context)
+        p.edit().apply { p.all.keys.filter { it.startsWith("cert_") }.forEach { remove(it) } }.apply()
+    }
+}

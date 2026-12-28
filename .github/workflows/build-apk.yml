@@ -30,6 +30,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # Plugin "Gioco dal PC": moonlight-common-c (con enet e nanors) e mbedtls sono submodule.
+          submodules: recursive
 
       # Il progetto usa la toolchain JDK 25 (gradle-daemon-jvm.properties)
       - uses: actions/setup-java@v4
@@ -74,7 +76,7 @@ jobs:
       - name: Test unitari
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :gyro:testDebugUnitTest --stacktrace
+          ./gradlew :app:testDebugUnitTest :gyro:testDebugUnitTest :moonlight:testDebugUnitTest --stacktrace
 
       # Rapporto dei test da scaricare dagli Artifacts quando qualcosa non va.
       - uses: actions/upload-artifact@v4
