@@ -385,7 +385,7 @@ class Track {
     const moofWith = off => box('moof', mfhd, box('traf', tfhd, tfdt,
       fullbox('trun', 0, 0x000701, be32(1), be32(off), be32(dur), be32(data.length), be32(flags))));
     const size = moofWith(0).length;
-    this.queue.push({ buf: concat([moofWith(size + 8), box('mdat', data)]), d: dur / scale, p: ptsMs });
+    this.queue.push({ buf: concat([moofWith(size + 8), box('mdat', data)]), d: dur / scale, p: ptsMs, k: key });
     this.time += dur;
     // Il browser non sta dietro (scheda in secondo piano?): si riparte dal prossimo campione completo.
     if (this.queue.length > 120) {
@@ -400,20 +400,30 @@ class Track {
     if (!sb || sb.updating || !this.queue.length) return;
     const b = this.el.buffered;
     // Teniamo solo gli ultimi secondi: la memoria del lettore non si riempie.
+    // Si taglia solo fino a un fotogramma completo: il browser cancella anche i fotogrammi che
+    // dipendono da quelli tolti, fino al completo successivo, e il telefono ne manda uno ogni
+    // ~10 s. Tagliando a "adesso - 5 s" spariva anche quello che si stava mostrando: buco, attesa
+    // e salto ogni 10–20 s.
     if (b.length && this.el.currentTime - b.start(0) > 15) {
-      try {
-        sb.remove(0, this.el.currentTime - 5);
-        const keep = this.el.currentTime - 6;
-        this.map = this.map.filter(e => e.s + e.d >= keep);
-        return;
-      } catch (_) {}
+      let cut = -1;
+      for (const e of this.map) {
+        if (e.s > this.el.currentTime - 3) break;
+        if (e.k && e.s > b.start(0) + 0.5) cut = e.s;
+      }
+      if (cut > 0) {
+        try {
+          sb.remove(0, cut);
+          this.map = this.map.filter(e => e.s >= cut);
+          return;
+        } catch (_) {}
+      }
     }
     const item = this.queue.shift();
     try {
       sb.appendBuffer(item.buf);
       // In "sequence" ogni pezzo va subito dopo il precedente: da qui il suo posto nel lettore.
       if (!item.init) {
-        this.map.push({ s: this.appendEnd, d: item.d, p: item.p });
+        this.map.push({ s: this.appendEnd, d: item.d, p: item.p, k: item.k });
         this.appendEnd += item.d;
       }
     } catch (e) {
@@ -520,8 +530,14 @@ function onPcm(ptsUs, data) {
     start = pcm.next;
     if (Math.abs(err) > 0.005) rate = 1 + Math.max(-0.004, Math.min(0.004, err * 0.2));
   }
-  // Arrivato quando doveva già suonare: si butta (il buffer intanto si alza da solo).
-  if (start < ctx.currentTime + 0.003) { pcm.drops++; pcm.next = null; return; }
+  // Arrivato quando doveva già suonare: si suona appena possibile (buco di pochi ms) invece di
+  // buttarlo, e il buffer si alza di 30 ms. Buttandolo, anche i pezzi dopo arrivavano "tardi"
+  // rispetto al buffer sottile e si perdevano a catena (buchi udibili).
+  if (start < ctx.currentTime + 0.005) {
+    pcm.drops++;
+    start = ctx.currentTime + 0.01;
+    clock.target = Math.min(BUF_MAX, clock.target + 30);
+  }
   const src = ctx.createBufferSource();
   src.buffer = buf;
   src.playbackRate.value = rate;
@@ -639,12 +655,15 @@ setInterval(() => {
 }, 200);
 
 // Attesa mentre le immagini arrivano = buffer troppo sottile: si alza subito di 40 ms
-// (poi riscende piano). Le attese col desktop fermo non contano.
+// (poi riscende piano). Le attese col desktop fermo non contano, e nemmeno quelle con pochi
+// fotogrammi al secondo (desktop quasi fermo): tra un fotogramma e l'altro il lettore aspetta
+// sempre, e prima ogni volta il buffer saliva (misurato: da 150 a 290 ms con 2 fps).
 video.addEventListener('waiting', () => {
   const now = phoneNow(), m = videoTrack.map;
-  if (now === null || !m.length) return;
-  const last = m[m.length - 1];
-  if (now - (last.p + last.d * 1000) < 300) clock.target = Math.min(BUF_MAX, clock.target + 40);
+  if (now === null || m.length < 2) return;
+  const last = m[m.length - 1], prev = m[m.length - 2];
+  const steady = last.p - prev.p < 60;
+  if (steady && now - (last.p + last.d * 1000) < 300) clock.target = Math.min(BUF_MAX, clock.target + 40);
 });
 
 video.addEventListener('playing', () => show(''));
