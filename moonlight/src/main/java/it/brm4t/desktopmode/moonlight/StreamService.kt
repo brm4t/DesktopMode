@@ -59,6 +59,10 @@ class StreamService : Service() {
             if (surface != null) synchronized(lock) { session }?.changeSurface(surface)
         }
 
+        override fun surfaceDetached() {
+            synchronized(lock) { session }?.detachSurface()
+        }
+
         override fun stop() {
             stopStream()
         }

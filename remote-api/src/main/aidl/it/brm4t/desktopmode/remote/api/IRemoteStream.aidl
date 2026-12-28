@@ -23,6 +23,12 @@ interface IRemoteStream {
     /** La finestra ha cambiato dimensione o Surface. */
     void surfaceChanged(in Surface surface, int width, int height);
 
+    /**
+     * La finestra non ha più una Surface (spostata sull'altro monitor, ridotta a icona): il
+     * collegamento resta aperto e il video ricomincia su quella che arriverà con surfaceChanged.
+     */
+    void surfaceDetached();
+
     /** Chiude la connessione e lascia la Surface. */
     void stop();
 

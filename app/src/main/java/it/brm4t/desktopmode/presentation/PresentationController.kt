@@ -991,12 +991,16 @@ class PresentationController(private val context: Context) : PresentationHost, S
         val fullscreenKey = code == android.view.KeyEvent.KEYCODE_F11 ||
             ((code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) &&
                 event.isCtrlPressed && event.isAltPressed)
-        // Ctrl+Alt+Shift+M = mouse al PC (relativo) sì/no per questa finestra.
-        if (stream != null && stream.connected && code == android.view.KeyEvent.KEYCODE_M &&
-            event.isCtrlPressed && event.isAltPressed && event.isShiftPressed &&
+        // Alt+M = mouse al PC (relativo) sì/no per questa finestra; Alt+1, Alt+2… = monitor del PC.
+        // Non arrivano al PC (scelta dell'utente: Alt+M e Alt+numero non gli servono).
+        val streamAlt = stream != null && stream.connected && event.isAltPressed && !event.isCtrlPressed &&
             switcherWindows == null && !panelsOpenOn(activeScreen?.key)
-        ) {
+        if (streamAlt && code == android.view.KeyEvent.KEYCODE_M) {
             if (down && event.repeatCount == 0) stream.toggleRelative()
+            return true
+        }
+        if (streamAlt && code in android.view.KeyEvent.KEYCODE_1..android.view.KeyEvent.KEYCODE_9) {
+            if (down && event.repeatCount == 0) stream.selectPcMonitor(code - android.view.KeyEvent.KEYCODE_0)
             return true
         }
         if (stream != null && stream.connected && fullscreenKey &&

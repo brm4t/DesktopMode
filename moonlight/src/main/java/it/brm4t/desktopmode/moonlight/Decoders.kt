@@ -15,6 +15,11 @@ import java.nio.ByteOrder
 
 private const val TAG = "FDC-Moonlight"
 
+/** Thread che butta le immagini della superficie nascosta (vedi VideoDecoder.detachSurface). */
+private val SINK_HANDLER: android.os.Handler by lazy {
+    android.os.Handler(android.os.HandlerThread("FDC-VideoSink").apply { start() }.looper)
+}
+
 /** Decoder video hardware disponibili: H.265 si chiede a Sunshine solo se c'è. */
 object VideoCodecs {
     private fun hardwareDecoder(mime: String): String? =
@@ -35,9 +40,26 @@ object VideoCodecs {
  * la latenza: modalità a bassa latenza dove c'è, ogni fotogramma mostrato appena decodificato,
  * nessuna coda. I dati arrivano da [MoonBridge.videoBuffer] (prima SPS/PPS/VPS, poi l'immagine).
  */
-class VideoDecoder(@Volatile private var surface: Surface) {
+class VideoDecoder(@Volatile private var surface: Surface?) {
     /** Creazione del decoder e cambio di Surface arrivano da thread diversi: mai a metà uno dell'altro. */
     private val surfaceLock = Any()
+
+    /**
+     * Superficie nascosta per quando la finestra non ha immagine (spostata sull'altro monitor,
+     * ridotta a icona): il decoder continua lì e la connessione resta aperta. Le immagini si
+     * buttano appena arrivano, così il decoder non si ferma mai ad aspettare.
+     */
+    private var sink: android.media.ImageReader? = null
+    private var videoWidth = 1920
+    private var videoHeight = 1080
+
+    private fun sinkSurface(): Surface {
+        val r = sink ?: android.media.ImageReader.newInstance(videoWidth, videoHeight, android.graphics.ImageFormat.PRIVATE, 3).also { r ->
+            r.setOnImageAvailableListener({ reader -> runCatching { reader.acquireLatestImage()?.close() } }, SINK_HANDLER)
+            sink = r
+        }
+        return r.surface
+    }
     @Volatile private var codec: MediaCodec? = null
     private var output: Thread? = null
     @Volatile private var running = false
@@ -59,7 +81,9 @@ class VideoDecoder(@Volatile private var surface: Surface) {
         return runCatching {
             val c = MediaCodec.createByCodecName(name)
             synchronized(surfaceLock) {
-                c.configure(mf, surface, null, 0)
+                videoWidth = width
+                videoHeight = height
+                c.configure(mf, surface ?: sinkSurface(), null, 0)
                 c.start()
                 codec = c
             }
@@ -84,6 +108,13 @@ class VideoDecoder(@Volatile private var surface: Surface) {
         val c = codec ?: return false
         runCatching { c.setOutputSurface(s) }.onFailure { Log.w(TAG, "setOutputSurface non riuscito", it) }
         true
+    }
+
+    /** La finestra ha perso la sua Surface: si decodifica sulla superficie nascosta finché non torna. */
+    fun detachSurface() = synchronized(surfaceLock) {
+        surface = null
+        val c = codec ?: return@synchronized
+        runCatching { c.setOutputSurface(sinkSurface()) }.onFailure { Log.w(TAG, "Superficie nascosta non riuscita", it) }
     }
 
     fun submit(configLen: Int, totalLen: Int, frameType: Int, ptsUs: Long): Int {
@@ -142,6 +173,10 @@ class VideoDecoder(@Volatile private var surface: Surface) {
         c?.let {
             runCatching { it.stop() }
             runCatching { it.release() }
+        }
+        synchronized(surfaceLock) {
+            sink?.close()
+            sink = null
         }
     }
 }

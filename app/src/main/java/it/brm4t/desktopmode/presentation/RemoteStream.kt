@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -112,6 +113,13 @@ object RemotePcs {
 
     fun setLast(context: Context, address: String?) {
         prefs(context).edit().putString(KEY_LAST, address.orEmpty()).apply()
+    }
+
+    /** Ultimo monitor del PC scelto per l'indirizzo [address] (null = automatico), 0 = mai scelto. */
+    fun pcMonitor(context: Context, address: String?): Int = prefs(context).getInt("monitor_${address.orEmpty()}", 0)
+
+    fun setPcMonitor(context: Context, address: String?, n: Int) {
+        prefs(context).edit().putInt("monitor_${address.orEmpty()}", n).apply()
     }
 
     // --- Mouse relativo (giochi in prima persona): mai, solo a schermo intero, sempre
@@ -287,7 +295,7 @@ class RemoteStreamState(context: Context) {
     private var videoFps = 60
     private var videoBitrate = 20_000
 
-    /** Ctrl+Alt+Shift+M: scelta a mano per questa finestra (null = segue l'impostazione). */
+    /** Alt+M: scelta a mano per questa finestra (null = segue l'impostazione). */
     private var relativeOverride by mutableStateOf<Boolean?>(null)
 
     /** Il mouse deve essere relativo adesso? (impostazione, schermo intero, scelta a mano) */
@@ -300,6 +308,59 @@ class RemoteStreamState(context: Context) {
 
     fun toggleRelative() {
         relativeOverride = !relativeWanted
+        cancelAltMenu()
+    }
+
+    /**
+     * Alt l'ha già ricevuto il PC (va tutto a lui) ma il tasto dopo l'abbiamo tenuto noi: un Ctrl
+     * premuto e rilasciato in mezzo evita che Windows, al rilascio di Alt, apra il menu della
+     * finestra in primo piano.
+     */
+    private fun cancelAltMenu() {
+        if (!started) return
+        runCatching {
+            service?.key(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON, true)
+            service?.key(KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON, false)
+        }
+    }
+
+    // --- Monitor del PC (PC con più schermi): Sunshine cambia quello trasmesso con Ctrl+Alt+Shift+F1, F2…
+
+    /** Monitor del PC scelto in questa finestra (1, 2…), 0 = quello di Sunshine. */
+    var pcMonitor by mutableIntStateOf(0)
+        private set
+
+    /** Già rimesso il monitor ricordato in questo collegamento? */
+    private var monitorRestored = false
+
+    /** Passa al monitor [n] del PC (Alt+1/Alt+2 o i pulsanti in alto) e lo ricorda per questo PC. */
+    fun selectPcMonitor(n: Int) {
+        if (!started || n !in 1..12) return
+        val s = service ?: return
+        val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        val alt = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        val f = KeyEvent.KEYCODE_F1 + n - 1
+        runCatching {
+            s.key(KeyEvent.KEYCODE_CTRL_LEFT, ctrl, true)
+            s.key(KeyEvent.KEYCODE_ALT_LEFT, ctrl or alt, true)
+            s.key(KeyEvent.KEYCODE_SHIFT_LEFT, ctrl or alt or shift, true)
+            s.key(f, ctrl or alt or shift, true)
+            s.key(f, ctrl or alt or shift, false)
+            s.key(KeyEvent.KEYCODE_SHIFT_LEFT, ctrl or alt, false)
+            s.key(KeyEvent.KEYCODE_ALT_LEFT, ctrl, false)
+            s.key(KeyEvent.KEYCODE_CTRL_LEFT, 0, false)
+        }
+        pcMonitor = n
+        RemotePcs.setPcMonitor(appContext, host, n)
+    }
+
+    /** Al primo video di ogni collegamento: di nuovo il monitor del PC usato l'ultima volta. */
+    private fun restorePcMonitor() {
+        if (monitorRestored) return
+        monitorRestored = true
+        val n = RemotePcs.pcMonitor(appContext, host)
+        if (n > 0) selectPcMonitor(n)
     }
 
     /** Avviso "mouse catturato" appena si cattura (per qualche secondo). */
@@ -441,6 +502,8 @@ class RemoteStreamState(context: Context) {
         connected = true
         fullscreen = true
         relativeOverride = null
+        monitorRestored = false
+        pcMonitor = RemotePcs.pcMonitor(appContext, address)
         val q = quality
         val size = RemotePcs.size(q, monitorSize)
         videoWidth = size.width
@@ -485,6 +548,7 @@ class RemoteStreamState(context: Context) {
                 if (!connected) return@post
                 this@RemoteStreamState.state = state
                 this@RemoteStreamState.message = message.orEmpty()
+                if (state == RemoteStreamApi.STATE_STREAMING) restorePcMonitor()
             }
         }
     }
@@ -577,17 +641,26 @@ class RemoteStreamState(context: Context) {
     }
 
     /** La TextureView se ne va (finestra ridotta, spostata su un altro schermo): il plugin smette di disegnare. */
+    /**
+     * La TextureView se ne va (finestra spostata sull'altro monitor, ridotta a icona): il
+     * collegamento resta aperto (audio compreso) e il video riparte sulla Surface nuova, senza
+     * ricollegarsi al PC.
+     */
     fun surfaceGone() {
         setRelativeActive(false)
-        if (started) runCatching { service?.stop() }
-        started = false
-        resetPad()
+        if (started) runCatching { service?.surfaceDetached() }
+        padGone()
         surface?.release()
         surface = null
     }
 
     private fun disconnect() {
-        surfaceGone()
+        setRelativeActive(false)
+        padGone()
+        if (started) runCatching { service?.stop() }
+        started = false
+        surface?.release()
+        surface = null
         if (bound) runCatching { appContext.unbindService(connection) }
         bound = false
         service = null
@@ -803,22 +876,78 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
     if (state.connected) {
         Box(Modifier.fillMaxSize()) {
             StreamView(state)
-            // A schermo intero, cursore sul bordo alto: cerchio ✕ per uscire, come nei video.
-            if (state.fullscreen && !controller.touchMode) {
+            // Cursore sul bordo alto dell'immagine: monitor del PC e, a schermo intero, ✕ per uscire.
+            if (!controller.touchMode && state.state == RemoteStreamApi.STATE_STREAMING) {
                 val displayId = controller.screens.firstOrNull { it.key == controller.screenOf(window) }?.displayId
-                FullscreenExitCircle(
-                    displayId = displayId,
-                    pageTop = 0f,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    onShown = { state.exitCircleShown = it },
-                ) {
-                    state.exitCircleShown = false
-                    state.fullscreen = false
-                }
+                StreamTopBar(state, displayId, Modifier.align(Alignment.TopCenter))
             }
         }
     } else {
         PcChooser(state, controller)
+    }
+}
+
+/**
+ * Barra che scende portando il cursore sul bordo alto dell'immagine (come il cerchio ✕ dei video):
+ * monitor del PC (Alt+1, Alt+2 da tastiera) e, a schermo intero, ✕ per tornare in finestra.
+ * Col mouse al PC il nostro cursore è fermo: restano le scorciatoie.
+ */
+@Composable
+private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Modifier) {
+    val cursor = DesktopSession.cursor
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val edgePx = with(density) { 6.dp.toPx() }
+    val zonePx = with(density) { 110.dp.toPx() }
+    var shown by androidx.compose.runtime.remember { mutableStateOf(false) }
+    LaunchedEffect(displayId, edgePx, zonePx) {
+        snapshotFlow {
+            val here = displayId == null || cursor.displayId == displayId
+            if (here && !state.relativeActive) cursor.position.y - (state.imageBounds?.top ?: 0f) else Float.MAX_VALUE
+        }.collect { y ->
+            shown = when {
+                y <= edgePx -> true
+                y > zonePx -> false
+                else -> shown
+            }
+        }
+    }
+    // Sopra l'immagine il nostro cursore è nascosto: con la barra fuori deve vedersi.
+    LaunchedEffect(shown) { state.exitCircleShown = shown }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = shown,
+        modifier = modifier.padding(top = 14.dp),
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+    ) {
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xCC202228))
+                .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(26.dp))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Monitor del PC", color = Muted, fontSize = 12.sp)
+            for (n in 1..2) Chip("🖥 $n", state.pcMonitor == n) { state.selectPcMonitor(n) }
+            if (state.fullscreen) {
+                val shape = androidx.compose.foundation.shape.CircleShape
+                Box(
+                    Modifier
+                        .padding(start = 6.dp)
+                        .size(36.dp)
+                        .clip(shape)
+                        .background(Color(0xFF2F333C))
+                        .hoverClickable(shape = shape) {
+                            shown = false
+                            state.fullscreen = false
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("✕", color = Color.White, fontSize = 16.sp)
+                }
+            }
+        }
     }
 }
 
@@ -941,7 +1070,9 @@ private fun SettingsRows(state: RemoteStreamState) {
     ) { state.changeMouseMode(it) }
     Text(
         "Mouse al PC (relativo) = come un mouse collegato a lui, per i giochi in prima persona: il nostro " +
-            "cursore resta fermo. Durante il gioco Ctrl+Alt+Shift+M lo attiva o lo toglie.",
+            "cursore resta fermo. Con un PC a due monitor il suo cursore può finire su quello che non vedi: " +
+            "per il desktop meglio il mouse normale. Durante il gioco Alt+M lo attiva o lo toglie, " +
+            "Alt+1 e Alt+2 cambiano il monitor del PC.",
         color = Muted, fontSize = 11.sp,
     )
 }
@@ -1111,7 +1242,7 @@ private fun StreamView(state: RemoteStreamState) {
                 state.lockHint = false
             }
             Text(
-                "Mouse al PC · Ctrl+Alt+Shift+M per liberarlo · Ctrl+Alt+Invio esce dallo schermo intero",
+                "Mouse al PC · Alt+M per liberarlo · Alt+1/Alt+2 monitor del PC · Ctrl+Alt+Invio esce dallo schermo intero",
                 color = Color(0xFFE6E8EC),
                 fontSize = 13.sp,
                 modifier = Modifier

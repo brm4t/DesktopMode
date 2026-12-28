@@ -164,6 +164,9 @@ class MoonlightSession(
         WORKER.execute { if (streaming && !stopped) runCatching { MoonBridge.nativeRequestIdr() } }
     }
 
+    /** La finestra non ha più immagine: la connessione (e l'audio) resta, il video va nella superficie nascosta. */
+    fun detachSurface() = video.detachSurface()
+
     // --- Input dal desktop
 
     fun pointer(x: Float, y: Float) {
