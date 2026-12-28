@@ -57,8 +57,7 @@ class NvHttp(
 
     /**
      * uniqueid fisso come Moonlight (che manda sempre [MOONLIGHT_UNIQUE_ID]): Sunshine riconosce i
-     * client dal certificato, e con un uniqueid diverso la richiesta https restava senza risposta
-     * bloccando tutta la parte https di Sunshine (anche Moonlight) fino al suo riavvio.
+     * client dal certificato, l'uniqueid non serve a distinguerli.
      */
     private fun common() = "uniqueid=$MOONLIGHT_UNIQUE_ID&uuid=${UUID.randomUUID()}"
 
@@ -242,6 +241,10 @@ class NvHttp(
             conn.connectTimeout = 5_000
             conn.readTimeout = readTimeoutMs
             conn.useCaches = false
+            // Connessione chiusa dopo ogni risposta (come fa Moonlight). Sunshine serve le
+            // connessioni https una alla volta: se Android tiene aperta quella appena usata per
+            // riusarla, Sunshine resta ad aspettare su di lei e non risponde più a nessuno.
+            conn.setRequestProperty("Connection", "close")
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() }
             if (code == 401) throw StreamError("Il PC non riconosce più questo telefono: associalo di nuovo", unauthorized = true)
