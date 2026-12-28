@@ -258,9 +258,10 @@ internal object EnergyStats {
         tag == "cast:altro" -> "Cast"
         tag == "web" -> "BrowserCast"
         tag == "monitor2" -> "Due monitor"
-        tag == "phone" -> "Schermo del telefono (app)"
-        tag == "phone:trackpad" -> "Touchpad sul telefono"
-        tag == "phone:desktop" -> "Desktop sul telefono"
+        // Nomi brevi scelti dall'utente (28/12/2026), come i collegamenti.
+        tag == "phone" -> "Altre Schermate"
+        tag == "phone:trackpad" -> "Touchpad"
+        tag == "phone:desktop" -> "DesktopMobile"
         tag == "phone:other" -> "Telefono su altre app"
         tag == "phone:dark" -> "Schermo del telefono spento"
         tag == BASE_TAG -> "Consumo basale"

@@ -72,12 +72,16 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     var message by remember { mutableStateOf<String?>(null) }
     val ready = ShizukuShell.ready
     // dumpsys meminfo è pesante (circa 3 s di lavoro): lo rileggiamo ogni 20 s, la memoria ogni 5 s.
+    // Solo se la plancia si vede (monitor, browser o telefono): il giro gira anche con la finestra in
+    // sottofondo, e col desktop del telefono chiuso continuava a leggere (7 s di CPU al minuto il 27/12).
     LaunchedEffect(ready) {
         var n = 0
         while (true) {
-            if (n % 4 == 0) procs = if (ready) RunningApps.list() else null
-            n++
-            tick++
+            if (DesktopSession.presentationHost != null || DesktopSession.phoneDesktopVisible) {
+                if (n % 4 == 0) procs = if (ready) RunningApps.list() else null
+                n++
+                tick++
+            }
             delay(5_000)
         }
     }
@@ -88,11 +92,19 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     // RAM della nostra app divisa per funzione: il processo principale si legge da dentro, quelli del
     // browser da dumpsys (con Shizuku) o, senza, quelli che Android ci lascia vedere.
     var own by remember { mutableStateOf<OwnMemory?>(null) }
-    LaunchedEffect(tick, procs, tab) {
+    // Il processo principale ogni minuto (o con Aggiorna): Debug.getMemoryInfo legge tutta la mappa della
+    // memoria del processo, enorme con GeckoView, e ogni 5 s costava 8–19 s di CPU al minuto (CSV del 27/12).
+    var mainMem by remember { mutableStateOf<AppMemory.Main?>(null) }
+    var memRefresh by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tick / 12, memRefresh, tab) {
         if (tab != 0) return@LaunchedEffect // si vede solo in Processi
+        mainMem = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunningApps.mainProcess() }
+    }
+    LaunchedEffect(mainMem, procs, tab) {
+        val main = mainMem
+        if (tab != 0 || main == null) return@LaunchedEffect
         val listed = procs?.firstOrNull { it.packageName == context.packageName }?.processes
         own = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val main = RunningApps.mainProcess()
             val others = listed ?: RunningApps.otherProcesses(context)
             OwnMemory(main, AppMemory.split(context.packageName, main.totalKb, AiEngine.memoryKb, others))
         }
@@ -104,6 +116,7 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
             refreshing = true
             if (tab == 0) {
                 if (ready) procs = RunningApps.list()
+                memRefresh++
             } else {
                 runCatching { PhoneStatus.refresh(context, forceThermal = true) }
             }
