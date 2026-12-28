@@ -101,10 +101,6 @@ object WebShare {
     private var server: WebShareServer? = null
     private var virtualDisplay: VirtualDisplay? = null
     @Volatile private var stream: H264Stream? = null
-    // FDC-WebNet (diagnosi temporanea): adesso meno il tempo dell'ultimo pezzo uscito
-    // dall'encoder. Se audio e video sono sullo stesso orologio i due valori sono vicini.
-    @Volatile internal var netVideoAgeUs = 0L
-    @Volatile internal var netAudioAgeUs = 0L
     private var wifiLock: WifiManager.WifiLock? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -310,7 +306,6 @@ object WebShare {
                 server?.broadcastAudioConfig(msg)
             },
             onFrame = { data, ptsUs ->
-                netAudioAgeUs = System.nanoTime() / 1000 - ptsUs
                 // [4][tempo in µs, 8 byte][pacchetto AAC]
                 val msg = ByteArray(9 + data.size)
                 msg[0] = 4
@@ -502,7 +497,6 @@ object WebShare {
             server?.broadcastConfig(msg)
         },
         onFrame = { data, ptsUs, key ->
-            netVideoAgeUs = System.nanoTime() / 1000 - ptsUs
             // [2][1 = fotogramma completo][tempo in µs, 8 byte][fotogramma in formato Annex-B]
             val msg = ByteArray(10 + data.size)
             msg[0] = 2

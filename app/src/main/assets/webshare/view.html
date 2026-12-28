@@ -240,7 +240,6 @@ class Track {
     this.dead = dead;
     this.seekAt = seekAt;     // scarto (ms) oltre il quale si salta invece di cambiare velocità
     this.seekBack = seekBack; // anche all'indietro (dentro gli ultimi secondi tenuti)
-    this.aheadSum = 0;
     this.map = [];
     this.appendEnd = 0;
     this.rate = 1;
@@ -252,12 +251,6 @@ class Track {
     this.seq = 1;
     this.time = 0;
     this.needKey = true;
-    // FDC-WebNet (diagnosi temporanea): salti in avanti, code buttate, ritardo misurato.
-    this.jumps = 0;
-    this.overflows = 0;
-    this.lagSum = 0;
-    this.lagN = 0;
-    this.lagMax = 0;
   }
   /** Istante del telefono (ms) mostrato al punto [t] (secondi) del lettore. */
   phoneAt(t) {
@@ -290,10 +283,10 @@ class Track {
     if (el.paused) el.play().catch(() => {});
     const ct = el.currentTime, start = b.start(0), end = b.end(b.length - 1);
     // Fermo prima dei dati o in fondo a un pezzo con un buco dopo: si passa al pezzo successivo.
-    if (ct < start - 0.01) { el.currentTime = start; this.jumps++; return null; }
+    if (ct < start - 0.01) { el.currentTime = start; return null; }
     for (let i = 0; i < b.length - 1; i++) {
       if (ct >= b.start(i) && ct >= b.end(i) - 0.05 && ct < b.start(i + 1)) {
-        el.currentTime = b.start(i + 1); this.jumps++; return null;
+        el.currentTime = b.start(i + 1); return null;
       }
     }
     const ahead = end - ct;
@@ -306,15 +299,12 @@ class Track {
     let rate = 1;
     if (live) {
       const lag = now - shown;
-      this.lagSum += lag; this.lagN++;
-      if (lag > this.lagMax) this.lagMax = lag;
-      this.aheadSum += ahead * 1000;
       const err = lag - target;
       if ((err > this.seekAt && ahead > 0.1) || (this.seekBack && err < -this.seekAt)) {
         const to = this.timeFor(now - target);
         if (to !== null) {
           const t = Math.min(Math.max(to, start), end - 0.02);
-          if (Math.abs(t - ct) > 0.05) { el.currentTime = t; this.jumps++; }
+          if (Math.abs(t - ct) > 0.05) el.currentTime = t;
         }
       } else if (Math.abs(err) > this.dead) {
         // 100 ms di scarto = 5% di velocità in più o in meno, entro i limiti.
@@ -389,7 +379,6 @@ class Track {
     this.time += dur;
     // Il browser non sta dietro (scheda in secondo piano?): si riparte dal prossimo campione completo.
     if (this.queue.length > 120) {
-      this.overflows++;
       this.queue = this.queue.filter(q => q.init);
       this.needKey = true;
     }
@@ -493,8 +482,7 @@ function getAudioCtx() {
   return audioCtx;
 }
 
-// FDC-WebNet: lag = ritardo effettivo dell'ultimo pezzo (ms), resyncs = ripartenze, drops = pezzi arrivati tardi.
-const pcm = { on: false, next: null, rate: 1, lag: null, resyncs: 0, drops: 0 };
+const pcm = { on: false, next: null };
 
 /** Ritardo obiettivo dell'audio (ms dalla cattura); [audioShift] positivo = audio più tardi. */
 function pcmTarget() { return clock.target + Math.max(0, audioShift); }
@@ -524,7 +512,6 @@ function onPcm(ptsUs, data) {
   let start, rate = 1;
   const err = pcm.next === null ? Infinity : pcm.next - want; // > 0: l'audio è in ritardo
   if (Math.abs(err) > 0.08) {
-    if (pcm.next !== null) pcm.resyncs++;
     start = want;
   } else {
     start = pcm.next;
@@ -534,7 +521,6 @@ function onPcm(ptsUs, data) {
   // buttarlo, e il buffer si alza di 30 ms. Buttandolo, anche i pezzi dopo arrivavano "tardi"
   // rispetto al buffer sottile e si perdevano a catena (buchi udibili).
   if (start < ctx.currentTime + 0.005) {
-    pcm.drops++;
     start = ctx.currentTime + 0.01;
     clock.target = Math.min(BUF_MAX, clock.target + 30);
   }
@@ -544,8 +530,6 @@ function onPcm(ptsUs, data) {
   src.connect(ctx.destination);
   src.start(start);
   pcm.next = start + frames / AUDIO_RATE / rate;
-  pcm.rate = rate;
-  pcm.lag = pcmTarget() + (start - want) * 1000;
 }
 
 function onAudioConfig(asc) {
@@ -558,7 +542,6 @@ function onAudioConfig(asc) {
       ctx.resume().then(() => sndButton.classList.add('hidden')).catch(() => {});
       if (ctx.state !== 'running') sndButton.classList.remove('hidden');
     }
-    readOutputLatency();
     return;
   }
   audioTrack.open('audio/mp4; codecs="mp4a.40.2"', initAudio(asc, AUDIO_RATE, AUDIO_CHANNELS));
@@ -583,7 +566,6 @@ function onAudioOff() {
 function unmuteAudio() {
   const ctx = getAudioCtx();
   if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
-  readOutputLatency();
   if (!PCM_OK) {
     audio.muted = false;
     audio.play().catch(() => {});
@@ -599,23 +581,6 @@ sndButton.addEventListener('click', e => { e.stopPropagation(); unmuteAudio(); }
  */
 let audioShift = Number(localStorage.getItem('fdcAudioShift')) || 0;
 
-// FDC-WebNet: ritardo delle casse dichiarato dal browser (solo per il log: con Web Audio è già
-// compreso in getOutputTimestamp).
-let outLatency = 0;
-function readOutputLatency() {
-  const ctx = audioCtx;
-  if (!ctx) return;
-  const s = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
-  outLatency = Math.max(0, Math.min(400, Math.round(s * 1000)));
-}
-setInterval(readOutputLatency, 10000);
-
-// FDC-WebNet: scarto tra audio e video rispetto al voluto (positivo = audio in ritardo).
-const av = { sum: 0, abs: 0, n: 0, max: 0 };
-function avSample(err) {
-  av.sum += err; av.abs += Math.abs(err); av.n++;
-  if (Math.abs(err) > av.max) av.max = Math.abs(err);
-}
 /*
  * Solo col lettore audio del browser (niente Web Audio): l'audio comanda. Quel lettore tiene da
  * sé ~250 ms e, se lo si fa saltare più vicino alla diretta, si ferma a rifarseli: il video copia
@@ -626,8 +591,7 @@ setInterval(() => {
   updateTarget();
   const now = phoneNow();
   if (pcm.on) {
-    const vShown = videoTrack.control(now, clock.target + Math.max(0, -audioShift));
-    if (vShown !== null && pcm.lag !== null && pcm.next !== null) avSample(pcm.lag - (now - vShown) - audioShift);
+    videoTrack.control(now, clock.target + Math.max(0, -audioShift));
     return;
   }
   const t = performance.now();
@@ -650,8 +614,7 @@ setInterval(() => {
     aSync.floorAt = t;
   }
   const vTarget = aSync.lag === null ? clock.target : Math.max(clock.target, aSync.lag - audioShift);
-  const vShown = videoTrack.control(now, vTarget);
-  if (vShown !== null && aShown !== null) avSample(vShown - aShown - audioShift);
+  videoTrack.control(now, vTarget);
 }, 200);
 
 // Attesa mentre le immagini arrivano = buffer troppo sottile: si alza subito di 40 ms
@@ -686,7 +649,6 @@ function connect() {
       if (!e.data) return;
       try {
         const o = JSON.parse(e.data);
-        if (o.t === 'pong') { netPong(o.c); return; }
         if (o.t === 'bye') { ended = true; onAudioOff(); show('Condivisione terminata dal telefono'); ws.close(); }
         else if (o.t === 'noaudio') onAudioOff();
       } catch (_) {}
@@ -700,7 +662,6 @@ function connect() {
       case 2: {
         let pts = 0;
         for (let i = 2; i < 10; i++) pts = pts * 256 + b[i];
-        netFrame(pts);
         clockSample(pts);
         onVideoFrame(b.subarray(10), pts, b[1] === 1);
         break;
@@ -726,7 +687,6 @@ function connect() {
   };
   ws.onclose = () => {
     if (ended) return;
-    net.reconn++;
     onAudioOff();
     show('Collegamento perso, riprovo…');
     // Se il browser è stato tolto dalla lista sul telefono torna la pagina del codice.
@@ -738,70 +698,6 @@ function connect() {
     }, 1500);
   };
 }
-
-// ------------------------------------------------------------------ FDC-WebNet (diagnosi temporanea)
-// Misure della rete mandate al telefono ogni 10 s, che le scrive nel log (tag FDC-WebNet).
-
-const net = { fr: 0, gaps: 0, gapMax: 0, stalls: 0, reconn: 0, pings: 0, pongs: 0,
-              rttSum: 0, rttMax: 0, lastAt: -1, lastPts: -1, since: performance.now() };
-
-/** Buco di arrivo = quanto un fotogramma arriva più tardi del previsto rispetto al precedente
- *  (tempo di arrivo meno distanza tra i timestamp): non conta le pause col desktop fermo. */
-function netFrame(pts) {
-  const now = performance.now();
-  net.fr++;
-  if (net.lastAt >= 0 && pts > net.lastPts) {
-    const late = (now - net.lastAt) - (pts - net.lastPts) / 1000;
-    if (late > 250) net.gaps++;
-    if (late > net.gapMax) net.gapMax = late;
-  }
-  net.lastAt = now;
-  net.lastPts = pts;
-}
-
-function netPong(c) {
-  const rtt = performance.now() - c;
-  if (!(rtt >= 0)) return;
-  net.pongs++;
-  net.rttSum += rtt;
-  if (rtt > net.rttMax) net.rttMax = rtt;
-}
-
-video.addEventListener('waiting', () => net.stalls++);
-
-setInterval(() => {
-  if (ws && ws.readyState === 1) { net.pings++; ws.send(JSON.stringify({ t: 'ping', c: performance.now() })); }
-}, 1000);
-
-setInterval(() => {
-  if (!ws || ws.readyState !== 1) return;
-  const v = videoTrack;
-  ws.send(JSON.stringify({
-    t: 'stats', s: (performance.now() - net.since) / 1000, fr: net.fr,
-    rtt: net.pongs ? Math.round(net.rttSum / net.pongs) : 0, rttMax: Math.round(net.rttMax),
-    pingLost: Math.max(0, net.pings - net.pongs), gaps: net.gaps, gapMax: Math.round(net.gapMax),
-    lag: v.lagN ? Math.round(v.lagSum / v.lagN) : 0, lagMax: Math.round(v.lagMax),
-    jumps: v.jumps, aJumps: audioTrack.jumps, stalls: net.stalls,
-    overflow: v.overflows + audioTrack.overflows, reconn: net.reconn, hidden: document.hidden,
-    target: Math.round(clock.target), rate: Math.round(v.rate * 100) / 100,
-    av: av.n ? Math.round(av.abs / av.n) : 0, avMax: Math.round(av.max), aDelay: audioShift,
-    avSign: av.n ? Math.round(av.sum / av.n) : 0, outLat: outLatency,
-    aLag: pcm.on ? Math.round(pcm.lag || 0) : (audioTrack.lagN ? Math.round(audioTrack.lagSum / audioTrack.lagN) : 0),
-    aAhead: pcm.on ? (audioCtx && pcm.next !== null ? Math.round((pcm.next - audioCtx.currentTime) * 1000) : 0)
-      : (audioTrack.lagN ? Math.round(audioTrack.aheadSum / audioTrack.lagN) : 0),
-    vAhead: v.lagN ? Math.round(v.aheadSum / v.lagN) : 0,
-    aRate: Math.round((pcm.on ? pcm.rate : audioTrack.rate) * 1000) / 1000,
-    pcm: pcm.on, aResync: pcm.resyncs, aDrop: pcm.drops, ctx: audioCtx ? audioCtx.state : 'no',
-  }));
-  pcm.resyncs = 0;
-  pcm.drops = 0;
-  Object.assign(net, { fr: 0, gaps: 0, gapMax: 0, stalls: 0, reconn: 0, pings: 0, pongs: 0,
-                       rttSum: 0, rttMax: 0, since: performance.now() });
-  Object.assign(av, { sum: 0, abs: 0, n: 0, max: 0 });
-  for (const t of [videoTrack, audioTrack]) {
-    Object.assign(t, { jumps: 0, overflows: 0, lagSum: 0, lagN: 0, lagMax: 0, aheadSum: 0 });
-  }
-}, 10000);
 
 let resizeTimer = 0;
 window.addEventListener('resize', () => {
