@@ -183,7 +183,9 @@ function initAudio(asc, rate, channels) {
  * il secondo peggiore degli ultimi 20 secondi (un singolo intoppo isolato non lo alza per 20 s),
  * più un margine. Sale subito, scende piano (10 ms al secondo) se la rete si calma.
  */
-const BUF_MIN = 60, BUF_MAX = 600, BUF_MARGIN = 30, CLOCK_WINDOW = 20;
+// Sotto i 100 ms il browser va in attesa anche con la rete pulita (misurato: obiettivo 75 ms, 2–6
+// attese ogni 10 s): ritardi di decodifica e disegno, non solo di rete.
+const BUF_MIN = 100, BUF_MAX = 600, BUF_MARGIN = 50, CLOCK_WINDOW = 20;
 const clock = { sec: -1, minNow: Infinity, lateNow: 0, mins: [], lates: [], base: null, target: 150 };
 
 function clockSample(ptsUs) {
@@ -231,11 +233,14 @@ class Track {
    * [maxFast]/[maxSlow]: quanto può accelerare/rallentare per inseguire l'obiettivo;
    * [dead]: scarto (ms) sotto il quale non si corregge. L'audio corregge meno (si sentirebbe).
    */
-  constructor(el, maxFast, maxSlow, dead) {
+  constructor(el, maxFast, maxSlow, dead, seekAt, seekBack) {
     this.el = el;
     this.maxFast = maxFast;
     this.maxSlow = maxSlow;
     this.dead = dead;
+    this.seekAt = seekAt;     // scarto (ms) oltre il quale si salta invece di cambiare velocità
+    this.seekBack = seekBack; // anche all'indietro (dentro gli ultimi secondi tenuti)
+    this.aheadSum = 0;
     this.map = [];
     this.appendEnd = 0;
     this.rate = 1;
@@ -303,10 +308,14 @@ class Track {
       const lag = now - shown;
       this.lagSum += lag; this.lagN++;
       if (lag > this.lagMax) this.lagMax = lag;
+      this.aheadSum += ahead * 1000;
       const err = lag - target;
-      if (err > 1000 && ahead > 0.3) {
+      if ((err > this.seekAt && ahead > 0.1) || (this.seekBack && err < -this.seekAt)) {
         const to = this.timeFor(now - target);
-        if (to !== null) { el.currentTime = Math.min(Math.max(to, start), end - 0.02); this.jumps++; }
+        if (to !== null) {
+          const t = Math.min(Math.max(to, start), end - 0.02);
+          if (Math.abs(t - ct) > 0.05) { el.currentTime = t; this.jumps++; }
+        }
       } else if (Math.abs(err) > this.dead) {
         // 100 ms di scarto = 5% di velocità in più o in meno, entro i limiti.
         rate = 1 + Math.max(-this.maxSlow, Math.min(this.maxFast, err / 2000));
@@ -416,9 +425,11 @@ class Track {
 
 // ------------------------------------------------------------------ Video e audio
 
-const videoTrack = new Track(video, 0.10, 0.05, 15);
-// L'audio cambia velocità di poco (il tono resta uguale, ma oltre qualche % si sente).
-const audioTrack = new Track(audio, 0.04, 0.03, 25);
+// Il video salta solo se è indietro di oltre un secondo (un salto si vede).
+const videoTrack = new Track(video, 0.10, 0.05, 15, 1000, false);
+// L'audio cambia velocità di poco (il tono resta uguale, ma oltre qualche % si sente); se è fuori
+// di oltre 150 ms salta, avanti o indietro: un clic una volta sola è meglio delle labbra sfasate.
+const audioTrack = new Track(audio, 0.04, 0.03, 25, 150, true);
 let lastPts = -1;
 const AUDIO_RATE = 48000, AUDIO_CHANNELS = 2, AAC_FRAME = 1024;
 
@@ -466,6 +477,7 @@ function onAudioOff() {
 }
 
 function unmuteAudio() {
+  readOutputLatency();
   audio.muted = false;
   audio.play().catch(() => {});
   sndButton.classList.add('hidden');
@@ -478,18 +490,47 @@ sndButton.addEventListener('click', e => { e.stopPropagation(); unmuteAudio(); }
  * tardi; negativo = audio prima, cioè il video aspetta di più (cuffie Bluetooth).
  */
 let audioShift = Number(localStorage.getItem('fdcAudioShift')) || 0;
-const av = { sum: 0, n: 0, max: 0 }; // FDC-WebNet: scarto tra audio e video rispetto al voluto
+
+/*
+ * Ritardo delle casse/cuffie del PC (Bluetooth: 100–300 ms) dichiarato dal browser: il video
+ * aspetta altrettanto, così l'audio arriva alle orecchie insieme alle immagini. Si misura con un
+ * AudioContext (stessa uscita del lettore audio), acceso al primo gesto e riletto ogni 10 s
+ * (le cuffie si possono collegare dopo). Browser che non lo dichiarano: 0, resta la regolazione ⚙.
+ */
+let outLatency = 0, latCtx = null;
+function readOutputLatency() {
+  try {
+    if (!latCtx) latCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (latCtx.state === 'suspended') latCtx.resume().catch(() => {});
+    const s = (latCtx.outputLatency || 0) + (latCtx.baseLatency || 0);
+    outLatency = Math.max(0, Math.min(400, Math.round(s * 1000)));
+  } catch (_) {}
+}
+setInterval(() => { if (latCtx) readOutputLatency(); }, 10000);
+
+// FDC-WebNet: scarto tra audio e video rispetto al voluto (positivo = audio in ritardo).
+const av = { sum: 0, abs: 0, n: 0, max: 0 };
 setInterval(() => {
   updateTarget();
   const now = phoneNow();
-  const vShown = videoTrack.control(now, clock.target + Math.max(0, -audioShift));
-  const aShown = audioTrack.control(now, clock.target + Math.max(0, audioShift));
+  const shift = audioShift - outLatency;
+  const vShown = videoTrack.control(now, clock.target + Math.max(0, -shift));
+  const aShown = audioTrack.control(now, clock.target + Math.max(0, shift));
   if (vShown !== null && aShown !== null) {
-    const err = Math.abs(aShown - vShown + audioShift);
-    av.sum += err; av.n++;
-    if (err > av.max) av.max = err;
+    const err = vShown - aShown - shift;
+    av.sum += err; av.abs += Math.abs(err); av.n++;
+    if (Math.abs(err) > av.max) av.max = Math.abs(err);
   }
 }, 200);
+
+// Attesa mentre le immagini arrivano = buffer troppo sottile: si alza subito di 40 ms
+// (poi riscende piano). Le attese col desktop fermo non contano.
+video.addEventListener('waiting', () => {
+  const now = phoneNow(), m = videoTrack.map;
+  if (now === null || !m.length) return;
+  const last = m[m.length - 1];
+  if (now - (last.p + last.d * 1000) < 300) clock.target = Math.min(BUF_MAX, clock.target + 40);
+});
 
 video.addEventListener('playing', () => show(''));
 
@@ -600,12 +641,18 @@ setInterval(() => {
     jumps: v.jumps, aJumps: audioTrack.jumps, stalls: net.stalls,
     overflow: v.overflows + audioTrack.overflows, reconn: net.reconn, hidden: document.hidden,
     target: Math.round(clock.target), rate: Math.round(v.rate * 100) / 100,
-    av: av.n ? Math.round(av.sum / av.n) : 0, avMax: Math.round(av.max), aDelay: audioShift,
+    av: av.n ? Math.round(av.abs / av.n) : 0, avMax: Math.round(av.max), aDelay: audioShift,
+    avSign: av.n ? Math.round(av.sum / av.n) : 0, outLat: outLatency,
+    aLag: audioTrack.lagN ? Math.round(audioTrack.lagSum / audioTrack.lagN) : 0,
+    aAhead: audioTrack.lagN ? Math.round(audioTrack.aheadSum / audioTrack.lagN) : 0,
+    vAhead: v.lagN ? Math.round(v.aheadSum / v.lagN) : 0, aRate: Math.round(audioTrack.rate * 100) / 100,
   }));
   Object.assign(net, { fr: 0, gaps: 0, gapMax: 0, stalls: 0, reconn: 0, pings: 0, pongs: 0,
                        rttSum: 0, rttMax: 0, since: performance.now() });
-  Object.assign(av, { sum: 0, n: 0, max: 0 });
-  for (const t of [videoTrack, audioTrack]) Object.assign(t, { jumps: 0, overflows: 0, lagSum: 0, lagN: 0, lagMax: 0 });
+  Object.assign(av, { sum: 0, abs: 0, n: 0, max: 0 });
+  for (const t of [videoTrack, audioTrack]) {
+    Object.assign(t, { jumps: 0, overflows: 0, lagSum: 0, lagN: 0, lagMax: 0, aheadSum: 0 });
+  }
 }, 10000);
 
 let resizeTimer = 0;
