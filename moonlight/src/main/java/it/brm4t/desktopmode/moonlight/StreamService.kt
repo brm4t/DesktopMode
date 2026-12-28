@@ -33,7 +33,6 @@ class StreamService : Service() {
         override fun apiVersion(): Int = RemoteStreamApi.VERSION
 
         override fun start(options: Bundle?, surface: Surface?, width: Int, height: Int, cb: IRemoteStreamCallback?) {
-            Log.i(TAG, "start ${width}x$height")
             if (surface == null) return
             val s = MoonlightSession(this@StreamService, surface, options?.getString(RemoteStreamApi.OPT_HOST)) { state, message ->
                 val c = synchronized(lock) { callback } ?: return@MoonlightSession
@@ -49,12 +48,10 @@ class StreamService : Service() {
         }
 
         override fun surfaceChanged(surface: Surface?, width: Int, height: Int) {
-            Log.i(TAG, "surfaceChanged ${width}x$height")
             if (surface != null) synchronized(lock) { session }?.changeSurface(surface)
         }
 
         override fun stop() {
-            Log.i(TAG, "stop")
             stopStream()
         }
 
@@ -86,7 +83,6 @@ class StreamService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onUnbind(intent: Intent?): Boolean {
-        Log.i(TAG, "Desktop scollegato")
         stopStream()
         return false
     }
@@ -123,8 +119,7 @@ class StreamService : Service() {
                 .setOngoing(true)
                 .build()
             startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        }.onSuccess { Log.i(TAG, "Servizio in primo piano: sì") }
-            .onFailure { Log.w(TAG, "Servizio in primo piano: no (${it.javaClass.simpleName}: ${it.message})") }
+        }.onFailure { Log.w(TAG, "Servizio in primo piano non concesso: ${it.javaClass.simpleName}") }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
