@@ -300,6 +300,12 @@ class FireTab(val id: Int, val session: GeckoSession) {
     var forcedFullscreen by mutableStateOf(false)
     /** Solo la pagina a tutto schermo (chiesto dalla pagina o da noi). */
     val immersive: Boolean get() = fullscreen || forcedFullscreen
+    /**
+     * La pagina ha chiesto `cursor: none` nel punto dove sta il cursore (YouTube e gli altri
+     * lettori lo fanno quando il mouse è fermo sul video, i giochi per disegnare il loro):
+     * il nostro puntatore, disegnato sopra la pagina, sparisce come in Chrome sul PC.
+     */
+    var pointerHidden by mutableStateOf(false)
 
     /** Esce dallo schermo intero (della pagina o nostro). false = non era a schermo intero. */
     fun exitFullscreen(): Boolean {
@@ -1184,6 +1190,14 @@ a{display:inline-block;margin:16px 12px 0 0;padding:12px 20px;border-radius:10px
 
             override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
                 tab.fullscreen = fullScreen
+            }
+
+            // Gecko segue il CSS `cursor` della pagina sotto il mouse: "none" arriva come l'icona
+            // di sistema TYPE_NULL (PointerIcon.equals confronta il tipo).
+            override fun onPointerIconChange(session: GeckoSession, icon: android.view.PointerIcon) {
+                val none = icon == android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_NULL)
+                Log.d("FDC-Cursor", "onPointerIconChange $icon none=$none")
+                tab.pointerHidden = none
             }
 
             override fun onCloseRequest(session: GeckoSession) {

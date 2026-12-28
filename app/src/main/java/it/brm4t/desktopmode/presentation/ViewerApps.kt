@@ -413,6 +413,9 @@ private fun SideArrow(label: String, modifier: Modifier, onClick: () -> Unit) {
 /** Stato del lettore video/audio (file + eventuale schermo intero). */
 class MediaState(val file: File) {
     var fullscreen by mutableStateOf(false)
+
+    /** Solo audio (niente immagine): il puntatore fermo sopra il lettore non si nasconde. */
+    val isAudio: Boolean = file.extension.lowercase() in AUDIO_EXT
     /** Ogni incremento = play/pausa (tasto X del controller). */
     var playPauseRequest by mutableIntStateOf(0)
 
@@ -453,6 +456,11 @@ class MediaState(val file: File) {
 
     /** Volume del lettore (0..1, 0 = muto), dal menu volume del telefono. */
     var volume by mutableFloatStateOf(1f)
+
+    private companion object {
+        /** Estensioni solo audio (le stesse del Lettore in FilesApp, senza quelle video). */
+        val AUDIO_EXT = setOf("mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac")
+    }
 }
 
 @Composable

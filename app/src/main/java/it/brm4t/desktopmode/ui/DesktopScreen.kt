@@ -212,9 +212,13 @@ private fun DesktopAppTile(
     }
 }
 
-/** Cursore disegnato nella nostra UI (quando non lo disegna il servizio di accessibilità). */
+/**
+ * Cursore disegnato nella nostra UI (quando non lo disegna il servizio di accessibilità).
+ * [hiddenAt] = il cursore nel punto dato (coordinate della plancia) va nascosto, es. fermo sopra
+ * un video: si legge mentre si disegna, così si rivaluta solo quando cambia qualcosa.
+ */
 @Composable
-fun CursorOverlay(cursor: CursorController) {
+fun CursorOverlay(cursor: CursorController, hiddenAt: ((Offset) -> Boolean)? = null) {
     // Stile, dimensione e colore scelti nell'app Schermi.
     val settings = it.brm4t.desktopmode.desktop.DisplaySettings
     val style = settings.pointerStyle
@@ -228,8 +232,10 @@ fun CursorOverlay(cursor: CursorController) {
     Canvas(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionOnScreen() }) {
         // Mouse bloccato da un gioco del browser: come sul PC, la freccia sparisce.
         if (cursor.activeLock != null) return@Canvas
-        val unit = 1.4.dp.toPx() * size
         val p = cursor.position - origin
+        // Fermo sopra un video (o la pagina chiede cursor:none): sparisce, ricompare al primo movimento.
+        if (hiddenAt?.invoke(p) == true) return@Canvas
+        val unit = 1.4.dp.toPx() * size
         translate(p.x, p.y) {
             drawPointerShape(shape, style, fill, outline, if (cursor.isPressed) unit * 0.85f else unit)
         }

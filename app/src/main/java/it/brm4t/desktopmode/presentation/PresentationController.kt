@@ -16,7 +16,11 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import it.brm4t.desktopmode.R
 import it.brm4t.desktopmode.data.AppInfo
+import it.brm4t.desktopmode.desktop.CursorSpot
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.DisplaySettings
+import it.brm4t.desktopmode.desktop.inRect
+import it.brm4t.desktopmode.desktop.shouldHideCursor
 import it.brm4t.desktopmode.desktop.MediaControls
 import it.brm4t.desktopmode.desktop.MediaEntry
 import it.brm4t.desktopmode.desktop.MediaKind
@@ -197,6 +201,35 @@ class PresentationController(private val context: Context) : PresentationHost, S
     /** Finestra in primo piano su uno schermo. */
     fun topWindowOn(screenKey: String?): InternalWindow? =
         windows.lastOrNull { !it.minimized && isOn(it, screenKey) }
+
+    /**
+     * Il cursore nel punto [p] (pixel della plancia [screenKey]) va nascosto? Sì se è fermo
+     * ([idle]) sopra un video a schermo intero o del Lettore, o subito se la pagina del browser
+     * sotto di lui ha chiesto `cursor: none`. Letto mentre si disegna il cursore: si rivaluta a
+     * ogni movimento e quando cambia uno degli stati letti (niente timer per fotogramma).
+     */
+    fun hidesCursorAt(screenKey: String?, p: Offset, idle: Boolean): Boolean {
+        if (!DisplaySettings.hideCursorOverVideo) return false
+        val area = screens.firstOrNull { it.key == screenKey }?.areaSize?.takeIf { it != IntSize.Zero } ?: areaSize
+        // La finestra più in alto sotto il cursore (ingrandite e a schermo intero coprono tutto).
+        val w = windows.lastOrNull { w ->
+            !w.minimized && !w.closing && isOn(w, screenKey) &&
+                (w.maximized || w.immersive ||
+                    inRect(p.x, p.y, w.x, w.y, w.x + w.width, w.y + w.height))
+        } ?: return false
+        // Ingrandita con la barra sempre visibile: sotto la finestra c'è la barra, non il video.
+        if (w.maximized && !w.immersive && area != IntSize.Zero && p.y >= area.height) return false
+        val fire = w.state as? FireState
+        val page = fire?.pageBounds
+        val spot = CursorSpot(
+            immersive = w.immersive,
+            playingVideo = (w.state as? MediaState)?.let { it.playing && !it.isAudio } == true,
+            // Solo sopra la pagina: barra degli indirizzi e schede restano col cursore.
+            pageHidesPointer = fire?.active?.pointerHidden == true && page != null &&
+                inRect(p.x, p.y, page.left, page.top, page.right, page.bottom),
+        )
+        return shouldHideCursor(enabled = true, idle = idle, spot = spot)
+    }
 
     /** Menu app / notifiche aperti su questo schermo. */
     fun panelsOpenOn(screenKey: String?): Boolean =

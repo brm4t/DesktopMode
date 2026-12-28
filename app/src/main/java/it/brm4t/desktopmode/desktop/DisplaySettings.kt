@@ -60,6 +60,18 @@ object DisplaySettings {
     var pointerSpeed by mutableFloatStateOf(1f)
         private set
 
+    /**
+     * Internal Apps: il puntatore sparisce quando è fermo sopra un video (schermo intero o Lettore)
+     * o quando la pagina del browser lo chiede, come sul PC; ricompare al primo movimento.
+     */
+    var hideCursorOverVideo by mutableStateOf(true)
+        private set
+
+    fun chooseHideCursorOverVideo(value: Boolean) {
+        hideCursorOverVideo = value
+        prefs?.edit()?.putBoolean(KEY_HIDE_CURSOR_OVER_VIDEO, value)?.apply()
+    }
+
     // Sensibilità separate (moltiplicatori, 1 = normale). Il touchpad sopra le altre app ha la sua
     // (PhoneTouchpad.sensitivity), che non si somma a queste.
 
@@ -327,6 +339,7 @@ object DisplaySettings {
             .getOrDefault(PointerStyle.CLASSIC)
         pointerColor = p.getInt(KEY_POINTER_COLOR, 0xFFFFFFFF.toInt())
         pointerSpeed = p.getFloat(KEY_POINTER_SPEED, 1f)
+        hideCursorOverVideo = p.getBoolean(KEY_HIDE_CURSOR_OVER_VIDEO, true)
         scrollSpeed = p.getFloat(KEY_SCROLL_SPEED, 1f)
         // Prima il PC usava la velocità del puntatore: si parte da quella, poi è indipendente.
         kdePointerSpeed = p.getFloat(KEY_KDE_POINTER_SPEED, pointerSpeed)
@@ -414,6 +427,7 @@ object DisplaySettings {
     private const val DEFAULT_POINTER_SIZE = 0.55f
     private const val KEY_POINTER_COLOR = "pointer_color"
     private const val KEY_POINTER_SPEED = "pointer_speed"
+    private const val KEY_HIDE_CURSOR_OVER_VIDEO = "hide_cursor_over_video"
     private const val KEY_SCROLL_SPEED = "scroll_speed"
     private const val KEY_KDE_POINTER_SPEED = "kde_pointer_speed"
     private const val KEY_KDE_SCROLL_SPEED = "kde_scroll_speed"

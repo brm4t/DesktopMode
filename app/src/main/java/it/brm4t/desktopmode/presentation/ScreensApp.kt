@@ -432,6 +432,12 @@ private fun PointerSettings() {
                 }
             }
         }
+        // Come sul PC: fermo per 3 s sopra un video sparisce, al primo movimento ricompare.
+        FlowSection("Nascondi sopra i video") {
+            Chip("Sì", DisplaySettings.hideCursorOverVideo) { DisplaySettings.chooseHideCursorOverVideo(true) }
+            Chip("No", !DisplaySettings.hideCursorOverVideo) { DisplaySettings.chooseHideCursorOverVideo(false) }
+        }
+        Text("Solo nelle app interne: sopra un video sparisce dopo 3 s da fermo, ricompare muovendo, cliccando o con la rotella.", color = Muted, fontSize = 11.sp)
         Text("Scorrimento e PC (KDE): ⚙ sul telefono", color = Muted, fontSize = 11.sp)
     }
 }

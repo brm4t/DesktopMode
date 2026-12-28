@@ -2,6 +2,7 @@ package it.brm4t.desktopmode.desktop
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,6 +111,46 @@ class CursorController(
         private set
     var displaySize = IntSize.Zero
         private set
+
+    /**
+     * true quando il cursore è fermo da [IDLE_MS] (niente movimenti, clic o rotella): sopra un
+     * video la plancia lo nasconde, come sul PC. I tasti della tastiera non contano.
+     */
+    var idle by mutableStateOf(false)
+        private set
+
+    /** Ultimo movimento, clic o rotella (uptimeMillis). */
+    @Volatile
+    private var lastActivity = 0L
+    @Volatile
+    private var idleScheduled = false
+
+    // Un solo controllo in coda: a ogni movimento si aggiorna solo l'ora (niente post/remove a
+    // ogni evento del mouse); quando scatta, se nel frattempo c'è stata attività si rimette in coda
+    // per il tempo che manca.
+    private val idleCheck = Runnable {
+        val left = IDLE_MS - (SystemClock.uptimeMillis() - lastActivity)
+        if (left > 0) {
+            reschedule(left)
+        } else {
+            idleScheduled = false
+            idle = true
+        }
+    }
+
+    private fun reschedule(delay: Long) {
+        handler.postDelayed(idleCheck, delay)
+    }
+
+    /** Il cursore si è mosso, ha cliccato o ha usato la rotella: torna visibile e riparte l'attesa. */
+    private fun noteActivity() {
+        lastActivity = SystemClock.uptimeMillis()
+        if (idle) idle = false
+        if (!idleScheduled) {
+            idleScheduled = true
+            reschedule(IDLE_MS)
+        }
+    }
 
     /** Impostato dal servizio di accessibilità quando è attivo. */
     var gestureBackend by mutableStateOf<InputBackend?>(null)
@@ -340,6 +381,7 @@ class CursorController(
     }
 
     fun scrollBy(delta: Offset) {
+        if (remote == null) noteActivity()
         remote?.let {
             remoteScroll += delta * BASE_SCROLL_SPEED * DisplaySettings.kdeScrollSpeed
             // Uno scatto di rotella ogni ~20 px di dito (su X11 conta solo la direzione).
@@ -385,17 +427,23 @@ class CursorController(
         pinchBackend = null
     }
 
+    // Posizione e pressione passano tutte da qui (trackpad, mouse, controller, orologio, KDE,
+    // browser…): il segno di attività sta in questi due punti e non in ogni sorgente.
     private fun updatePosition(p: Offset) {
+        noteActivity()
         position = p
         listeners.forEach { it.onCursorMoved(p) }
     }
 
     private fun updatePressed(pressed: Boolean) {
+        noteActivity()
         isPressed = pressed
         listeners.forEach { it.onPressedChanged(pressed) }
     }
 
     private companion object {
+        /** Attesa prima di nascondere il cursore fermo sopra un video. */
+        const val IDLE_MS = 3_000L
         const val BASE_POINTER_SPEED = 1.8f
         const val BASE_SCROLL_SPEED = 1.5f
         const val REMOTE_SCROLL_STEP = 20f

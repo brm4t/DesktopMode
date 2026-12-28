@@ -656,7 +656,12 @@ fun PresentationDesktop(
             }
 
             // Il cursore sta sopra a tutto (sul telefono si usano le dita); con due monitor solo dove si trova.
-            if (!touchMode && (displayId == null || cursor.displayId == displayId)) CursorOverlay(cursor)
+            // Sparisce da fermo sopra un video, ma non sulla barra o sui menu aperti sopra il video.
+            if (!touchMode && (displayId == null || cursor.displayId == displayId)) {
+                CursorOverlay(cursor) { p ->
+                    !(taskbarVisible && cursorOverBar) && !panelsOpen && controller.hidesCursorAt(screenKey, p, cursor.idle)
+                }
+            }
         }
     }
 }
