@@ -458,7 +458,10 @@ internal class DirectInputView(context: Context) : View(context) {
                 keyCode == KeyEvent.KEYCODE_META_RIGHT) &&
             it.brm4t.desktopmode.desktop.DesktopSession.presentationHost?.windowKey(event) == true
         ) return true
-        if (!systemIme && target != null &&
+        // Anche con la tastiera di Android aperta: SwiftKey consumava il Canc fisico senza
+        // cancellare niente nel nostro campo (le lettere invece passavano). onKeyPreIme riceve
+        // solo tasti fisici: il Canc della tastiera a schermo arriva dalla connessione.
+        if (target != null &&
             (keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL)
         ) {
             return physicalKey(event)
