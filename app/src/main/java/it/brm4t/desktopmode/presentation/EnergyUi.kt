@@ -284,6 +284,10 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
 
             // Per funzione: la parte di batteria di ognuna (le righe, col consumo basale, fanno il totale).
             Text("Per funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            // Tutto in carica: niente da dividere; senza questa riga la tabella restava vuota senza spiegazione.
+            if (summary.batterySeconds < 60) {
+                Text("Sempre in carica: nessun consumo misurabile in questo periodo.", color = EMuted, fontSize = 12.sp)
+            } else {
             EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true, compact = compact)
             val byTag = summary.tags.associateBy { it.tag }
             val lines = shares.entries.filter { it.key != EnergyStats.BASE_TAG && it.value.usedMah >= 0.05 }
@@ -314,6 +318,7 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                     "Consumo basale e righe sommano alla batteria usata. Solo i minuti a batteria (in carica non si misura).",
                 color = EMuted, fontSize = 11.sp,
             )
+            }
         }
 
         // Quanto si consuma in più usando ogni funzione, su tutti i dati. CPU, rete e luminosità non sono righe:
