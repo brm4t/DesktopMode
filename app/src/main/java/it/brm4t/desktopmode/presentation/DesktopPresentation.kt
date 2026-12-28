@@ -10,6 +10,13 @@ import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
@@ -77,7 +84,8 @@ class DesktopPresentation(
             setViewTreeSavedStateRegistryOwner(owner)
             // Tema scuro dell'app anche sul monitor: senza, i pochi componenti Material (slider,
             // campi, menu a tendina) prendevano i colori chiari di base.
-            setContent { DesktopModeTheme { content() } }
+            val densityDpi = scaled.resources.configuration.densityDpi
+            setContent { FixedDensity(densityDpi) { DesktopModeTheme { content() } } }
         }
         setContentView(view)
         // Una plancia per display: il cursore usa quella dello schermo su cui si trova.
@@ -89,6 +97,33 @@ class DesktopPresentation(
     }
 
     private var contentView: View? = null
+
+    /**
+     * Densità della plancia fissata a quella calcolata da [DisplayScale] all'apertura. A volte,
+     * da un momento all'altro, l'interfaccia diventava molto più piccola: con un cambio di
+     * configurazione (es. tastiera BT che si ricollega) Compose rilegge la densità e può prendere
+     * quella dichiarata dal monitor (pochi dpi) invece della nostra. Un cambio voluto della
+     * dimensione dell'interfaccia riapre comunque la Presentation, quindi qui resta costante.
+     */
+    @Composable
+    private fun FixedDensity(densityDpi: Int, content: @Composable () -> Unit) {
+        val current = LocalDensity.current
+        val config = LocalConfiguration.current
+        val ctx = LocalContext.current
+        val expected = densityDpi / 160f
+        // Diagnosi temporanea: quando e come cambia la densità che Compose riceve.
+        LaunchedEffect(current.density, config.densityDpi) {
+            if (current.density != expected || config.densityDpi != densityDpi) {
+                android.util.Log.w(
+                    "FDC-Scale",
+                    "display $displayId: compose=${current.density} config=${config.densityDpi} " +
+                        "res=${ctx.resources.displayMetrics.densityDpi} attesa=$densityDpi",
+                )
+            }
+        }
+        val fixed = remember(expected, current.fontScale) { Density(expected, current.fontScale) }
+        CompositionLocalProvider(LocalDensity provides fixed) { content() }
+    }
 
     override fun onStart() {
         super.onStart()
