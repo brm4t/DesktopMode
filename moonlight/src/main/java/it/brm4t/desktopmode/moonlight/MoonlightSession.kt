@@ -148,7 +148,16 @@ class MoonlightSession(
         if (MoonBridge.listener === this) MoonBridge.listener = null
     }
 
-    fun changeSurface(surface: Surface) = video.changeSurface(surface)
+    /**
+     * Nuova Surface (finestra ridimensionata, schermo intero). Il fotogramma completo si chiede sul
+     * thread della connessione e solo a streaming avviato: durante l'avvio o la chiusura
+     * LiRequestIdrFrame trova i mutex distrutti e il plugin va in crash (succedeva passando a
+     * schermo intero mentre si collegava: "Plugin collegato" e poi niente).
+     */
+    fun changeSurface(surface: Surface) {
+        if (!video.changeSurface(surface)) return
+        WORKER.execute { if (streaming && !stopped) runCatching { MoonBridge.nativeRequestIdr() } }
+    }
 
     // --- Input dal desktop
 

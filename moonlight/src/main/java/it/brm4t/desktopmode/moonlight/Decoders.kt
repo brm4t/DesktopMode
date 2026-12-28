@@ -36,7 +36,9 @@ object VideoCodecs {
  * nessuna coda. I dati arrivano da [MoonBridge.videoBuffer] (prima SPS/PPS/VPS, poi l'immagine).
  */
 class VideoDecoder(@Volatile private var surface: Surface) {
-    private var codec: MediaCodec? = null
+    /** Creazione del decoder e cambio di Surface arrivano da thread diversi: mai a metà uno dell'altro. */
+    private val surfaceLock = Any()
+    @Volatile private var codec: MediaCodec? = null
     private var output: Thread? = null
     @Volatile private var running = false
     private var configSent = false
@@ -56,9 +58,11 @@ class VideoDecoder(@Volatile private var surface: Surface) {
         }
         return runCatching {
             val c = MediaCodec.createByCodecName(name)
-            c.configure(mf, surface, null, 0)
-            c.start()
-            codec = c
+            synchronized(surfaceLock) {
+                c.configure(mf, surface, null, 0)
+                c.start()
+                codec = c
+            }
             configSent = false
             running = true
             output = Thread({ drain(c) }, "FDC-VideoOut").apply { start() }
@@ -70,11 +74,16 @@ class VideoDecoder(@Volatile private var surface: Surface) {
         }
     }
 
-    /** La finestra ha una Surface nuova (stessa connessione): si continua a decodificare lì. */
-    fun changeSurface(s: Surface) {
+    /**
+     * La finestra ha una Surface nuova (stessa connessione): si continua a decodificare lì.
+     * true = il decoder c'era già e serve un fotogramma completo (lo chiede la sessione: solo lei
+     * sa se la connessione è avviata; prima, moonlight-common-c va in crash).
+     */
+    fun changeSurface(s: Surface): Boolean = synchronized(surfaceLock) {
         surface = s
-        runCatching { codec?.setOutputSurface(s) }.onFailure { Log.w(TAG, "setOutputSurface non riuscito", it) }
-        runCatching { MoonBridge.nativeRequestIdr() }
+        val c = codec ?: return false
+        runCatching { c.setOutputSurface(s) }.onFailure { Log.w(TAG, "setOutputSurface non riuscito", it) }
+        true
     }
 
     fun submit(configLen: Int, totalLen: Int, frameType: Int, ptsUs: Long): Int {
@@ -129,11 +138,11 @@ class VideoDecoder(@Volatile private var surface: Surface) {
         running = false
         output?.let { runCatching { it.join(500) } }
         output = null
-        codec?.let { c ->
-            runCatching { c.stop() }
-            runCatching { c.release() }
+        val c = synchronized(surfaceLock) { codec.also { codec = null } }
+        c?.let {
+            runCatching { it.stop() }
+            runCatching { it.release() }
         }
-        codec = null
     }
 }
 
