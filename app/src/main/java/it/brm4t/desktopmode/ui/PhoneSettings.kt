@@ -204,7 +204,9 @@ internal fun PhoneSettingsDialog(onDismiss: () -> Unit) {
             // Sensibilità separate: ognuna vale solo per la sua cosa.
             Section("Sensibilità sulla TV")
             // Il puntatore è lo stesso valore di Schermi → Puntatore (trackpad, mouse, controller).
-            var speed by remember { mutableFloatStateOf(DisplaySettings.pointerSpeed) }
+            // Con la chiave: se la velocità cambia dal monitor mentre questa pagina è aperta, il cursore la
+            // segue (prima mostrava la vecchia e alla prima mossa la rimetteva).
+            var speed by remember(DisplaySettings.pointerSpeed) { mutableFloatStateOf(DisplaySettings.pointerSpeed) }
             val speeds = DisplaySettings.POINTER_SPEEDS
             LabeledSlider(
                 "Puntatore",
@@ -231,7 +233,7 @@ internal fun PhoneSettingsDialog(onDismiss: () -> Unit) {
                 color = Dim,
                 fontSize = 11.sp,
             )
-            var edge by remember { mutableFloatStateOf(DisplaySettings.edgeScroll) }
+            var edge by remember(DisplaySettings.edgeScroll) { mutableFloatStateOf(DisplaySettings.edgeScroll) }
             LabeledSlider(
                 "Larghezza del bordo",
                 if ((edge * 100).roundToInt() == 0) "Spento" else "${(edge * 100).roundToInt()}%",
@@ -469,7 +471,8 @@ private fun ControllersSection() {
 /** Slider di una sensibilità (moltiplicatore, a passi di 5%): si salva quando si lascia il cursore. */
 @Composable
 private fun SpeedSlider(title: String, initial: Float, onDone: (Float) -> Unit) {
-    var v by remember { mutableFloatStateOf(initial) }
+    // Con la chiave: segue il valore salvato se cambia da un'altra parte (es. dal monitor).
+    var v by remember(initial) { mutableFloatStateOf(initial) }
     LabeledSlider(
         title,
         "${(v * 100).roundToInt()}%",

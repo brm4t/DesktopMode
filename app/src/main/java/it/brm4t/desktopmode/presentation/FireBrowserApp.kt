@@ -385,11 +385,15 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                 modifier = Modifier.fillMaxSize(),
             )
             tab?.contextMenu?.let { element ->
-                // Il menu si apre dove sta il cursore (sul telefono, al centro della pagina).
-                val at = if (controller.touchMode) {
-                    androidx.compose.ui.geometry.Offset(pageSize.width / 3f, pageSize.height / 4f)
-                } else {
-                    DesktopSession.cursor.position - pageOrigin
+                // Il menu si apre dove sta il cursore (sul telefono, al centro della pagina). Il punto si
+                // fissa all'apertura: letta qui, la posizione del cursore (stato Compose) faceva ridisegnare
+                // tutto il browser a ogni movimento del mouse col menu aperto.
+                val at = remember(element, controller.touchMode) {
+                    if (controller.touchMode) {
+                        androidx.compose.ui.geometry.Offset(pageSize.width / 3f, pageSize.height / 4f)
+                    } else {
+                        DesktopSession.cursor.position - pageOrigin
+                    }
                 }
                 FireContextMenu(element, tab, state, controller, window, at, pageSize) { tab.contextMenu = null }
             }

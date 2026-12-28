@@ -47,7 +47,10 @@ object AiSettings {
         prefs = p
         useGpu = p.getBoolean(KEY_GPU, true)
         unloadMinutes = p.getInt(KEY_UNLOAD, 5)
-        style = Style.entries.getOrNull(p.getInt(KEY_STYLE, Style.BALANCED.ordinal)) ?: Style.BALANCED
+        // Per nome: la posizione nell'elenco cambierebbe la scelta aggiungendo o riordinando gli stili. Il
+        // numero (fino alla build del 28/12/2026) si legge ancora se il nome non c'è.
+        style = Style.entries.firstOrNull { it.name == p.getString(KEY_STYLE_NAME, null) }
+            ?: Style.entries.getOrNull(p.getInt(KEY_STYLE, Style.BALANCED.ordinal)) ?: Style.BALANCED
         instructions = p.getString(KEY_INSTRUCTIONS, "").orEmpty()
         internet = p.getBoolean(KEY_INTERNET, true)
         variant = AiVariant.entries.firstOrNull { it.name == p.getString(KEY_VARIANT, null) } ?: AiVariant.E2B
@@ -86,7 +89,7 @@ object AiSettings {
     fun chooseStyle(value: Style) {
         if (value == style) return
         style = value
-        prefs?.edit()?.putInt(KEY_STYLE, value.ordinal)?.apply()
+        prefs?.edit()?.putString(KEY_STYLE_NAME, value.name)?.remove(KEY_STYLE)?.apply()
         AiEngine.configChanged()
     }
 
@@ -126,12 +129,13 @@ object AiSettings {
     private const val KEY_GPU = "ai_gpu"
     private const val KEY_UNLOAD = "ai_unload_minutes"
     private const val KEY_STYLE = "ai_style"
+    private const val KEY_STYLE_NAME = "ai_style_name"
     private const val KEY_INSTRUCTIONS = "ai_instructions"
     private const val KEY_INTERNET = "ai_internet"
     private const val KEY_VARIANT = "ai_variant"
-    private const val KEY_ENGINE_ACTIVE = "ai_engine_active"
+    const val KEY_ENGINE_ACTIVE = "ai_engine_active"
     private const val KEY_CHAT = "ai_chat"
-    private const val KEY_CURRENT = "ai_chat_current"
+    const val KEY_CURRENT = "ai_chat_current"
     const val MAX_INSTRUCTIONS = 600
 }
 

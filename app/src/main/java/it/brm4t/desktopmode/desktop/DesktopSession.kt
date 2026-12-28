@@ -351,7 +351,7 @@ object DesktopSession {
 
     private const val MEDIA_STOP_DELAY_MS = 3_000L
 
-    private const val KEY_PHONE_DESKTOP = "phone_desktop"
+    const val KEY_PHONE_DESKTOP = "phone_desktop"
 
     /**
      * Torna al mirroring: lo schermo esterno duplica il telefono quando non ha
@@ -569,7 +569,7 @@ object DesktopSession {
         prefs?.edit()?.putFloat(KEY_BATTERY_CAPACITY, mah)?.apply()
     }
 
-    private const val KEY_BATTERY_CAPACITY = "battery_capacity_mah"
+    const val KEY_BATTERY_CAPACITY = "battery_capacity_mah"
 
     // --- FireBrowser: motore di ricerca e tema dei siti ---
 

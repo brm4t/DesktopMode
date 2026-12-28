@@ -127,7 +127,17 @@ object FireDownloads {
         val request = WebRequest.Builder(url).apply { referrer?.takeIf { it.startsWith("http") }?.let { referrer(it) } }.build()
         val flags = if (private) GeckoWebExecutor.FETCH_FLAGS_PRIVATE else GeckoWebExecutor.FETCH_FLAGS_NONE
         FireEngine.executor(app).fetch(request, flags).accept(
-            { response -> if (response != null) save(app, response) },
+            { response ->
+                when {
+                    response == null -> Unit
+                    // Un 403/404 ha come corpo una pagina HTML: salvata come "foto.jpg" sembrava un file rotto.
+                    response.statusCode !in 200..299 -> {
+                        runCatching { response.body?.close() }
+                        Toast.makeText(app, "Impossibile scaricare il file (errore ${response.statusCode})", Toast.LENGTH_SHORT).show()
+                    }
+                    else -> save(app, response)
+                }
+            },
             { e ->
                 Log.w(TAG, "Impossibile scaricare $url", e)
                 Toast.makeText(app, "Impossibile scaricare il file", Toast.LENGTH_SHORT).show()

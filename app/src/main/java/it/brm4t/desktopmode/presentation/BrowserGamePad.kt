@@ -348,6 +348,14 @@ class BrowserGamePad(internal val tab: FireTab) : InternalGame {
     fun exit() = tab.setGameMode(false)
 
     fun releaseAll() {
+        // Anche il joystick graduato: azzerando solo i tasti, il giro della modulazione restava acceso e dopo
+        // 33 ms ripremeva W/D nella pagina (cambio pagina, finestra andata dietro). Se il dito è ancora sul
+        // joystick, il prossimo movimento lo riaccende.
+        touchWasd = Offset.Zero
+        handler.removeCallbacks(pwmTick)
+        pwmTicking = false
+        accX = 0f
+        accY = 0f
         for (i in 0 until 4) {
             dpad[i] = false
             stick[i] = false

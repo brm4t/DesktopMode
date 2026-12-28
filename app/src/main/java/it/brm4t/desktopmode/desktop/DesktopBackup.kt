@@ -25,7 +25,7 @@ import java.util.zip.ZipOutputStream
  *
  * Il file è uno zip in Download con: le impostazioni (plancia e finestre, schede, segnalibri,
  * cronologia, ordine delle icone, web app, touchpad, tastiera PC, parole imparate) e i file
- * delle web app (icone), delle mini-app installate e lo sfondo.
+ * delle web app (icone), delle mini-app installate, delle piste di Curva e lo sfondo.
  *
  * NON contiene i dati del browser (accessi, cookie, password, dati salvati dalle mini-app):
  * stanno nel profilo di Gecko, e un file con dentro gli accessi a tutti i siti in Download sarebbe
@@ -42,8 +42,24 @@ object DesktopBackup {
     /** File di impostazioni che si portano sull'altro dispositivo. */
     private val PREFS = listOf("desktop", "phone_joystick", "pc_keyboard", "word_suggestions")
 
-    /** Cartelle e file (dentro filesDir) che si portano: web app, mini-app, sfondo, parole imparate. */
-    private val FILE_ROOTS = listOf("webapps", "miniapps", "wallpaper.jpg", "suggest_user.tsv")
+    /**
+     * Cartelle e file (dentro filesDir) che si portano: web app, mini-app, sfondo, parole imparate e piste di
+     * Curva aggiunte da file (senza, all'importazione la pista scelta spariva e i suoi record restavano orfani).
+     */
+    private val FILE_ROOTS = listOf("webapps", "miniapps", "wallpaper.jpg", "suggest_user.tsv", "curva_piste")
+
+    /**
+     * Chiavi del file "desktop" che descrivono questo dispositivo e non le scelte dell'utente: non si esportano
+     * e all'importazione restano quelle di qui. Modello AI in memoria (importato faceva credere a una chiusura
+     * per mancanza di memoria), capacità della batteria, desktop aperto sul telefono, chat aperta (le chat
+     * non sono nel backup).
+     */
+    internal val LOCAL_KEYS = setOf(
+        it.brm4t.desktopmode.ai.AiSettings.KEY_ENGINE_ACTIVE,
+        it.brm4t.desktopmode.ai.AiSettings.KEY_CURRENT,
+        DesktopSession.KEY_BATTERY_CAPACITY,
+        DesktopSession.KEY_PHONE_DESKTOP,
+    )
 
     /** Oltre questa dimensione (non compressa) un file del backup è sospetto: si ferma l'importazione. */
     private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
@@ -81,7 +97,8 @@ object DesktopBackup {
         ZipOutputStream(out.buffered()).use { zip ->
             val prefs = JSONObject()
             PREFS.forEach { name ->
-                prefs.put(name, prefsToJson(context.getSharedPreferences(name, Context.MODE_PRIVATE).all))
+                val all = context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+                prefs.put(name, prefsToJson(if (name == "desktop") all - LOCAL_KEYS else all))
             }
             val manifest = JSONObject()
                 .put("version", VERSION)
@@ -173,8 +190,13 @@ object DesktopBackup {
                 DesktopSession.saveFrozen = true
                 PREFS.forEach { name ->
                     val values = prefs.optJSONObject(name) ?: return@forEach
-                    val editor = app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
-                    values.keys().forEach { key -> putTyped(editor, key, values.getJSONObject(key)) }
+                    val sp = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+                    // Le chiavi di questo dispositivo restano com'erano (anche da backup vecchi che le hanno).
+                    val local = if (name == "desktop") LOCAL_KEYS else emptySet()
+                    val keep = sp.all.filterKeys { it in local }
+                    val editor = sp.edit().clear()
+                    values.keys().forEach { key -> if (key !in local) putTyped(editor, key, values.getJSONObject(key)) }
+                    putTyped(editor, prefsToJson(keep))
                     editor.commit()
                 }
                 FILE_ROOTS.forEach { root ->
@@ -204,6 +226,11 @@ object DesktopBackup {
             out.write(buf, 0, n)
         }
         return out.toByteArray()
+    }
+
+    /** Rimette tutte le voci di un oggetto fatto da [prefsToJson]. */
+    private fun putTyped(editor: SharedPreferences.Editor, all: JSONObject) {
+        all.keys().forEach { key -> putTyped(editor, key, all.getJSONObject(key)) }
     }
 
     internal fun putTyped(editor: SharedPreferences.Editor, key: String, o: JSONObject) {

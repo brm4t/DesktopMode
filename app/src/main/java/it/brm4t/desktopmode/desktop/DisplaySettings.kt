@@ -338,18 +338,20 @@ object DisplaySettings {
         pointerStyle = runCatching { PointerStyle.valueOf(p.getString(KEY_POINTER_STYLE, null) ?: "") }
             .getOrDefault(PointerStyle.CLASSIC)
         pointerColor = p.getInt(KEY_POINTER_COLOR, 0xFFFFFFFF.toInt())
-        pointerSpeed = p.getFloat(KEY_POINTER_SPEED, 1f)
+        // Velocità dentro gli stessi limiti degli slider (come fanno le choose*): un backup vecchio o
+        // modificato a mano poteva portare valori fuori scala.
+        pointerSpeed = p.getFloat(KEY_POINTER_SPEED, 1f).coerceIn(POINTER_SPEEDS.first(), POINTER_SPEEDS.last())
         hideCursorOverVideo = p.getBoolean(KEY_HIDE_CURSOR_OVER_VIDEO, true)
-        scrollSpeed = p.getFloat(KEY_SCROLL_SPEED, 1f)
+        scrollSpeed = p.getFloat(KEY_SCROLL_SPEED, 1f).coerceIn(MIN_SPEED, MAX_SPEED)
         // Prima il PC usava la velocità del puntatore: si parte da quella, poi è indipendente.
-        kdePointerSpeed = p.getFloat(KEY_KDE_POINTER_SPEED, pointerSpeed)
-        kdeScrollSpeed = p.getFloat(KEY_KDE_SCROLL_SPEED, 1f)
-        edgeScroll = p.getFloat(KEY_EDGE_SCROLL, DEFAULT_EDGE_SCROLL)
-        edgeScrollSpeed = p.getFloat(KEY_EDGE_SCROLL_SPEED, 1f)
-        wearGyroSpeed = p.getFloat(KEY_WEAR_GYRO_SPEED, 1f)
+        kdePointerSpeed = p.getFloat(KEY_KDE_POINTER_SPEED, pointerSpeed).coerceIn(MIN_SPEED, MAX_SPEED)
+        kdeScrollSpeed = p.getFloat(KEY_KDE_SCROLL_SPEED, 1f).coerceIn(MIN_SPEED, MAX_SPEED)
+        edgeScroll = p.getFloat(KEY_EDGE_SCROLL, DEFAULT_EDGE_SCROLL).coerceIn(0f, MAX_EDGE_SCROLL)
+        edgeScrollSpeed = p.getFloat(KEY_EDGE_SCROLL_SPEED, 1f).coerceIn(MIN_SPEED, MAX_SPEED)
+        wearGyroSpeed = p.getFloat(KEY_WEAR_GYRO_SPEED, 1f).coerceIn(MIN_SPEED, MAX_SPEED)
         phonePointerEnabled = p.getBoolean(KEY_PHONE_POINTER_ENABLED, false)
         phonePointerOn = p.getBoolean(KEY_PHONE_POINTER_ON, false)
-        phoneGyroSpeed = p.getFloat(KEY_PHONE_GYRO_SPEED, 1f)
+        phoneGyroSpeed = p.getFloat(KEY_PHONE_GYRO_SPEED, 1f).coerceIn(MIN_SPEED, MAX_SPEED)
         // Prima c'era una scelta sola (Spento / Solo desktop / App e desktop): la si traduce.
         val old = p.getString(KEY_GLASS_MODE, null)
         desktopGlass = p.getBoolean(KEY_DESKTOP_GLASS, old != "OFF")

@@ -30,6 +30,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -95,6 +97,15 @@ object EnergyRecorder {
     /** Righe non ancora scritte (le tocca solo il thread principale). */
     private val pending = mutableListOf<EnergyRow>()
 
+    /**
+     * Minuto in corso: il giro, "Aggiorna" e "Cancella dati" uno alla volta. [closeMinute] legge [base] e poi
+     * si sospende su [readCounters]: se intanto partiva l'altro, chiudevano lo stesso minuto dallo stesso
+     * contatore (mAh contati due volte), o una cancellazione veniva seguita dalla riga del minuto a metà.
+     */
+    private val minuteLock = Mutex()
+    /** File: le scritture in coda di [flush] e la cancellazione di [clear] non si accavallano. */
+    private val fileLock = Mutex()
+
     /** Da MainActivity.onCreate: avvia (o no) secondo l'interruttore. Si può chiamare più volte. */
     fun start(context: Context) {
         if (app == null) {
@@ -139,7 +150,7 @@ object EnergyRecorder {
         lastTick = SystemClock.elapsedRealtime()
         while (true) {
             delay(TICK_MS)
-            tick(ctx)
+            minuteLock.withLock { tick(ctx) }
         }
     }
 
@@ -272,13 +283,15 @@ object EnergyRecorder {
     fun refreshNow() {
         val ctx = app ?: return
         scope.launch {
-            if (job != null && base != null) {
-                val now = SystemClock.elapsedRealtime()
-                val gap = now - lastTick
-                val tags = if (gap <= MAX_GAP_MS && inUse(ctx)) currentTags(ctx) else null
-                if (tags != null) {
-                    lastTick = now
-                    record(ctx, now, gap, tags, MIN_REFRESH_SEC * 1000L)
+            minuteLock.withLock {
+                if (job != null && base != null) {
+                    val now = SystemClock.elapsedRealtime()
+                    val gap = now - lastTick
+                    val tags = if (gap <= MAX_GAP_MS && inUse(ctx)) currentTags(ctx) else null
+                    if (tags != null) {
+                        lastTick = now
+                        record(ctx, now, gap, tags, MIN_REFRESH_SEC * 1000L)
+                    }
                 }
             }
             revision++
@@ -496,14 +509,18 @@ object EnergyRecorder {
         if (pending.isEmpty()) return
         val rows = pending.toList()
         pending.clear()
+        // Main.immediate: la coroutine chiede subito fileLock, quindi una [clear] successiva aspetta questa
+        // scrittura e poi cancella (prima poteva arrivare dopo e ricreare il file).
         scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val d = dir(ctx).apply { mkdirs() }
-                    rows.groupBy { dayName(it.startMs) }.forEach { (name, list) ->
-                        File(d, name).appendText(list.joinToString("") { it.encode() + "\n" })
-                    }
-                }.onFailure { Log.w(TAG, "Scrittura non riuscita", it) }
+            fileLock.withLock {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val d = dir(ctx).apply { mkdirs() }
+                        rows.groupBy { dayName(it.startMs) }.forEach { (name, list) ->
+                            File(d, name).appendText(list.joinToString("") { it.encode() + "\n" })
+                        }
+                    }.onFailure { Log.w(TAG, "Scrittura non riuscita", it) }
+                }
             }
             revision++
         }
@@ -519,6 +536,8 @@ object EnergyRecorder {
     internal suspend fun load(context: Context): List<EnergyRow> {
         val inMemory = withContext(Dispatchers.Main) { pending.toList() }
         return withContext(Dispatchers.IO) {
+            // Anche qui e non solo all'avvio: col processo vivo per giorni i file vecchi entravano nei conti.
+            cleanup(context.applicationContext)
             val saved = dir(context.applicationContext).listFiles()?.sortedBy { it.name }?.flatMap { f ->
                 runCatching { f.readLines().mapNotNull(EnergyRow::decode) }.getOrDefault(emptyList())
             }.orEmpty()
@@ -529,10 +548,14 @@ object EnergyRecorder {
     /** Cancella tutto (anche il minuto in corso). */
     suspend fun clear(context: Context) {
         withContext(Dispatchers.Main) {
-            pending.clear()
-            resetMinute()
+            minuteLock.withLock {
+                pending.clear()
+                resetMinute()
+            }
         }
-        withContext(Dispatchers.IO) { dir(context.applicationContext).deleteRecursively() }
+        fileLock.withLock {
+            withContext(Dispatchers.IO) { dir(context.applicationContext).deleteRecursively() }
+        }
         revision++
     }
 

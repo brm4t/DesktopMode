@@ -105,6 +105,7 @@ object FireEngine {
             .apply {
                 val density = desktopDensity(context)
                 runtimeDensity = density
+                startedAuto = it.brm4t.desktopmode.desktop.DesktopSession.browserDensity <= 0f
                 displayDensityOverride(density)
             }
             .build(),
@@ -177,6 +178,13 @@ object FireEngine {
 
     /** Densità del motore già avviato (null = non ancora partito): per le Impostazioni. */
     val activeDensity: Float? get() = runtimeDensity
+
+    /**
+     * Il motore è partito con la densità "Automatica": per le Impostazioni, che prima lo ricavavano da una
+     * variabile della finestra e riaprendola perdevano l'avviso di riavvio.
+     */
+    var startedAuto = false
+        private set
 
     /** Larghezza in px CSS di una pagina a schermo intero su [display] con la densità [density]. */
     fun pageCssWidth(display: android.view.Display, density: Float): Int =
@@ -326,6 +334,12 @@ class FireTab(val id: Int, val session: GeckoSession) {
     var progress by androidx.compose.runtime.mutableIntStateOf(100)
     /** Finestra di dialogo della pagina (menu a tendina, conferme, file, permessi…) in attesa di risposta. */
     var dialog by mutableStateOf<FireDialog?>(null)
+    /**
+     * Finestre arrivate mentre [dialog] era aperta, da mostrare dopo. Prima la nuova annullava la vecchia: per
+     * una domanda di permesso annullare vuol dire "Blocca", e con due permessi chiesti insieme (posizione e
+     * notifiche) il primo veniva negato senza che l'utente lo vedesse.
+     */
+    internal val dialogQueue = ArrayDeque<() -> Unit>()
     /** Menu del tasto destro aperto su un link/immagine. */
     var contextMenu by mutableStateOf<GeckoSession.ContentDelegate.ContextElement?>(null)
     /** Scheda scaricata dalla memoria (sessione chiusa): si riapre dallo stato salvato quando la si guarda. */
@@ -410,7 +424,8 @@ class FireTab(val id: Int, val session: GeckoSession) {
         // modalità gioco lo togliamo (quel tasto sta solo nel pad).
         if (!on) forcedFullscreen = false
         if (on) gameModeShown++ else gamePad.releaseAll()
-        if (remember) DesktopSession.setSiteGameMode(host, on)
+        // In una finestra privata non si ricorda niente del sito.
+        if (remember && !session.settings.usePrivateMode) DesktopSession.setSiteGameMode(host, on)
     }
 
     /**
@@ -567,6 +582,18 @@ class FireState(
         pauseHandler.postDelayed(pause, PAUSE_AFTER_MS)
     }
 
+    /**
+     * Scheda chiusa: il timer di pausa si toglie e la musica si dà per finita. Chiusa la sessione Gecko non
+     * manda più lo stop, e con [FireTab.mediaPlaying] rimasto true il timer si riprogrammava ogni minuto per
+     * sempre, tenendo in memoria scheda, sessione e finestra.
+     */
+    private fun stopPauseTimer(tab: FireTab) {
+        tab.pendingPause?.let { pauseHandler.removeCallbacks(it) }
+        tab.pendingPause = null
+        tab.mediaPlaying = false
+        tab.clearMedia()
+    }
+
     /** Le schede non viste da un po' (e mute) chiudono la sessione Gecko: meno memoria, meno chiusure da Android. */
     private fun unloadIdleTabs() {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -648,9 +675,11 @@ class FireState(
     }
 
     fun close(tab: FireTab) {
+        tab.dialogQueue.clear()
         tab.dialog?.cancel()
         val index = tabs.indexOf(tab)
         tabs.remove(tab)
+        stopPauseTimer(tab)
         runCatching { tab.session.close() }
         if (active === tab) active = tabs.getOrNull(index.coerceAtMost(tabs.lastIndex))
         controller.stateChanged()
@@ -718,7 +747,11 @@ class FireState(
 
     fun closeAll() {
         mainHandler.removeCallbacks(unloadTicker)
-        tabs.forEach { it.dialog?.cancel() }
+        tabs.forEach {
+            it.dialogQueue.clear()
+            it.dialog?.cancel()
+            stopPauseTimer(it)
+        }
         tabs.toList().forEach { runCatching { it.session.close() } }
         tabs.clear()
         active = null
@@ -733,7 +766,8 @@ class FireState(
             else -> 1f
         }
         tab.zoom = next
-        DesktopSession.setSiteZoom(tab.host, next)
+        // In una finestra privata lo zoom vale solo per la scheda: il sito non deve restare nelle preferenze.
+        if (!private) DesktopSession.setSiteZoom(tab.host, next)
         tab.sendZoom()
     }
 
@@ -777,18 +811,43 @@ class FireState(
         make: (GeckoResult<GeckoSession.PromptDelegate.PromptResponse>) -> FireDialog,
     ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
         val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
-        tab.dialog?.cancel()
         val dialog = make(result)
-        dialog.onFinished = { if (tab.dialog === dialog) tab.dialog = null }
+        var dismissed = false
         prompt.setDelegate(object : GeckoSession.PromptDelegate.PromptInstanceDelegate {
             override fun onPromptDismiss(prompt: GeckoSession.PromptDelegate.BasePrompt) {
-                if (tab.dialog === dialog) tab.dialog = null
+                dismissed = true
+                if (tab.dialog === dialog) {
+                    tab.dialog = null
+                    showQueuedDialog(tab)
+                }
             }
         })
+        // Una nuova richiesta della pagina sostituisce la sua precedente, ma non una domanda di permesso
+        // (annullarla = negarlo): quella resta e la richiesta aspetta il suo turno.
+        tab.dialog?.takeIf { it !is PermissionDialog }?.cancel()
+        // Annullando, può essere comparsa una finestra in coda: anche in quel caso si aspetta.
+        if (tab.dialog != null) tab.dialogQueue.addLast { if (!dismissed) showDialog(tab, dialog) } else showDialog(tab, dialog)
+        return result
+    }
+
+    /** Mostra [dialog] sopra la pagina; quando si chiude passa alla prossima in coda. */
+    private fun showDialog(tab: FireTab, dialog: FireDialog) {
+        dialog.onFinished = {
+            if (tab.dialog === dialog) {
+                tab.dialog = null
+                showQueuedDialog(tab)
+            }
+        }
         tab.dialog = dialog
         // Una richiesta su una scheda nascosta: la portiamo davanti, altrimenti la pagina resta bloccata.
         if (active !== tab && tab in tabs) active = tab
-        return result
+    }
+
+    private fun showQueuedDialog(tab: FireTab) {
+        while (tab.dialog == null) {
+            val next = tab.dialogQueue.removeFirstOrNull() ?: return
+            next()
+        }
     }
 
     /**
@@ -866,11 +925,9 @@ class FireState(
 
     /** Domanda Sì/No sopra la pagina (permessi). */
     private fun askUser(tab: FireTab, title: String, message: String, onAnswer: (Boolean) -> Unit) {
-        tab.dialog?.cancel()
         val dialog = PermissionDialog(title, message, onAnswer)
-        dialog.onFinished = { if (tab.dialog === dialog) tab.dialog = null }
-        tab.dialog = dialog
-        if (active !== tab && tab in tabs) active = tab
+        // Con un'altra finestra aperta si mette in coda (prima la annullava: un permesso negato da solo).
+        if (tab.dialog != null) tab.dialogQueue.addLast { showDialog(tab, dialog) } else showDialog(tab, dialog)
     }
 
     // --- Cerca nella pagina (Gecko evidenzia tutte le occorrenze) ---

@@ -33,7 +33,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -186,7 +185,7 @@ private fun DesktopPage(controller: PresentationController) {
                 Chip("Schermo 2", ScreenLayout.wallpaperOn == ScreenChoice.SECOND) { ScreenLayout.updateWallpaperOn(ScreenChoice.SECOND) }
                 Chip("Entrambi", ScreenLayout.wallpaperOn == ScreenChoice.BOTH) { ScreenLayout.updateWallpaperOn(ScreenChoice.BOTH) }
             }
-            Chip("Rimuovi (nero)", selected = false) { DesktopWallpaper.clear(context) }
+            Chip("Rimuovi la foto", selected = false) { DesktopWallpaper.clear(context) }
         } else {
             Chip("Apri le foto", selected = false) {
                 val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
@@ -272,7 +271,6 @@ private const val TABLET_LAYOUT_CSS_WIDTH = 1100
 private fun BrowserDensitySettings(controller: PresentationController) {
     val context = LocalContext.current
     var chosen by remember { mutableFloatStateOf(it.brm4t.desktopmode.desktop.DesktopSession.browserDensity) }
-    var changed by remember { mutableStateOf(false) }
     Column(
         Modifier
             .fillMaxWidth()
@@ -293,7 +291,6 @@ private fun BrowserDensitySettings(controller: PresentationController) {
             BROWSER_DENSITIES.forEach { (value, label) ->
                 Chip(label, kotlin.math.abs(chosen - value) < 0.01f) {
                     chosen = value
-                    changed = true
                     it.brm4t.desktopmode.desktop.DesktopSession.browserDensity = value
                 }
             }
@@ -310,9 +307,11 @@ private fun BrowserDensitySettings(controller: PresentationController) {
                 Text("$label: pagine larghe $css px$note", color = Muted, fontSize = 12.sp)
             }
         }
-        // Il motore è già partito con un'altra densità: serve riavviare.
+        // Il motore è già partito con un'altra densità: serve riavviare. Per "Automatica" conta come è
+        // partito (deciso dal motore, non da questa finestra: riaprendola l'avviso spariva).
         val active = FireEngine.activeDensity
-        val needsRestart = active != null && (if (chosen > 0f) kotlin.math.abs(chosen - active) > 0.01f else changed)
+        val needsRestart = active != null &&
+            (if (chosen > 0f) kotlin.math.abs(chosen - active) > 0.01f else !FireEngine.startedAuto)
         if (needsRestart) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Il browser è già aperto: la scelta vale dal riavvio.", color = Color(0xFFE6E8EC), fontSize = 12.sp)

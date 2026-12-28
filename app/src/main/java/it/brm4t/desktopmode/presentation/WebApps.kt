@@ -210,7 +210,18 @@ object WebApps {
         return baseDomain(host) == baseDomain(app.scopeHost.lowercase())
     }
 
-    private fun baseDomain(host: String): String = host.split('.').takeLast(2).joinToString(".")
+    /**
+     * Dominio del sito: le ultime due parti, tre con i suffissi di paese a due livelli (bbc.co.uk,
+     * abc.net.au): con due sole, per una web app su bbc.co.uk qualunque *.co.uk era "stesso sito".
+     */
+    private fun baseDomain(host: String): String {
+        val parts = host.split('.')
+        val twoLevel = parts.size >= 3 && parts.last().length == 2 && parts[parts.size - 2] in SECOND_LEVEL
+        return parts.takeLast(if (twoLevel) 3 else 2).joinToString(".")
+    }
+
+    /** Secondi livelli usati sotto i domini di paese (co.uk, com.au, ne.jp…). */
+    private val SECOND_LEVEL = setOf("co", "com", "net", "org", "gov", "edu", "ac", "ne", "or", "go", "gob", "nic", "mil")
 
     private val AUTH_HOSTS = setOf(
         "accounts.google.com", "accounts.youtube.com", "login.microsoftonline.com", "login.live.com",

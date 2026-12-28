@@ -123,6 +123,8 @@ object PhoneStatus {
     private val scope = kotlinx.coroutines.MainScope()
     /** Ultima lettura con Shizuku (dumpsys thermalservice: costosa, si fa di rado). */
     private var lastThermalRead = 0L
+    /** La corrente del telefono è in µA (visto almeno un valore oltre 20000). */
+    private var currentInMicroAmps = false
 
     /** [forceThermal] = rilegge subito anche le temperature con Shizuku (tasto Aggiorna di Attività). */
     suspend fun refresh(context: Context, forceThermal: Boolean = false) {
@@ -134,8 +136,11 @@ object PhoneStatus {
         val voltage = battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 }
         val rawCurrent = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
             ?.takeIf { it != Int.MIN_VALUE && it != 0 }
-        // Di norma in µA; alcuni produttori (anche Xiaomi) danno già mA.
-        val currentMa = rawCurrent?.let { if (abs(it) > 20_000) it / 1000 else it }
+        // Di norma in µA; alcuni produttori (anche Xiaomi) danno già mA. L'unità si capisce solo da una
+        // lettura alta (oltre 20 A non può essere mA) e poi si ricorda: decidendo lettura per lettura, sui
+        // telefoni in µA i valori sotto i 20 mA (a riposo, carica quasi finita) diventavano migliaia di mA.
+        rawCurrent?.let { if (abs(it) > 20_000) currentInMicroAmps = true }
+        val currentMa = rawCurrent?.let { if (currentInMicroAmps) it / 1000 else it }
 
         val rawLevel = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100)?.takeIf { it > 0 } ?: 100

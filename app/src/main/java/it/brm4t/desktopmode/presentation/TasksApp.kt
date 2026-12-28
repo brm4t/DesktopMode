@@ -74,11 +74,17 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     // dumpsys meminfo è pesante (circa 3 s di lavoro): lo rileggiamo ogni 20 s, la memoria ogni 5 s.
     // Solo se la plancia si vede (monitor, browser o telefono): il giro gira anche con la finestra in
     // sottofondo, e col desktop del telefono chiuso continuava a leggere (7 s di CPU al minuto il 27/12).
-    LaunchedEffect(ready) {
+    // Scheda scelta: resta finché la finestra è aperta.
+    var tab by remember { mutableIntStateOf(0) }
+    // Ridotta a icona la finestra resta composta (solo spostata fuori schermo): il giro si ferma. L'elenco
+    // delle app (dumpsys) si legge solo in Processi, l'unica scheda che lo mostra; cambiando scheda o
+    // riaprendo la finestra il giro riparte e rilegge subito.
+    LaunchedEffect(ready, tab, window.minimized) {
+        if (window.minimized) return@LaunchedEffect
         var n = 0
         while (true) {
             if (DesktopSession.presentationHost != null || DesktopSession.phoneDesktopVisible) {
-                if (n % 4 == 0) procs = if (ready) RunningApps.list() else null
+                if (n % 4 == 0 && tab == 0) procs = if (ready) RunningApps.list() else null
                 n++
                 tick++
             }
@@ -87,8 +93,6 @@ fun TasksApp(window: InternalWindow, controller: PresentationController) {
     }
     PhoneStatus.Poll()
     val memory = remember(tick) { RunningApps.systemMemory(context) }
-    // Scheda scelta: resta finché la finestra è aperta (la lettura dei dati continua in tutte).
-    var tab by remember { mutableIntStateOf(0) }
     // RAM della nostra app divisa per funzione: il processo principale si legge da dentro, quelli del
     // browser da dumpsys (con Shizuku) o, senza, quelli che Android ci lascia vedere.
     var own by remember { mutableStateOf<OwnMemory?>(null) }

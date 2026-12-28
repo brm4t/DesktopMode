@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
 import it.brm4t.desktopmode.desktop.AppMemory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * App Android in esecuzione e memoria (punto 6 del piano).
@@ -28,8 +30,14 @@ object RunningApps {
     suspend fun list(): List<Proc>? {
         val r = ShizukuShell.exec("dumpsys meminfo", 20_000) ?: return null
         if (!r.ok) return null
+        // L'uscita è di decine di KB: le regex non sul thread della schermata (chi chiama è sul main).
+        return withContext(Dispatchers.Default) { parseMeminfo(r.output) }
+    }
+
+    /** Parte pura di [list], separata per i test. */
+    internal fun parseMeminfo(output: String): List<Proc> {
         // Solo la prima sezione per processo (PSS, se c'è; altrimenti RSS).
-        val section = r.output.substringAfter("Total PSS by process:", r.output.substringAfter("Total RSS by process:", ""))
+        val section = output.substringAfter("Total PSS by process:", output.substringAfter("Total RSS by process:", ""))
             .substringBefore("\n\n")
         val seenPids = HashSet<String>()
         val byPackage = LinkedHashMap<String, HashMap<String, Long>>()

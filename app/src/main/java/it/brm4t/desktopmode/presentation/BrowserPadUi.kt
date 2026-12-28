@@ -37,7 +37,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -267,19 +269,32 @@ private fun Dpad(pad: BrowserGamePad, modifier: Modifier) {
     }
 }
 
-/** Muove il cursore a ogni fotogramma finché la levetta destra è spostata. */
+/**
+ * Muove il cursore a ogni fotogramma finché la levetta destra è spostata. Lo spostamento dipende dal tempo
+ * passato e non dal numero di fotogrammi (prima a 120 Hz andava il doppio che a 60, e rallentava a ogni
+ * calo); con la levetta ferma il giro dorme invece di chiedere fotogrammi a vuoto.
+ */
 @Composable
 private fun AimTicker(pad: BrowserGamePad, aim: () -> Offset) {
     LaunchedEffect(pad) {
         while (true) {
-            withFrameNanos { }
-            val a = aim()
-            if (a != Offset.Zero) pad.moveCursor(a * AIM_SPEED)
+            snapshotFlow { aim() }.first { it != Offset.Zero }
+            var last = withFrameNanos { it }
+            while (true) {
+                val now = withFrameNanos { it }
+                val a = aim()
+                if (a == Offset.Zero) break
+                // Massimo 50 ms: dopo un blocco lungo il cursore non deve saltare.
+                val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
+                last = now
+                pad.moveCursor(a * (AIM_SPEED * dt))
+            }
         }
     }
 }
 
-private const val AIM_SPEED = 10f
+/** Pixel al secondo a levetta in fondo: i 10 px a fotogramma di prima a 120 Hz (lo schermo del telefono di prova). */
+private const val AIM_SPEED = 1200f
 
 // ------------------------------------------------------------------ Formato WASD + tasti
 

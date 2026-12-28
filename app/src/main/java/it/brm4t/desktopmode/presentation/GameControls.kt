@@ -189,9 +189,15 @@ internal fun GamePadButton(
                     pressed = true
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     press()
-                    waitForUpOrCancellation()
-                    pressed = false
-                    release()
+                    // finally: se il pulsante sparisce col dito ancora giù (cambio di pad, Touchpad) il gesto
+                    // viene annullato con un'eccezione e il rilascio non arrivava: freccia ripetuta all'infinito
+                    // o A rimasto premuto (il movimento dopo diventava un trascinamento).
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        pressed = false
+                        release()
+                    }
                 }
             },
         contentAlignment = Alignment.Center,
