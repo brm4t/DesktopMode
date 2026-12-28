@@ -30,6 +30,16 @@ class WebShareServer private constructor(private val context: Context) : LanServ
     /** Parametri dell'audio AAC (null = audio spento). */
     @Volatile private var audioConfig: ByteArray? = null
 
+    /** Buffer scelto sul telefono ([WebBuffer.code]): lo riceve ogni pagina appena si presenta. */
+    @Volatile private var bufferMode = WebBuffer.NORMAL.code
+
+    private fun bufferMessage() = """{"t":"buf","m":"$bufferMode"}"""
+
+    fun setBuffer(code: String) {
+        bufferMode = code
+        viewers.forEach { if (it.ready) it.sendText(bufferMessage()) }
+    }
+
     class Viewer(val id: Int, private val ws: LanSocket, val tokenHash: String) {
         /** Dopo un salto (o all'inizio) si riparte solo da un fotogramma completo. */
         @Volatile var waitingKey = true
@@ -188,6 +198,7 @@ class WebShareServer private constructor(private val context: Context) : LanServ
                 if (o.optString("t") == "hello") {
                     viewer.pcm = o.optBoolean("pcm")
                     viewer.ready = true
+                    viewer.sendText(bufferMessage())
                     config?.let { viewer.sendConfig(it) }
                     audioConfig?.let { viewer.sendAudio(it) }
                     WebShare.onViewersChanged(this)

@@ -41,6 +41,7 @@ object WebShare {
     private const val KEY_RES = "video_res"
     private const val KEY_FPS = "video_fps"
     private const val KEY_QUALITY = "video_quality"
+    private const val KEY_BUFFER = "video_buffer"
 
     /** Il browser cambia misura (finestra trascinata): aspettiamo che si fermi prima di rifare lo schermo. */
     private const val RESIZE_DELAY_MS = 800L
@@ -62,6 +63,10 @@ object WebShare {
 
     /** Risoluzione massima, fps e qualità (ricordati; si cambiano anche durante la condivisione). */
     var video by mutableStateOf(WebVideoSettings())
+        private set
+
+    /** Buffer del browser (scelta sperimentale): va alla pagina, non tocca l'encoder. */
+    var buffer by mutableStateOf(WebBuffer.NORMAL)
         private set
 
     /** Quello che sta andando davvero ai browser (es. "1920×1080 · 30 fps · 6,2 Mbit/s"), null se fermo. */
@@ -159,6 +164,15 @@ object WebShare {
             fps = WebFps.entries.firstOrNull { it.name == p.getString(KEY_FPS, null) } ?: d.fps,
             quality = WebQuality.entries.firstOrNull { it.name == p.getString(KEY_QUALITY, null) } ?: d.quality,
         )
+        buffer = WebBuffer.entries.firstOrNull { it.name == p.getString(KEY_BUFFER, null) } ?: WebBuffer.NORMAL
+    }
+
+    /** Nuovo buffer: salvato e mandato subito ai browser collegati. */
+    fun changeBuffer(b: WebBuffer) {
+        if (b == buffer) return
+        buffer = b
+        prefs()?.edit()?.putString(KEY_BUFFER, b.name)?.apply()
+        server?.setBuffer(b.code)
     }
 
     /** Nuove scelte del video: salvate e, se si sta trasmettendo, applicate subito. */
@@ -201,6 +215,7 @@ object WebShare {
             return
         }
         server = s
+        s.setBuffer(buffer.code)
         code = WebShareAuth.newCode()
         refreshAddress()
         // Wi‑Fi senza risparmio energetico mentre si trasmette: altrimenti il video va a scatti.

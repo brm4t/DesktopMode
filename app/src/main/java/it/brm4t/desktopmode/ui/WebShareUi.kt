@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import it.brm4t.desktopmode.kde.KdeConnect
 import it.brm4t.desktopmode.web.H264Stream
+import it.brm4t.desktopmode.web.WebBuffer
 import it.brm4t.desktopmode.web.WebFps
 import it.brm4t.desktopmode.web.WebQuality
 import it.brm4t.desktopmode.web.WebRes
@@ -241,6 +242,30 @@ private fun VideoSettings() {
             options = WebQuality.entries.map { Opt(it.label, false, true) },
             selected = v.quality.ordinal,
         ) { WebShare.changeVideo(v.copy(quality = WebQuality.entries[it])) }
+        // "Nessuno" solo senza audio: con l'audio non ci sarebbe niente da tenere allineato.
+        val buf = WebShare.buffer
+        OptionLine(
+            title = "Buffer",
+            options = WebBuffer.entries.map { Opt(it.label, it.experimental, it != WebBuffer.NONE || !WebShare.audioWanted) },
+            selected = buf.ordinal,
+        ) {
+            val b = WebBuffer.entries[it]
+            if (b != WebBuffer.NONE || !WebShare.audioWanted) WebShare.changeBuffer(b)
+        }
+        when (buf) {
+            WebBuffer.NORMAL -> Unit
+            WebBuffer.HALF -> Text(
+                "Sperimentale: video più pronto (da 50 ms), l'audio può arrivare un po' dopo le immagini",
+                color = Experimental,
+                fontSize = 11.sp,
+            )
+            WebBuffer.NONE -> Text(
+                if (WebShare.audioWanted) "Con l'audio acceso vale come «Dimezzato»"
+                else "Sperimentale: ogni fotogramma appena arriva; con il Wi‑Fi meno pulito si vedono scatti",
+                color = Experimental,
+                fontSize = 11.sp,
+            )
+        }
         // Spiegazioni sotto, solo quando servono.
         if (v.res.experimental || v.fps.experimental) {
             Text(

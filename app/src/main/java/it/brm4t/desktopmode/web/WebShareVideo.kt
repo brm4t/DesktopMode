@@ -30,6 +30,20 @@ enum class WebQuality(val label: String, val factor: Float) {
     HIGH("Alta", 2f),
 }
 
+/**
+ * Buffer del browser contro gli intoppi della rete. [code] è quello che riceve la pagina.
+ * - Normale: parte da 100 ms e sale se la rete fa intoppi; audio e video allineati.
+ * - Dimezzato: il video parte da 50 ms; l'audio resta al minimo che gli serve per non spezzarsi,
+ *   quindi può arrivare un po' dopo le immagini.
+ * - Nessuno: solo senza audio. Ogni fotogramma appena arriva (salto oltre 300 ms di ritardo):
+ *   il più reattivo, ma ogni intoppo del Wi‑Fi si vede.
+ */
+enum class WebBuffer(val label: String, val code: String, val experimental: Boolean = false) {
+    NORMAL("Normale", "normal"),
+    HALF("Dimezzato", "half", experimental = true),
+    NONE("Nessuno", "none", experimental = true),
+}
+
 data class WebVideoSettings(
     val res: WebRes = WebRes.P1080,
     val fps: WebFps = WebFps.F30,
