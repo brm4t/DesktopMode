@@ -50,6 +50,9 @@ function fireQuarter() {
 // d (dettaglio pieno), dl (dettaglio a tratto). ml = tratto col colore principale.
 export const APPS = [
   { id: 'firebrowser', label: 'FireBrowser', c: ['#FF9A4D', '#E8384F'],
+    // Nel vetro la fiamma resta arancione in ogni stile e il globo, che sta sul vetro e non sopra
+    // una forma bianca, non prende il colore scuro dei dettagli (sarebbe rosso).
+    kotlinRoles: { m: 'F', dl: 'L' },
     m: [fireQuarter()],
     dl: [circle(12, 12, 9), 'M3,12h18 M12,3c2.5,2.5 3.6,5.6 3.6,9s-1.1,6.5 -3.6,9c-2.5,-2.5 -3.6,-5.6 -3.6,-9s1.1,-6.5 3.6,-9z'] },
   { id: 'files', label: 'File', c: ['#FFD166', '#F0960E'],
@@ -356,8 +359,9 @@ function kotlinGlyphs() {
   const roles = [['s', 'S', false], ['m', 'M', false], ['t', 'T', false], ['d', 'D', false], ['dl', 'D', true]]
   const argb = (h) => `0xFF${h.slice(1)}`
   const entries = APPS.map((a) => {
+    // kotlinRoles: ruoli diversi solo per le icone di vetro (es. FireBrowser: fiamma F, globo L).
     const layers = roles.flatMap(([k, role, stroke]) => (a[k] ?? []).map((d) =>
-      `            GlyphLayer(GlyphRole.${role}, ${stroke}, "${d}"),`))
+      `            GlyphLayer(GlyphRole.${a.kotlinRoles?.[k] ?? role}, ${stroke}, "${d}"),`))
     return `        "${a.id}" to Glyph(\n            Color(${argb(a.c[0])}), Color(${argb(a.c[1])}),\n            listOf(\n    ${layers.join('\n    ')}\n            ),\n        ),`
   }).join('\n')
   return `package it.brm4t.desktopmode.ui

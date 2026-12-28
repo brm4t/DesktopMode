@@ -61,8 +61,13 @@ import kotlin.math.max
  * la piastra è solo velo e bordo. "Semplice" e le app senza simbolo usano l'immagine fissa.
  */
 
-/** Livello di un simbolo: S secondario, M principale, T secondario sopra M, D dettaglio. */
-internal enum class GlyphRole { S, M, T, D }
+/**
+ * Livello di un simbolo: S secondario, M principale, T secondario sopra M, D dettaglio.
+ * F = col colore dell'app in ogni stile (la fiamma del browser, che bianca non si riconosce);
+ * L = linea sul vetro e non sopra una forma bianca (il globo del browser): il colore scuro di D
+ * lì verrebbe rosso, quindi bianca in Smerigliato e azzurra negli altri.
+ */
+internal enum class GlyphRole { S, M, T, D, F, L }
 
 internal class GlyphLayer(val role: GlyphRole, val stroke: Boolean, pathData: String) {
     /** Letta alla prima icona disegnata, poi riusata da tutte. */
@@ -164,6 +169,9 @@ private fun DrawScope.drawIconShadow() {
 
 private fun white(a: Float) = Color.White.copy(alpha = a)
 
+/** Azzurro delle linee del globo del browser (Limpido e Vetro scuro). */
+private val GlobeBlue = Color(0xFF7DD3FC)
+
 private fun DrawScope.drawGlassIcon(g: Glyph, style: IconStyle, backdrop: Boolean) {
     val s = size.minDimension
     val corner = CornerRadius(s * CORNER)
@@ -225,24 +233,32 @@ private fun DrawScope.drawGlassIcon(g: Glyph, style: IconStyle, backdrop: Boolea
 private fun layerBrush(role: GlyphRole, g: Glyph, style: IconStyle): Brush {
     val (c1, c2) = g.c1 to g.c2
     fun grad(a: Color, b: Color) = Brush.linearGradient(listOf(a, b), start = Offset(3f, 3f), end = Offset(21f, 21f))
+    when (role) {
+        // In Smerigliato come M di Limpido; negli altri stili uguale a M.
+        GlyphRole.F -> return if (style == IconStyle.FROSTED) grad(lerp(c1, Color.White, 0.25f), lerp(c1, c2, 0.4f))
+            else layerBrush(GlyphRole.M, g, style)
+        GlyphRole.L -> return androidx.compose.ui.graphics.SolidColor(if (style == IconStyle.FROSTED) Color.White else GlobeBlue)
+        else -> {}
+    }
     val color: Color = when (style) {
         IconStyle.FROSTED -> when (role) {
             GlyphRole.S -> white(0.6f)
             GlyphRole.M -> Color.White
             GlyphRole.T -> white(0.75f)
             GlyphRole.D -> lerp(c2, Color.Black, 0.1f)
+            else -> Color.White
         }
         IconStyle.CLEAR -> when (role) {
             GlyphRole.S -> c1.copy(alpha = 0.55f)
             GlyphRole.M -> return grad(lerp(c1, Color.White, 0.25f), lerp(c1, c2, 0.4f))
             GlyphRole.T -> lerp(c1, Color.White, 0.5f)
-            GlyphRole.D -> Color.White
+            else -> Color.White
         }
         else -> when (role) {
             GlyphRole.S -> c1.copy(alpha = 0.5f)
             GlyphRole.M -> return grad(lerp(c1, Color.White, 0.15f), lerp(c1, c2, 0.55f))
             GlyphRole.T -> lerp(c1, Color.White, 0.45f)
-            GlyphRole.D -> Color.White
+            else -> Color.White
         }
     }
     return androidx.compose.ui.graphics.SolidColor(color)
