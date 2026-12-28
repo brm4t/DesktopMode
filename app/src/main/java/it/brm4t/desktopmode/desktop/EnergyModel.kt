@@ -2,96 +2,75 @@ package it.brm4t.desktopmode.desktop
 
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.random.Random
 
 /*
- * "Quanto usa ogni cosa" (logica pura, si prova sul PC: vedi EnergyModelTest).
+ * "Quanto usa ogni cosa" (logica pura, vedi EnergyModelTest).
  *
- * Il contatore della batteria dice solo quanto ha consumato il telefono intero in un minuto. Prima ogni
- * funzione attiva si prendeva tutto il minuto, quindi i totali per funzione non si sommavano. Qui il minuto
- * si DIVIDE: un modello fisico prevede quanto pesa ogni voce (consumo basale, schermo del telefono, CPU
- * dell'app, CPU del browser, rete, collegamento al monitor, AI…), le previsioni si riscalano perché la somma
- * sia proprio il consumo misurato, e le voci "di misura" (CPU e rete) si girano a chi le ha usate.
+ * Il contatore della batteria misura solo il telefono intero. Ogni minuto si divide tra le voci: un modello
+ * fisico (consumo basale, schermo, CPU, rete, luminosità, collegamento, AI…) prevede quanto pesa ognuna, le
+ * previsioni si riscalano sul consumo misurato e CPU, rete e luminosità passano a chi le ha usate.
  *
- * Il modello impara durante l'uso: i costi si ricalcolano da tutti i minuti registrati a ogni apertura di
- * Consumi (30 giorni sono al massimo ~43 000 righe e una ventina di voci: pochi millisecondi). Si parte da
- * valori prudenti ([PRIORS], misurati sul telefono di prova il 27/12/2026), che contano come un quarto d'ora
- * di dati: con pochi minuti la ripartizione è già sensata, con qualche ora d'uso prevalgono i dati veri.
- * I costi non possono essere negativi (prima, con browser e KDE sempre accesi insieme, a KDE usciva −2 %/ora).
+ * Impara durante l'uso: i costi si ricalcolano da tutti i minuti registrati a ogni apertura di Consumi,
+ * partendo da valori prudenti ([PRIORS]) che pesano come un quarto d'ora di dati. Costi sempre ≥ 0.
  */
 
-/** Costi imparati: mA di ogni voce quando è attiva per intero (per CPU e rete: per unità, vedi [EnergyModels]). */
+/** Costi imparati: mA di ogni voce attiva per intero (CPU, rete e luminosità: per unità). */
 internal data class EnergyModel(
     val costs: Map<String, Double>,
     /** Minuti a batteria da cui ha imparato. */
     val learnedMinutes: Double,
-    /**
-     * Per voce: peso dei dati nel calcolo (minuti × valore²), nella stessa unità del peso del valore di
-     * partenza: i due si confrontano direttamente, anche per CPU e rete che non valgono 0..1.
-     */
-    val evidence: Map<String, Double>,
-    /** Per voce: tra quali valori può stare il costo (circa al 95%); vuota se i dati sono troppo pochi. */
-    val ranges: Map<String, CostRange> = emptyMap(),
 ) {
     fun cost(key: String): Double = costs[key] ?: EnergyModels.priorOf(key)
-
-    /** I dati pesano almeno quanto il valore di partenza: il costo viene dall'uso vero. */
-    fun learned(key: String): Boolean = (evidence[key] ?: 0.0) >= EnergyModels.evidenceNeeded(key)
-
-    /** Imparata, ma il margine è più largo del costo stesso: il numero va preso con le pinze. */
-    fun uncertain(key: String): Boolean {
-        val r = ranges[key] ?: return true
-        return r.high - r.low >= cost(key)
-    }
 }
 
-/** Margine di un costo (mA). */
-internal data class CostRange(val low: Double, val high: Double)
-
-/** Parte di batteria data a una voce in un periodo. */
-internal data class EnergyShare(val usedMah: Double, val batterySeconds: Double) {
+/**
+ * Parte di batteria data a una voce in un periodo. [parts] = di cui: [EnergyModels.PART_OWN],
+ * [EnergyModels.PART_CPU], [EnergyModels.PART_NET], [EnergyModels.PART_BRIGHT] (mAh).
+ */
+internal data class EnergyShare(
+    val usedMah: Double,
+    val batterySeconds: Double,
+    val parts: Map<String, Double> = emptyMap(),
+) {
     /** mA medi della voce mentre era attiva; null se troppo poco tempo. */
     val avgMilliAmps: Double? get() = if (batterySeconds >= 60) usedMah / (batterySeconds / 3600.0) else null
+
+    /** mA medi di una parte, con la stessa base di [avgMilliAmps]. */
+    fun partMilliAmps(part: String): Double? =
+        if (batterySeconds >= 60) (parts[part] ?: 0.0) / (batterySeconds / 3600.0) else null
 }
 
 internal object EnergyModels {
-    /** Voce del consumo basale: telefono acceso con lo schermo spento e l'app ferma. */
     const val BASE = EnergyStats.BASE_TAG
-    /** Core della CPU occupati dal processo principale (plancia, app interne, AI su CPU). */
+    /** Core occupati dal processo principale (plancia, app interne, AI su CPU). */
     const val CPU_APP = "x:cpuapp"
-    /** Core della CPU occupati dai processi di GeckoView. */
+    /** Core occupati dai processi di GeckoView. */
     const val CPU_WEB = "x:cpuweb"
     /** Traffico di rete, in decine di MB al minuto. */
     const val NET = "x:net"
-    /**
-     * Luminosità dello schermo del telefono (0..1) per la parte del minuto in cui era acceso: si aggiunge al
-     * costo fisso di ogni stato del telefono e va a quello stato nella ripartizione.
-     */
+    /** Luminosità del telefono (0..1) per la parte del minuto a schermo acceso. */
     const val BRIGHT = "x:bright"
-    /** Stati del telefono con lo schermo acceso alla luminosità di sistema. */
-    private val LIT_STATES = setOf("phone", "phone:trackpad", "phone:desktop", "phone:other")
     /** CPU di GeckoView senza un'app web in primo piano (es. video in una finestra ridotta). */
     const val BROWSER_BG = "browser:bg"
 
-    /** Lo schermo del telefono spento è il riferimento: il suo costo è dentro il consumo basale. */
+    /** Di cui: costo della sola presenza della voce, CPU (con la grafica), rete, luminosità. */
+    const val PART_OWN = "own"
+    const val PART_CPU = "cpu"
+    const val PART_NET = "net"
+    const val PART_BRIGHT = "bright"
+
+    private val LIT_STATES = setOf("phone", "phone:trackpad", "phone:desktop", "phone:other")
+    /** Schermo spento = riferimento: il suo costo è nel consumo basale. */
     private const val SCREEN_REFERENCE = "phone:dark"
 
-    /**
-     * Peso dei valori di partenza, in minuti di dati. Con 30 dopo 15 ore d'uso il valore di partenza tirava
-     * ancora del 10%; con 15 basta a tenere sensate le voci viste pochi minuti.
-     */
+    /** Peso dei valori di partenza, in minuti di dati (con 30 dopo 15 ore tiravano ancora del 10%). */
     const val PRIOR_MINUTES = 15.0
-    /** Le app (e l'AI solo caricata) partono da 0 e ci restano finché i dati non dicono il contrario. */
+    /** Le app (e l'AI solo caricata) restano a 0 finché i dati non dicono il contrario. */
     private const val APP_PRIOR_MINUTES = 120.0
-    /** Blocchi per il margine d'errore: almeno 10 righe l'uno, al massimo 60 in tutto (il conto resta leggero). */
-    private const val MIN_BLOCK_ROWS = 10
-    private const val MAX_BLOCKS = 60
-    private const val MIN_BLOCKS = 6
-    private const val RESAMPLES = 80
-    /** Oltre 50 MB/min (es. scaricare il modello dell'AI) la radio non consuma di più: non si allunga la retta. */
+    /** Oltre 50 MB/min la radio non consuma di più. */
     private const val NET_CAP = 5.0
 
-    /** Valori di partenza (mA), dai minuti del CSV del 26–27/12/2026 sopra il 20% di batteria. */
+    /** Valori di partenza (mA), dal CSV del 26–27/12/2026 sopra il 20% di batteria. */
     private val PRIORS = mapOf(
         BASE to 100.0,
         "phone" to 200.0,
@@ -119,9 +98,8 @@ internal object EnergyModels {
     fun priorOf(key: String): Double = PRIORS[key] ?: 0.0
 
     /**
-     * Peso del valore di partenza di una voce. Il richiamo vale "[PRIOR_MINUTES] minuti a un valore tipico":
-     * le etichette valgono 0..1, mentre CPU e rete di solito stanno intorno a 0,3 (core, decine di MB/min);
-     * con lo stesso peso la CPU resterebbe incollata al valore di partenza e il resto finirebbe nel basale.
+     * Peso del valore di partenza: "[PRIOR_MINUTES] minuti a un valore tipico". CPU, rete e luminosità di solito
+     * valgono ~0,3 e non 1: con lo stesso peso resterebbero incollate al valore di partenza.
      */
     private fun priorWeight(key: String): Double = when {
         key == BASE -> 10.0
@@ -130,19 +108,12 @@ internal object EnergyModels {
         else -> APP_PRIOR_MINUTES
     }
 
-    /**
-     * Dati che servono perché una voce risulti imparata: quanto pesa il suo valore di partenza (per le app
-     * al massimo [PRIOR_MINUTES]: il loro peso alto serve solo a tenerle a zero). Contare i minuti non
-     * bastava: la CPU del browser, passata da 250 a 31 mA, restava segnata "di partenza".
-     */
-    internal fun evidenceNeeded(key: String): Double = priorWeight(key).coerceAtMost(PRIOR_MINUTES)
-
     /** Righe buone per imparare: a batteria, non troppo corte, sopra il 20%, con lo stato del telefono. */
     internal fun usableForFit(r: EnergyRow): Boolean =
         !r.charging && r.durSec >= 30 && (r.level < 0 || r.level >= EnergyStats.LOW_BATTERY_LEVEL) &&
             EnergyStats.hasPhoneState(r)
 
-    /** Valori delle voci in un minuto (oltre al consumo basale, che vale sempre 1). */
+    /** Valori delle voci in un minuto (il consumo basale vale sempre 1). */
     internal fun features(r: EnergyRow): Map<String, Double> {
         val out = HashMap<String, Double>()
         val ms = r.durSec * 1000.0
@@ -161,92 +132,35 @@ internal object EnergyModels {
     }
 
     /**
-     * Impara i costi da [rows]: minimi quadrati pesati sui minuti, tirati verso i valori di partenza
-     * (peso [PRIOR_MINUTES]) e con i costi ≥ 0. Si risolve a coordinate (una variabile alla volta, tagliata
-     * a zero): converge sempre perché il richiamo ai valori di partenza rende il problema strettamente convesso.
+     * Impara i costi: minimi quadrati pesati sui minuti, tirati verso i valori di partenza, costi ≥ 0.
+     * Si risolve a coordinate (una variabile alla volta, tagliata a zero): il richiamo ai valori di partenza
+     * rende il problema strettamente convesso, quindi converge sempre.
      */
     fun fit(rows: List<EnergyRow>): EnergyModel {
         val usable = spreadWebCpu(rows).filter(::usableForFit)
         val keys = (listOf(BASE) + usable.flatMap { features(it).keys }.distinct().sorted()).distinct()
         val idx = keys.withIndex().associate { (i, k) -> k to i }
         val n = keys.size
-        // Le somme si tengono a blocchi di minuti di fila: servono al margine d'errore (vedi [ranges]).
-        val blockRows = max(MIN_BLOCK_ROWS, (usable.size + MAX_BLOCKS - 1) / MAX_BLOCKS)
-        val blocks = usable.sortedBy { it.startMs }.chunked(blockRows).map { part ->
-            val s = Sums(n)
-            val x = DoubleArray(n)
-            for (r in part) {
-                x.fill(0.0)
-                x[0] = 1.0
-                for ((k, v) in features(r)) x[idx.getValue(k)] = v
-                s.addRow(x, r.durSec / 60.0, r.milliAmps)
-            }
-            s
-        }
-        val all = Sums(n).also { t -> blocks.forEach(t::add) }
-        val costs = solve(all, keys, DoubleArray(n) { priorOf(keys[it]) })
-        return EnergyModel(
-            costs = keys.withIndex().associate { (i, k) -> k to costs[i] },
-            learnedMinutes = usable.sumOf { it.durSec } / 60.0,
-            evidence = keys.withIndex().associate { (i, k) -> k to all.a[i][i] },
-            ranges = ranges(blocks, keys, n),
-        )
-    }
-
-    /** Somme dei minimi quadrati (XᵀWX e XᵀWy). */
-    private class Sums(val n: Int) {
         val a = Array(n) { DoubleArray(n) }
         val y = DoubleArray(n)
-
-        fun addRow(x: DoubleArray, w: Double, ma: Double) {
+        val x = DoubleArray(n)
+        for (r in usable) {
+            x.fill(0.0)
+            x[0] = 1.0
+            for ((k, v) in features(r)) x[idx.getValue(k)] = v
+            val w = r.durSec / 60.0
             for (i in 0 until n) {
                 if (x[i] == 0.0) continue
-                y[i] += w * x[i] * ma
+                y[i] += w * x[i] * r.milliAmps
                 for (j in 0 until n) if (x[j] != 0.0) a[i][j] += w * x[i] * x[j]
             }
         }
-
-        fun add(o: Sums) {
-            for (i in 0 until n) {
-                y[i] += o.y[i]
-                for (j in 0 until n) a[i][j] += o.a[i][j]
-            }
-        }
-    }
-
-    /**
-     * Margine dei costi: si rifà il conto [RESAMPLES] volte pescando a caso i blocchi di minuti (bootstrap)
-     * e si guarda quanto ballano i risultati. A blocchi e non a minuti sparsi perché i minuti di fila si
-     * somigliano (stessa luminosità, stesso contenuto). Ogni volta cambiano a caso anche i valori di partenza
-     * (da 0 al doppio): se due voci sono sempre accese insieme a dividerle sono solo loro, i dati da soli
-     * ballerebbero poco e il margine sembrerebbe stretto. Seme fisso: riaprendo Consumi i margini non cambiano.
-     */
-    private fun ranges(blocks: List<Sums>, keys: List<String>, n: Int): Map<String, CostRange> {
-        if (blocks.size < MIN_BLOCKS) return emptyMap()
-        val rnd = Random(1)
-        val runs = List(RESAMPLES) {
-            val s = Sums(n)
-            repeat(blocks.size) { s.add(blocks[rnd.nextInt(blocks.size)]) }
-            solve(s, keys, DoubleArray(n) { priorOf(keys[it]) * rnd.nextDouble(0.0, 2.0) })
-        }
-        return keys.withIndex().associate { (i, k) ->
-            val v = runs.map { it[i] }.sorted()
-            val cut = (RESAMPLES * 0.025).toInt()
-            k to CostRange(v[cut], v[v.size - 1 - cut])
-        }
-    }
-
-    /** Costi ≥ 0 dalle somme dei dati più il richiamo ai valori di partenza. */
-    private fun solve(sums: Sums, keys: List<String>, prior: DoubleArray): DoubleArray {
-        val n = sums.n
-        val a = Array(n) { sums.a[it].copyOf() }
-        val y = sums.y.copyOf()
+        val b = DoubleArray(n) { priorOf(keys[it]) }
         for (i in 0 until n) {
             val lam = priorWeight(keys[i])
             a[i][i] += lam
-            y[i] += lam * prior[i]
+            y[i] += lam * b[i]
         }
-        val b = prior.copyOf()
         for (sweep in 0 until 2000) {
             var change = 0.0
             for (j in 0 until n) {
@@ -258,19 +172,21 @@ internal object EnergyModels {
             }
             if (change < 1e-7) break
         }
-        return b
+        return EnergyModel(keys.withIndex().associate { (i, k) -> k to b[i] }, usable.sumOf { it.durSec } / 60.0)
     }
 
     /**
-     * Divide i mAh di [rows] tra le voci. Ogni minuto a batteria: previsione di ogni voce con [model],
-     * riscalata perché la somma sia il consumo misurato; poi CPU e rete passano a chi era attivo
-     * ([isWebApp] dice quali app girano in GeckoView). La somma delle parti è la batteria usata.
-     * I minuti in carica non contano (il consumo non si misura).
+     * Divide i mAh di [rows] tra le voci: previsione di ogni voce riscalata sul consumo misurato del minuto,
+     * poi CPU, rete e luminosità a chi era attivo ([isWebApp] = app in GeckoView). Le parti sommano alla
+     * batteria usata; ogni voce ricorda di cui (vedi [EnergyShare.parts]). I minuti in carica non contano.
      */
     fun attribute(rows: List<EnergyRow>, model: EnergyModel, isWebApp: (String) -> Boolean): Map<String, EnergyShare> {
-        val mah = HashMap<String, Double>()
+        val mah = HashMap<String, HashMap<String, Double>>()
         val sec = HashMap<String, Double>()
-        fun give(key: String, v: Double) { mah[key] = (mah[key] ?: 0.0) + v }
+        fun give(key: String, v: Double, part: String) {
+            val p = mah.getOrPut(key) { HashMap() }
+            p[part] = (p[part] ?: 0.0) + v
+        }
         for (r in spreadWebCpu(rows)) {
             if (r.charging || r.durSec <= 0) continue
             val used = r.usedUah / 1000.0
@@ -282,42 +198,39 @@ internal object EnergyModels {
             val predicted = parts.values.sum()
             // Contatore fermo (passi di 1 mAh) o salito: il minuto va tutto al consumo basale.
             if (used <= 0 || predicted <= 0) {
-                give(BASE, used)
+                give(BASE, used, PART_OWN)
                 continue
             }
             val scale = used / predicted
             for ((k, ma) in parts) {
                 val v = ma * scale
                 when (k) {
-                    CPU_APP -> split(v, cpuAppUsers(r), ::give)
+                    CPU_APP -> split(v, cpuAppUsers(r), PART_CPU, ::give)
                     CPU_WEB -> {
                         val users = r.tags.keys.filter { it.startsWith("app:") && isWebApp(it.removePrefix("app:")) }
                             .associateWith { r.share(it) }
-                        if (users.values.sum() > 0) split(v, users, ::give) else {
-                            give(BROWSER_BG, v)
+                        if (users.values.sum() > 0) split(v, users, PART_CPU, ::give) else {
+                            give(BROWSER_BG, v, PART_CPU)
                             sec[BROWSER_BG] = (sec[BROWSER_BG] ?: 0.0) + r.durSec
                         }
                     }
-                    NET -> split(v, netUsers(r, isWebApp), ::give)
-                    BRIGHT -> split(v, LIT_STATES.associateWith { r.share(it) }, ::give)
-                    else -> give(k, v)
+                    NET -> split(v, netUsers(r, isWebApp), PART_NET, ::give)
+                    BRIGHT -> split(v, LIT_STATES.associateWith { r.share(it) }, PART_BRIGHT, ::give)
+                    else -> give(k, v, PART_OWN)
                 }
             }
         }
-        return mah.mapValues { (k, v) -> EnergyShare(v, sec[k] ?: 0.0) }
+        return mah.mapValues { (k, p) -> EnergyShare(p.values.sum(), sec[k] ?: 0.0, p) }
     }
 
     /** Righe al massimo su cui si spalma un blocco di CPU del browser. */
     private const val MAX_SPREAD_ROWS = 10
 
     /**
-     * La CPU dei processi di GeckoView arriva a blocchi: Android aggiorna le statistiche per processo solo ogni
-     * tanto, e nel CSV del 28/12/2026 FireBrowser aveva 0, 0, 40 s, 0, 0, 135 s. Così il modello non la legava
-     * al consumo (costo 0). Ogni blocco si divide, in proporzione alla durata, sui minuti di fila dal blocco
-     * precedente con un'app web aperta (al massimo [MAX_SPREAD_ROWS], senza passare sopra a una pausa tra
-     * sessioni): è lì che è stata usata. I minuti senza browser restano a zero, così i dati già giusti minuto
-     * per minuto non si rovinano; senza nessun minuto col browser il blocco resta dov'è. Il totale non cambia.
-     * Solo per il modello: il CSV esportato resta com'è stato letto.
+     * La CPU di GeckoView arriva a blocchi (Android aggiorna le statistiche per processo ogni tanto: 0, 0, 40 s,
+     * 0, 0, 135 s). Ogni blocco si divide sui minuti di fila dal precedente con un'app web aperta (al massimo
+     * [MAX_SPREAD_ROWS], non oltre una pausa tra sessioni); senza minuti col browser resta dov'è. Il totale non
+     * cambia. Solo per il modello: il CSV esportato resta com'è.
      */
     internal fun spreadWebCpu(rows: List<EnergyRow>): List<EnergyRow> {
         val sorted = rows.sortedBy { it.startMs }
@@ -334,7 +247,7 @@ internal object EnergyModels {
             var given = 0L
             out[i] = out[i].copy(cpuWebMs = 0)
             targets.forEachIndexed { n, j ->
-                // L'ultimo prende il resto: la somma resta esatta nonostante gli arrotondamenti.
+                // L'ultimo prende il resto: la somma resta esatta.
                 val part = if (n == targets.lastIndex) ms - given else (ms * sorted[j].durSec / totalSec).toLong()
                 given += part
                 out[j] = out[j].copy(cpuWebMs = out[j].cpuWebMs + part)
@@ -343,7 +256,6 @@ internal object EnergyModels {
         return out
     }
 
-    /** Nel minuto c'era un'app che gira in GeckoView (il browser o una web app). */
     private fun hasWebApp(r: EnergyRow): Boolean = r.tags.keys.any { t ->
         t == "app:" + it.brm4t.desktopmode.presentation.APP_FIRE ||
             t.startsWith("app:" + it.brm4t.desktopmode.presentation.WEBAPP_PREFIX)
@@ -380,8 +292,8 @@ internal object EnergyModels {
     }
 
     /** Divide [v] secondo i pesi; senza nessuno a cui darlo va al consumo basale. */
-    private inline fun split(v: Double, weights: Map<String, Double>, give: (String, Double) -> Unit) {
+    private inline fun split(v: Double, weights: Map<String, Double>, part: String, give: (String, Double, String) -> Unit) {
         val tot = weights.values.sum()
-        if (tot <= 0) give(BASE, v) else weights.forEach { (k, w) -> give(k, v * w / tot) }
+        if (tot <= 0) give(BASE, v, part) else weights.forEach { (k, w) -> give(k, v * w / tot, part) }
     }
 }

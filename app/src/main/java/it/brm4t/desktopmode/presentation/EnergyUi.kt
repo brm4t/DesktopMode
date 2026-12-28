@@ -2,6 +2,8 @@ package it.brm4t.desktopmode.presentation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -67,6 +69,14 @@ private val QUIET_TAGS = setOf(
     "phone", "phone:trackpad", "phone:other", "phone:dark", "phone:locked", "phone:off", "ai:loaded", "monitor2",
 )
 
+/** Parti del "di cui" nell'ordine in cui si mostrano. */
+private val DETAIL_PARTS = listOf(
+    EnergyModels.PART_BRIGHT to "luminosità",
+    EnergyModels.PART_CPU to "CPU",
+    EnergyModels.PART_NET to "rete",
+    EnergyModels.PART_OWN to "proprio",
+)
+
 /** App che girano in GeckoView: la CPU del browser va a loro. */
 private fun isWebApp(appId: String) = appId == APP_FIRE || appId.startsWith(WEBAPP_PREFIX)
 
@@ -107,9 +117,8 @@ private fun pct(value: Double): String = String.format(Locale.ITALY, "%.2f%%", v
 private fun cpu(ms: Double): String = if (ms < 60_000) "${(ms / 1000).roundToInt()} s" else "%.1f min".format(ms / 60_000)
 
 /**
- * Sezione "Consumi" dell'app Attività: interruttore, totali del periodo, consumo per funzione,
- * costo aggiuntivo stimato, sessioni recenti, esporta/cancella. Dati da [EnergyRecorder].
- * [compact] = finestra stretta (telefono in verticale): pulsanti a capo e tabella con meno colonne.
+ * Sezione "Consumi" dell'app Attività: totali del periodo, per funzione, quanto consuma in più ogni
+ * funzione, sessioni, esporta/cancella. [compact] = telefono in verticale (tabella scorrevole di lato).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -122,6 +131,8 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
     var period by remember { mutableIntStateOf(0) }
     var allSessions by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    /** Voci di "Quanto consuma in più" aperte col tocco (mostrano il di cui). */
+    var openExtras by remember { mutableStateOf(emptySet<String>()) }
     var message by remember { mutableStateOf<String?>(null) }
     val revision = EnergyRecorder.revision
     var updatedAt by remember { mutableStateOf(0L) }
@@ -271,6 +282,8 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
 
             // Per funzione: la parte di batteria di ognuna (le righe, col consumo basale, fanno il totale).
             Text("Per funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+            // Telefono in verticale: tutte le colonne, scorrendo di lato.
+            Column(if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier) {
             EnergyTableRow("Funzione", "Tempo", if (pcts) "% usata" else "mAh", if (pcts) "% all'ora" else "–", "mA medi", "CPU", header = true, compact = compact)
             val byTag = summary.tags.associateBy { it.tag }
             val lines = shares.entries.filter { it.key != EnergyStats.BASE_TAG && it.value.usedMah >= 0.05 }
@@ -296,34 +309,23 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                     "–", "–", "–", compact = compact,
                 )
             }
-            if (pcts) {
-                Text(
-                    "Percentuali su una batteria di circa ${capacity.roundToInt()} mAh (stimata dal telefono). " +
-                        // In finestra stretta la colonna "% all'ora" (e la CPU) non c'è: la si vede allargandola.
-                        if (compact) "Allargando la finestra compaiono anche % all'ora e CPU."
-                        else "\"% all'ora\" = quanto scenderebbe la batteria in un'ora con quella funzione attiva.",
-                    color = EMuted, fontSize = 11.sp,
-                )
             }
             Text(
-                "Ogni minuto il consumo misurato si divide tra le funzioni attive con un modello che impara dai " +
-                    "tuoi dati (schermo, CPU, rete, collegamento): consumo basale e righe sommano alla batteria " +
-                    "usata. \"mA medi\" = quanto usa la funzione da sola mentre è attiva. Contano solo i minuti a " +
-                    "batteria: in carica (es. hub alimentato) il consumo non si può misurare.",
+                (if (pcts) "Batteria di circa ${capacity.roundToInt()} mAh. " else "") +
+                    "Consumo basale e righe sommano alla batteria usata. Solo i minuti a batteria (in carica non si misura).",
                 color = EMuted, fontSize = 11.sp,
             )
         }
 
-        // Quanto si consuma in più usando ogni funzione (su tutti i dati). Prima c'erano i costi interni del
-        // modello (CPU per core, rete, luminosità): numeri che non dicevano niente, perché quei consumi sono
-        // già dentro le app e gli schermi che li usano. Qui restano solo funzioni che si possono usare o no.
+        // Quanto si consuma in più usando ogni funzione, su tutti i dati. CPU, rete e luminosità non sono righe:
+        // sono nel "di cui" delle voci che le usano.
         Text("Quanto consuma in più ogni funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
         val extraText: (Double) -> String = { ma ->
             if (capacity > 0 && !compact) "+${pct(ma / capacity * 100)}/ora (${ma.roundToInt()} mA)" else "+${ma.roundToInt()} mA"
         }
         all.overall[EnergyStats.BASE_TAG]?.avgMilliAmps?.let { base ->
             Text(
-                "${label(EnergyStats.BASE_TAG)} (telefono acceso con lo schermo spento e niente in uso): " +
+                "${label(EnergyStats.BASE_TAG)} (schermo spento, niente in uso): " +
                     if (capacity > 0) "${pct(base / capacity * 100)}/ora (${base.roundToInt()} mA)" else "${base.roundToInt()} mA",
                 color = EText, fontSize = 12.sp,
             )
@@ -340,20 +342,32 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
         }
         extras.forEach { (key, s) ->
             val few = s.batterySeconds < FEW_DATA_MIN * 60
-            Row {
-                Text(label(key), color = if (few) EMuted else EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    extraText(s.avgMilliAmps!!) + if (few) "  ·  pochi dati" else "  ·  ${span(s.batterySeconds)}",
-                    color = if (few) EMuted else EText, fontSize = 12.sp,
-                )
+            val open = key in openExtras
+            Column(Modifier.fillMaxWidth().clickable { openExtras = if (open) openExtras - key else openExtras + key }) {
+                Row {
+                    Text(label(key), color = if (few) EMuted else EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        extraText(s.avgMilliAmps!!) + if (few) "  ·  pochi dati" else "  ·  ${span(s.batterySeconds)}",
+                        color = if (few) EMuted else EText, fontSize = 12.sp,
+                    )
+                }
+                // Toccando la voce: di cui (solo le parti di almeno 1 mA).
+                if (open) {
+                    val detail = DETAIL_PARTS.mapNotNull { (part, name) ->
+                        s.partMilliAmps(part)?.takeIf { it >= 1 }?.let { "$name ${it.roundToInt()}" }
+                    }
+                    Text(
+                        if (detail.isEmpty()) "di cui: niente di misurabile" else "di cui ${detail.joinToString(", ")} mA",
+                        color = EMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
             }
         }
         Text(
-            "Quanto scende in più la batteria mentre la funzione è attiva, rispetto a non usarla (CPU, rete, " +
-                "schermo e collegamento che usa sono già dentro). Accanto, il tempo a batteria da cui è stimato: " +
-                "più è lungo, più il numero è affidabile. " +
-                (if (model.learnedMinutes < 1) "Ancora nessun minuto a batteria: per ora sono stime di partenza."
-                else "Calcolato su ${span(model.learnedMinutes * 60)} a batteria degli ultimi ${EnergyRecorder.KEEP_DAYS} giorni."),
+            "Quanto scende in più la batteria mentre la funzione è attiva; tocca una voce per il di cui. " +
+                "Accanto, il tempo da cui è stimata. " +
+                (if (model.learnedMinutes < 1) "Per ora stime di partenza."
+                else "Su ${span(model.learnedMinutes * 60)} a batteria (ultimi ${EnergyRecorder.KEEP_DAYS} giorni)."),
             color = EMuted, fontSize = 11.sp,
         )
 
@@ -373,9 +387,7 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
                 else -> "in carica"
             }
             val temp = sum.maxTempTenths?.takeIf { it > 0 }?.let { "  ·  max ${it / 10} °C" }.orEmpty()
-            // Livello all'inizio e alla fine: si vede subito se la sessione era a batteria quasi scarica
-            // (sotto il 20% il telefono consuma molto di più per lo stesso lavoro). Il livello di una riga
-            // è quello alla fine del suo minuto: per l'inizio basta la prima.
+            // Livello all'inizio e alla fine: sotto il 20% il telefono consuma molto di più per lo stesso lavoro.
             val levels = s.first().level.let { a -> s.last().level.let { b -> if (a >= 0 && b >= 0) "  ·  batteria $a% → $b%" else "" } }
             Column {
                 Text(
@@ -418,7 +430,10 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
     }
 }
 
-/** Riga della tabella "Per funzione"; [compact] tiene solo nome, tempo, % usata e mA (ci stanno in 360 dp). */
+/**
+ * Riga della tabella "Per funzione". [compact] = dentro uno scorrimento orizzontale (telefono in verticale):
+ * il nome ha una larghezza fissa perché lo spazio non ha fine.
+ */
 @Composable
 private fun EnergyTableRow(
     name: String, time: String, used: String, hour: String, ma: String, cpu: String,
@@ -426,17 +441,11 @@ private fun EnergyTableRow(
 ) {
     val color = if (header) EMuted else EText
     val size = if (header) 11.sp else 12.sp
-    if (compact) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = color, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(time, color = color, fontSize = size, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(72.dp))
-            Text(used, color = color, fontSize = size, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(60.dp))
-            Text(ma, color = color, fontSize = size, textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(56.dp))
-        }
-        return
-    }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(name, color = color, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(
+            name, color = color, fontSize = size, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = if (compact) Modifier.width(150.dp) else Modifier.weight(1f),
+        )
         Text(time, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(84.dp))
         Text(used, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(70.dp))
         Text(hour, color = color, fontSize = size, textAlign = TextAlign.End, modifier = Modifier.width(76.dp))

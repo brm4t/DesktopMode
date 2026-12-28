@@ -49,46 +49,24 @@ class EnergyModelTest {
         assertEquals(300.0, m.cost("cast:cavo"), 25.0)
         assertEquals(400.0, m.cost(EnergyModels.CPU_APP), 40.0)
         assertEquals(900.0, m.cost("ai:busy"), 40.0)
-        assertTrue(m.learned("cast:cavo"))
         assertEquals(900.0, m.learnedMinutes, 1e-9)
     }
 
     @Test
-    fun margineIntornoAlCostoVero() {
-        val m = EnergyModels.fit(syntheticDay(11))
-        val r = m.ranges.getValue("cast:cavo")
-        assertTrue(r.low <= m.cost("cast:cavo") && m.cost("cast:cavo") <= r.high)
-        assertTrue(r.high - r.low < 60)
-        assertTrue(!m.uncertain("cast:cavo"))
-        // Stessi dati, stessi margini (seme fisso).
-        assertEquals(m.ranges, EnergyModels.fit(syntheticDay(11)).ranges)
-        // Con pochi minuti niente margine: non si finge di saperlo.
-        assertTrue(EnergyModels.fit(syntheticDay(11, minutes = 20)).ranges.isEmpty())
-    }
-
-    @Test
-    fun funzioniInseparabiliSonoIncerte() {
-        // Monitor e browser sempre accesi insieme: quanto costa ognuno dei due non si può sapere.
-        val rnd = Random(9)
-        val rows = (0 until 300).map { i ->
-            val on = (i / 20) % 2 == 0
-            val ma = 200.0 + (if (on) 60.0 else 0.0) + rnd.nextDouble(-250.0, 250.0)
-            row(i, ma.coerceAtLeast(0.0), if (on) mapOf("phone:dark" to 60, "cast:cavo" to 60, "web" to 60) else mapOf("phone:dark" to 60))
+    fun diCuiSommaAlTotaleDellaVoce() {
+        // Touchpad con luminosità e CPU, gioco con CPU: ognuno ricorda da dove arriva il suo consumo.
+        val rows = (0 until 200).map { i ->
+            row(i, 600.0, mapOf("phone:trackpad" to 60, "app:tondino" to 60, "cast:altro" to 60), cpuApp = 40_000)
+                .copy(brightness = 400)
         }
-        val m = EnergyModels.fit(rows)
-        assertTrue(m.learned("web"))
-        assertTrue(m.uncertain("web"))
-    }
-
-    @Test
-    fun cpuImparataAncheConPochiCore() {
-        // 0,3 core per 40 minuti: 12 "minuti pieni", ma i dati contano già più del valore di partenza.
-        val rows = (0 until 40).map { i ->
-            row(i, 100.0 + 30.0 * 0.3 * (i % 2 + 1), mapOf("phone:dark" to 60), cpuWeb = 9_000L * (i % 2 + 1))
-        }
-        val m = EnergyModels.fit(rows)
-        assertTrue(m.learned(EnergyModels.CPU_WEB))
-        assertTrue(!EnergyModels.fit(rows.take(5)).learned(EnergyModels.CPU_WEB))
+        val shares = EnergyModels.attribute(rows, EnergyModels.fit(rows), isWeb)
+        shares.values.forEach { assertEquals(it.usedMah, it.parts.values.sum(), 1e-6) }
+        val pad = shares.getValue("phone:trackpad")
+        assertTrue((pad.parts[EnergyModels.PART_BRIGHT] ?: 0.0) > 0)
+        val game = shares.getValue("app:tondino")
+        assertTrue((game.parts[EnergyModels.PART_CPU] ?: 0.0) > 0)
+        assertTrue(EnergyModels.PART_BRIGHT !in game.parts) // la luminosità non va alle app
+        assertEquals(setOf(EnergyModels.PART_OWN), shares.getValue("cast:altro").parts.keys)
     }
 
     @Test
