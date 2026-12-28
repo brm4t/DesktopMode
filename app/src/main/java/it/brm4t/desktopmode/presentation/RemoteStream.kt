@@ -613,7 +613,7 @@ private fun PcChooser(state: RemoteStreamState, controller: PresentationControll
             Text("A quale PC ti colleghi?", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 "Il PC deve avere Sunshine acceso. La prima volta chiede un PIN da scrivere in Sunshine. " +
-                    "Durante il gioco F11 entra ed esce dallo schermo intero.",
+                    "Durante il gioco F11 o Ctrl+Alt+Invio entrano ed escono dallo schermo intero (o il cerchio ✕ in alto).",
                 color = Muted, fontSize = 12.sp,
             )
 

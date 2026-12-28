@@ -986,8 +986,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
         // Gioco dal PC collegato: come "Tasti al PC", tutta la tastiera al PC (anche Alt+Tab e Alt+F4
         // servono nei giochi); Ctrl+Esc resta il nostro Start per uscire.
         val stream = topWindow?.state as? RemoteStreamState
-        // F11 = entra/esce dallo schermo intero (non arriva al PC).
-        if (stream != null && stream.connected && code == android.view.KeyEvent.KEYCODE_F11 &&
+        // F11 o Ctrl+Alt+Invio (come Moonlight) = entra/esce dallo schermo intero (non arrivano al PC).
+        // Ctrl+Alt+Invio perché su molte tastiere Bluetooth F11 senza Fn è un tasto multimediale.
+        val fullscreenKey = code == android.view.KeyEvent.KEYCODE_F11 ||
+            ((code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) &&
+                event.isCtrlPressed && event.isAltPressed)
+        if (stream != null && stream.connected && fullscreenKey &&
             switcherWindows == null && !panelsOpenOn(activeScreen?.key)
         ) {
             if (down && event.repeatCount == 0) stream.fullscreen = !stream.fullscreen
