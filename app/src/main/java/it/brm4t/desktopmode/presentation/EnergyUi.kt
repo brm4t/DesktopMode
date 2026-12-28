@@ -59,6 +59,9 @@ private val PERIODS = listOf("Oggi", "Ieri", "7 giorni", "30 giorni")
 /** Righe della tabella "Per funzione"; le altre finiscono sommate in fondo. */
 private const val MAX_LINES = 15
 
+/** Sotto tanti minuti a batteria con la funzione attiva il suo consumo in più è segnato "pochi dati". */
+private const val FEW_DATA_MIN = 15
+
 /** Etichette tecniche, utili nei conti ma non nella descrizione di una sessione. */
 private val QUIET_TAGS = setOf(
     "phone", "phone:trackpad", "phone:other", "phone:dark", "phone:locked", "phone:off", "ai:loaded", "monitor2",
@@ -72,6 +75,8 @@ private class EnergyData(
     val rows: List<EnergyRow>,
     val model: EnergyModel,
     val sessions: List<Pair<List<EnergyRow>, EnergySummary>>,
+    /** Ripartizione su tutti i dati: quanto usa ogni funzione mentre è attiva, al netto del resto. */
+    val overall: Map<String, EnergyShare>,
 )
 
 /** I conti del periodo scelto. */
@@ -127,11 +132,13 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
         val rows = EnergyRecorder.load(context)
         // I conti fuori dal thread della schermata: con 30 giorni di righe la bloccherebbero.
         data = withContext(Dispatchers.Default) {
+            // Il modello impara da tutti i dati (più ce ne sono meglio è); la tabella è del periodo scelto.
+            val model = EnergyModels.fit(rows)
             EnergyData(
                 rows,
-                // Il modello impara da tutti i dati (più ce ne sono meglio è); la ripartizione è del periodo scelto.
-                EnergyModels.fit(rows),
+                model,
                 EnergyStats.sessions(rows).takeLast(30).reversed().map { it to EnergyStats.summarize(it) },
+                EnergyModels.attribute(rows, model, ::isWebApp),
             )
         }
         updatedAt = System.currentTimeMillis()
@@ -307,41 +314,46 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
             )
         }
 
-        // Costi imparati dal modello (su tutti i dati): quanto pesa ogni cosa quando è attiva.
-        Text("Quanto costa ogni cosa (impara dall'uso)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
-        val costText: (Double) -> String = { ma ->
-            if (capacity > 0) "${pct(ma / capacity * 100)}/ora (${ma.roundToInt()} mA)" else "${ma.roundToInt()} mA"
+        // Quanto si consuma in più usando ogni funzione (su tutti i dati). Prima c'erano i costi interni del
+        // modello (CPU per core, rete, luminosità): numeri che non dicevano niente, perché quei consumi sono
+        // già dentro le app e gli schermi che li usano. Qui restano solo funzioni che si possono usare o no.
+        Text("Quanto consuma in più ogni funzione", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+        val extraText: (Double) -> String = { ma ->
+            if (capacity > 0 && !compact) "+${pct(ma / capacity * 100)}/ora (${ma.roundToInt()} mA)" else "+${ma.roundToInt()} mA"
         }
-        // Prima il consumo basale, poi dalla voce più cara; le app senza un costo proprio (sotto 5 mA) non
-        // si elencano: quello che usano passa da CPU e rete.
-        val costs = model.costs.entries.filter { (k, v) -> k == EnergyStats.BASE_TAG || v >= 5 || !k.startsWith("app:") }
-            .sortedWith(compareBy<Map.Entry<String, Double>> { it.key != EnergyStats.BASE_TAG }.thenByDescending { it.value })
-        costs.forEach { (key, ma) ->
-            val learned = model.learned(key)
-            val range = model.ranges[key]
-            val note = when {
-                !learned -> "  ·  di partenza"
-                range == null -> ""
-                else -> "  ·  ${range.low.roundToInt()}–${range.high.roundToInt()} mA" + if (model.uncertain(key)) " (incerto)" else ""
-            }
-            val sure = learned && !model.uncertain(key)
+        all.overall[EnergyStats.BASE_TAG]?.avgMilliAmps?.let { base ->
+            Text(
+                "${label(EnergyStats.BASE_TAG)} (telefono acceso con lo schermo spento e niente in uso): " +
+                    if (capacity > 0) "${pct(base / capacity * 100)}/ora (${base.roundToInt()} mA)" else "${base.roundToInt()} mA",
+                color = EText, fontSize = 12.sp,
+            )
+        }
+        // Dalla più cara; quelle viste poco (meno di [FEW_DATA_MIN] minuti a batteria) in grigio e in fondo.
+        val extras = all.overall.entries
+            .filter { (k, s) -> k != EnergyStats.BASE_TAG && s.avgMilliAmps != null }
+            .sortedWith(
+                compareBy<Map.Entry<String, EnergyShare>> { it.value.batterySeconds < FEW_DATA_MIN * 60 }
+                    .thenByDescending { it.value.avgMilliAmps },
+            )
+        if (extras.isEmpty()) {
+            Text("Servono almeno qualche minuto a batteria con la funzione attiva.", color = EMuted, fontSize = 12.sp)
+        }
+        extras.forEach { (key, s) ->
+            val few = s.batterySeconds < FEW_DATA_MIN * 60
             Row {
-                Text(label(key), color = EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label(key), color = if (few) EMuted else EText, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    // In finestra stretta solo i mA: percentuale e margine insieme non ci stanno.
-                    (if (key == EnergyStats.BASE_TAG) "" else "+") + (if (compact) "${ma.roundToInt()} mA" else costText(ma)) + note,
-                    color = if (sure) EText else EMuted, fontSize = 12.sp,
+                    extraText(s.avgMilliAmps!!) + if (few) "  ·  pochi dati" else "  ·  ${span(s.batterySeconds)}",
+                    color = if (few) EMuted else EText, fontSize = 12.sp,
                 )
             }
         }
         Text(
-            (if (model.learnedMinutes < 1) "Ancora nessun minuto a batteria da cui imparare: valgono i valori di partenza. "
-            else "Imparato da ${span(model.learnedMinutes * 60)} a batteria (ultimi ${EnergyRecorder.KEEP_DAYS} giorni, " +
-                "senza i minuti sotto il ${EnergyStats.LOW_BATTERY_LEVEL}% e in carica). ") +
-                "Ogni voce parte da un valore prudente e lo corregge con l'uso; \"di partenza\" = i dati sono ancora " +
-                "troppo pochi e conta di più quel valore. Accanto al costo c'è il margine; \"incerto\" = è più largo " +
-                "del costo stesso, di solito perché la voce è quasi sempre accesa insieme a un'altra. " +
-                "Schermo e collegamenti: in più rispetto al telefono con lo schermo spento.",
+            "Quanto scende in più la batteria mentre la funzione è attiva, rispetto a non usarla (CPU, rete, " +
+                "schermo e collegamento che usa sono già dentro). Accanto, il tempo a batteria da cui è stimato: " +
+                "più è lungo, più il numero è affidabile. " +
+                (if (model.learnedMinutes < 1) "Ancora nessun minuto a batteria: per ora sono stime di partenza."
+                else "Calcolato su ${span(model.learnedMinutes * 60)} a batteria degli ultimi ${EnergyRecorder.KEEP_DAYS} giorni."),
             color = EMuted, fontSize = 11.sp,
         )
 
