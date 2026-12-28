@@ -427,9 +427,14 @@ class Track {
 
 // Il video salta solo se è indietro di oltre un secondo (un salto si vede).
 const videoTrack = new Track(video, 0.10, 0.05, 15, 1000, false);
-// L'audio cambia velocità di poco (il tono resta uguale, ma oltre qualche % si sente); se è fuori
-// di oltre 150 ms salta, avanti o indietro: un clic una volta sola è meglio delle labbra sfasate.
-const audioTrack = new Track(audio, 0.04, 0.03, 25, 150, true);
+/*
+ * L'audio comanda: il lettore audio del browser tiene da sé ~250 ms di dati prima di suonare e,
+ * se lo si fa saltare più vicino alla diretta, si ferma e se li rifà (misurato: 20–50 salti ogni
+ * 10 s, audio a scatti). Quindi non lo si spinge: gli si chiede solo di non accumulare ritardo
+ * oltre il suo minimo recente (+2% di velocità se lo supera di 60 ms, salto oltre il secondo),
+ * ed è il video che si mette allo stesso ritardo.
+ */
+const audioTrack = new Track(audio, 0.02, 0, 60, 1000, false);
 let lastPts = -1;
 const AUDIO_RATE = 48000, AUDIO_CHANNELS = 2, AAC_FRAME = 1024;
 
@@ -510,14 +515,39 @@ setInterval(() => { if (latCtx) readOutputLatency(); }, 10000);
 
 // FDC-WebNet: scarto tra audio e video rispetto al voluto (positivo = audio in ritardo).
 const av = { sum: 0, abs: 0, n: 0, max: 0 };
+/*
+ * Ritardo dell'audio: [aLag] media mobile (quello che il video deve copiare), [aFloors] il minimo
+ * di ogni 5 s per 30 s (il ritardo naturale del lettore audio, l'obiettivo dell'audio).
+ * Il ritardo delle casse (outLatency) non si aggiunge: nei browser la posizione del lettore
+ * audio tiene già conto dell'uscita (è quello che si sente adesso). Resta nel log.
+ */
+const aSync = { lag: null, lastLive: 0, floors: [], floorNow: Infinity, floorAt: 0 };
 setInterval(() => {
   updateTarget();
   const now = phoneNow();
-  const shift = audioShift - outLatency;
-  const vShown = videoTrack.control(now, clock.target + Math.max(0, -shift));
-  const aShown = audioTrack.control(now, clock.target + Math.max(0, shift));
+  const t = performance.now();
+  let floor = Infinity;
+  for (const f of aSync.floors) if (f < floor) floor = f;
+  if (aSync.floorNow < floor) floor = aSync.floorNow;
+  const aShown = audioTrack.control(now, floor === Infinity ? clock.target : floor);
+  if (aShown !== null) {
+    const lag = now - aShown;
+    aSync.lag = aSync.lag === null ? lag : aSync.lag * 0.9 + lag * 0.1;
+    aSync.lastLive = t;
+    if (lag < aSync.floorNow) aSync.floorNow = lag;
+  } else if (t - aSync.lastLive > 3000) {
+    aSync.lag = null; // niente audio da 3 s (silenzio, audio spento): il video va per conto suo
+  }
+  if (t - aSync.floorAt > 5000) {
+    if (aSync.floorNow !== Infinity) aSync.floors.push(aSync.floorNow);
+    if (aSync.floors.length > 6) aSync.floors.shift();
+    aSync.floorNow = Infinity;
+    aSync.floorAt = t;
+  }
+  const vTarget = aSync.lag === null ? clock.target : Math.max(clock.target, aSync.lag - audioShift);
+  const vShown = videoTrack.control(now, vTarget);
   if (vShown !== null && aShown !== null) {
-    const err = vShown - aShown - shift;
+    const err = vShown - aShown - audioShift;
     av.sum += err; av.abs += Math.abs(err); av.n++;
     if (Math.abs(err) > av.max) av.max = Math.abs(err);
   }
