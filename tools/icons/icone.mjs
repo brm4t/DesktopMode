@@ -103,6 +103,11 @@ export const APPS = [
   { id: 'assistant', label: 'Assistente', c: ['#C4A1FF', '#5B5BF0'],
     s: ['M18.5,14.5l1,2.5 2.5,1 -2.5,1 -1,2.5 -1,-2.5 -2.5,-1 2.5,-1z'],
     m: ['M10.5,2.5l2.2,6.3 6.3,2.2 -6.3,2.2 -2.2,6.3 -2.2,-6.3 -6.3,-2.2 6.3,-2.2z'] },
+  // Monitor con piede e freccia "verso il PC": il desktop di un altro computer.
+  { id: 'remote', label: 'PC remoto', c: ['#7DD3FC', '#2563EB'],
+    s: [rr(11, 15.5, 2, 4, 0.5), rr(7.5, 18.8, 9, 2.2, 1.1)],
+    m: [rr(2.5, 3.5, 19, 13, 2.2)],
+    dl: ['M7.5,10h8 M13,7.3l2.7,2.7 -2.7,2.7'] },
 ]
 
 // ---------- colori ----------

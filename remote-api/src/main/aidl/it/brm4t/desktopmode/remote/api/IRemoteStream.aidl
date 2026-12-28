@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+package it.brm4t.desktopmode.remote.api;
+
+import android.os.Bundle;
+import android.view.Surface;
+import it.brm4t.desktopmode.remote.api.IRemoteStreamCallback;
+
+/**
+ * Plugin di streaming di un PC remoto. Il desktop dà una Surface (la TextureView della finestra):
+ * il plugin ci decodifica dentro il video, senza copie fra i due processi. Mouse e tastiera arrivano
+ * dal desktop; l'audio lo suona il plugin. Interfaccia generica: non dipende da Moonlight.
+ */
+interface IRemoteStream {
+    /** Versione del contratto del plugin (RemoteStreamApi.VERSION). */
+    int apiVersion();
+
+    /**
+     * Collega (o ricollega) e comincia a disegnare su [surface], grande [width] x [height] pixel.
+     * [options] = scelte del desktop (RemoteStreamApi.OPT_*), anche vuoto.
+     */
+    void start(in Bundle options, in Surface surface, int width, int height, IRemoteStreamCallback callback);
+
+    /** La finestra ha cambiato dimensione o Surface. */
+    void surfaceChanged(in Surface surface, int width, int height);
+
+    /** Chiude la connessione e lascia la Surface. */
+    void stop();
+
+    /** Puntatore in posizione assoluta: 0..1 sulla larghezza e sull'altezza dell'immagine. */
+    oneway void pointerMove(float x, float y);
+
+    /** Tasto del mouse (RemoteStreamApi.BUTTON_*) premuto o rilasciato. */
+    oneway void pointerButton(int button, boolean down);
+
+    /** Rotellina: scatti (positivo = in alto / a destra). */
+    oneway void scroll(float dx, float dy);
+
+    /** Tasto della tastiera, con i codici di Android (KeyEvent.KEYCODE_*) e i modificatori (metaState). */
+    oneway void key(int keyCode, int metaState, boolean down);
+}

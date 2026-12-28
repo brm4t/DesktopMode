@@ -53,6 +53,10 @@ object ScreenLayout {
     var taskbarOnBoth by mutableStateOf(true)
         private set
 
+    /** PC remoto nel menu Start e sul desktop (si nasconde dalle Impostazioni a chi non serve). */
+    var remotePcShown by mutableStateOf(true)
+        private set
+
     /** Barra delle applicazioni sempre visibile (non si nasconde; si nasconde solo coi video a schermo intero). */
     var taskbarLocked by mutableStateOf(false)
         private set
@@ -99,6 +103,12 @@ object ScreenLayout {
         iconOrder = p.getString(KEY_ICON_ORDER, "").orEmpty().split('\n').filter { it.isNotBlank() }
         notificationPopups = p.getBoolean(KEY_POPUPS, true)
         iconDoubleClick = p.getBoolean(KEY_ICON_DOUBLE_CLICK, false)
+        remotePcShown = p.getBoolean(KEY_REMOTE_PC, true)
+    }
+
+    fun updateRemotePcShown(value: Boolean) {
+        remotePcShown = value
+        prefs?.edit()?.putBoolean(KEY_REMOTE_PC, value)?.apply()
     }
 
     fun updateIconDoubleClick(value: Boolean) {
@@ -213,4 +223,5 @@ object ScreenLayout {
     private const val KEY_ICON_ORDER = "desktop_icon_order"
     private const val KEY_POPUPS = "desktop_notification_popups"
     private const val KEY_ICON_DOUBLE_CLICK = "desktop_icon_double_click"
+    private const val KEY_REMOTE_PC = "desktop_remote_pc_shown"
 }

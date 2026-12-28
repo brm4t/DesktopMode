@@ -32,4 +32,8 @@ include(":app")
 include(":wear")
 // Puntatore col giroscopio, comune a orologio e telefono
 include(":gyro")
+// Contratto (AIDL, Apache-2.0) fra il desktop e i plugin di streaming
+include(":remote-api")
+// Plugin "Gioco dal PC" (Moonlight): APK separato con licenza GPL-3 sua (vedi moonlight/LICENSE)
+include(":moonlight")
  

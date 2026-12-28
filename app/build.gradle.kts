@@ -138,6 +138,8 @@ dependencies {
     implementation(libs.play.services.wearable)
     // Telefono come puntatore col giroscopio: stesso codice dell'orologio
     implementation(project(":gyro"))
+    // Contratto coi plugin di streaming ("Gioco dal PC"): solo interfaccia, licenza Apache-2.0
+    implementation(project(":remote-api"))
     // La libreria Wear porta con sé un Fragment vecchio (1.1): il lint di release lo segnala come
     // errore fatale su registerForActivityResult. Lo alziamo noi.
     implementation(libs.androidx.fragment)

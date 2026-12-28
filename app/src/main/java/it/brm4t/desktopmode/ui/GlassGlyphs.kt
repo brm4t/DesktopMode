@@ -126,5 +126,14 @@ internal object GlassGlyphs {
                 GlyphLayer(GlyphRole.M, false, "M10.5,2.5l2.2,6.3 6.3,2.2 -6.3,2.2 -2.2,6.3 -2.2,-6.3 -6.3,-2.2 6.3,-2.2z"),
             ),
         ),
+        "remote" to Glyph(
+            Color(0xFF7DD3FC), Color(0xFF2563EB),
+            listOf(
+                GlyphLayer(GlyphRole.S, false, "M11.5,15.5h1a0.5,0.5 0 0 1 0.5,0.5v3a0.5,0.5 0 0 1 -0.5,0.5h-1a0.5,0.5 0 0 1 -0.5,-0.5v-3a0.5,0.5 0 0 1 0.5,-0.5z"),
+                GlyphLayer(GlyphRole.S, false, "M8.6,18.8h6.8a1.1,1.1 0 0 1 1.1,1.1v0a1.1,1.1 0 0 1 -1.1,1.1h-6.8a1.1,1.1 0 0 1 -1.1,-1.1v-0a1.1,1.1 0 0 1 1.1,-1.1z"),
+                GlyphLayer(GlyphRole.M, false, "M4.7,3.5h14.6a2.2,2.2 0 0 1 2.2,2.2v8.6a2.2,2.2 0 0 1 -2.2,2.2h-14.6a2.2,2.2 0 0 1 -2.2,-2.2v-8.6a2.2,2.2 0 0 1 2.2,-2.2z"),
+                GlyphLayer(GlyphRole.D, true, "M7.5,10h8 M13,7.3l2.7,2.7 -2.7,2.7"),
+            ),
+        ),
     )
 }

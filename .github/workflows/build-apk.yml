@@ -105,6 +105,13 @@ jobs:
           path: wear/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: warn
 
+      # Plugin "Gioco dal PC" (modulo :moonlight, licenza GPL-3 sua): APK separato, facoltativo.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopMode-gioco-dal-pc-${{ env.BUILD_TYPE }}-${{ github.run_number }}
+          path: moonlight/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
+          if-no-files-found: warn
+
       # Release firmata compilata su main o su un branch di Claude mobile (claude…): Release
       # "Build N" con l'APK, scaricabile con un tocco da github.com/<repo>/releases (dal telefono,
       # senza zip). N = versionCode dell'APK (106 + numero di commit, vedi app/build.gradle.kts):
@@ -123,6 +130,12 @@ jobs:
           if [ -n "$WEAR" ]; then
             cp "$WEAR" "DesktopMode-wear-build-$N.apk"
             FILES+=("DesktopMode-wear-build-$N.apk")
+          fi
+          # Plugin "Gioco dal PC" (GPL-3, sorgenti nella cartella moonlight/), anche lui solo se c'è.
+          PLUGIN=$(ls moonlight/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
+          if [ -n "$PLUGIN" ]; then
+            cp "$PLUGIN" "DesktopMode-gioco-dal-pc-build-$N.apk"
+            FILES+=("DesktopMode-gioco-dal-pc-build-$N.apk")
           fi
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then

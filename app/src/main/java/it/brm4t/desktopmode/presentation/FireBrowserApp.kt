@@ -130,8 +130,13 @@ private fun FullscreenExitCircle(displayId: Int?, pageTop: Float, modifier: Modi
     }
 }
 
+/** [barExtras] = pulsanti in più nella barra, prima di ⬇ e ⚙ (PC remoto: "Tasti al PC" e "Gioco"). */
 @Composable
-fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
+fun FireBrowserApp(
+    window: InternalWindow,
+    controller: PresentationController,
+    barExtras: @Composable () -> Unit = {},
+) {
     val state = window.state as FireState
     val tab = state.active
     LaunchedEffect(Unit) {
@@ -272,6 +277,7 @@ fun FireBrowserApp(window: InternalWindow, controller: PresentationController) {
                             )
                         }
                     }
+                    barExtras()
                     // La modalità gioco si accende dal menu ⚙ (e si ricorda per sito).
                     // Download in corso o appena finiti.
                     if (FireDownloads.items.isNotEmpty()) {

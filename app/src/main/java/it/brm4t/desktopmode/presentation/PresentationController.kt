@@ -51,6 +51,10 @@ const val APP_TASKS = "tasks"
 const val APP_TERMINAL = "terminal"
 const val APP_PDF = "pdf"
 const val APP_ARCHIVE = "archive"
+/** PC remoto: Chrome Remote Desktop dentro il motore di FireBrowser (vedi RemotePc). */
+const val APP_REMOTE = "remote"
+/** Gioco dal PC col plugin di streaming (APK separato, vedi RemoteStream). */
+const val APP_REMOTE_GAME = "remote_game"
 
 /**
  * Una finestra di app interna sulla Presentazione. Coordinate in pixel dell'area desktop.
@@ -279,13 +283,22 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_TERMINAL, "Terminale", R.drawable.ic_app_terminal, "terminal"),
         internalApp(APP_MINIAPPS, "Mini-app", R.drawable.ic_app_miniapp, "miniapp"),
         internalApp(APP_ASSISTANT, "Assistente", R.drawable.ic_app_assistant, "assistant"),
+        internalApp(APP_REMOTE, "PC remoto", R.drawable.ic_app_remote, "remote"),
     )
 
-    /** App interne mostrate nel menu e sul desktop: quelle fisse e le web app create da FireBrowser. */
-    val apps: List<AppInfo> get() = builtInApps + WebApps.appInfos()
+    /**
+     * App interne mostrate nel menu e sul desktop: quelle fisse e le web app create da FireBrowser.
+     * PC remoto si può nascondere dalle Impostazioni (a chi non serve).
+     */
+    val apps: List<AppInfo>
+        get() = builtInApps.filter { ScreenLayout.remotePcShown || it.packageName != INTERNAL_PREFIX + APP_REMOTE } +
+            WebApps.appInfos()
 
-    /** Icone anche per i visualizzatori (aperti dal gestore file, non dal menu). */
-    val taskbarApps: List<AppInfo> get() = apps + viewerApps
+    /**
+     * Icone anche per i visualizzatori (aperti dal gestore file, non dal menu). Qui PC remoto c'è
+     * sempre: una sua finestra aperta ha l'icona anche se l'app è stata nascosta dal menu.
+     */
+    val taskbarApps: List<AppInfo> get() = builtInApps + WebApps.appInfos() + viewerApps
 
     private val viewerApps: List<AppInfo> = listOf(
         internalApp(APP_IMAGE, "Foto", R.drawable.ic_app_photos, "photos"),
@@ -295,6 +308,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_MINIAPP, "Installa mini-app", R.drawable.ic_app_miniapp, "miniapp"),
         internalApp(APP_PDF, "PDF", R.drawable.ic_app_pdf, "pdf"),
         internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_archive, "archive"),
+        internalApp(APP_REMOTE_GAME, "Gioco dal PC", R.drawable.ic_app_remote, "remote"),
     )
 
     fun appLabel(appId: String): String =
@@ -344,7 +358,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         closePanels()
         // FireBrowser già aperto: lo portiamo in primo piano invece di aprirne uno vuoto.
         if ((appId == APP_FIRE || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS ||
-                appId == APP_MINIAPPS || appId == APP_ASSISTANT) && state == null
+                appId == APP_MINIAPPS || appId == APP_ASSISTANT || appId == APP_REMOTE || appId == APP_REMOTE_GAME) && state == null
         ) {
             windows.lastOrNull { it.appId == appId }?.let {
                 focus(it)
@@ -472,6 +486,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
         APP_KART -> KartGame(context)
         APP_TERMINAL -> TerminalState()
         APP_ASSISTANT -> AssistantState()
+        APP_REMOTE -> RemotePc.newState(context, this)
+        APP_REMOTE_GAME -> RemoteStreamState(context)
         else -> null
     }
 
@@ -910,11 +926,27 @@ class PresentationController(private val context: Context) : PresentationHost, S
      * = aggancio, Esc = sblocca il mouse preso da un gioco, Ctrl+Esc = menu Start ed esce dallo schermo intero,
      * Alt+F4 = chiude la finestra, Win da solo = menu Start. true = tasto usato (non va oltre).
      */
+    /**
+     * In primo piano c'è PC remoto con "Tasti al PC" acceso: Alt+Tab, Alt+F4, Win e Win+frecce vanno
+     * alla pagina (cioè al PC). Ctrl+Esc resta sempre nostro, così dal PC remoto si esce sempre.
+     * Con menu o Alt+Tab già aperti i tasti servono a quelli.
+     */
+    private fun remoteKeysToPc(): Boolean {
+        if (switcherWindows != null || panelsOpenOn(activeScreen?.key)) return false
+        val w = topWindow ?: return false
+        return w.appId == APP_REMOTE && RemotePc.keysToPc(w)
+    }
+
     override fun windowKey(event: android.view.KeyEvent): Boolean {
         val code = event.keyCode
         val down = event.action == android.view.KeyEvent.ACTION_DOWN
         // Win premuto e rilasciato da solo (tastiera fisica o tastiera PC): menu Start, come su Windows.
         if (code == android.view.KeyEvent.KEYCODE_META_LEFT || code == android.view.KeyEvent.KEYCODE_META_RIGHT) {
+            // PC remoto con "Tasti al PC": il tasto Win apre lo Start del PC, non il nostro.
+            if (remoteKeysToPc()) {
+                metaAlone = false
+                return false
+            }
             if (down) {
                 if (event.repeatCount == 0) metaAlone = true
                 return false
@@ -959,6 +991,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
         // Alt+F4: chiude la finestra in primo piano, come su Windows (il browser con tutte le schede).
         if (code == android.view.KeyEvent.KEYCODE_F4 && event.isAltPressed && !event.isCtrlPressed) {
+            if (remoteKeysToPc()) return false
             if (down && event.repeatCount == 0) topWindow?.let { close(it) }
             return true
         }
@@ -985,11 +1018,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
         if (event.isAltPressed && !event.isCtrlPressed &&
             (code == android.view.KeyEvent.KEYCODE_TAB || code == android.view.KeyEvent.KEYCODE_GRAVE)
         ) {
+            if (remoteKeysToPc()) return false
             if (down && event.repeatCount == 0) openSwitcher(backward = event.isShiftPressed)
             return true
         }
         val winCombo = event.isMetaPressed || (event.isCtrlPressed && event.isAltPressed)
-        if (!winCombo) return false
+        if (!winCombo || remoteKeysToPc()) return false
         when (code) {
             android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
             android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -1025,6 +1059,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
             return false
         }
         val s = topWindow?.state
+        // Gioco dal PC: i tasti vanno al plugin di streaming (e da lì al PC).
+        if (s is RemoteStreamState) {
+            releasePageKeys()
+            releaseGameKeys()
+            return s.key(event)
+        }
         if (s is InternalGame) {
             releasePageKeys()
             return gameKeyboard(s, event)
@@ -1161,6 +1201,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
         // Curva: chiusa la finestra si chiude anche la festa (gli amici vedono "finita").
         (w.state as? KartGame)?.close()
+        // Gioco dal PC: chiude la connessione e lascia andare il plugin.
+        (w.state as? RemoteStreamState)?.close()
         // Mini-app con la festa: chiusa la sua ultima finestra la festa finisce subito (prima gli amici
         // aspettavano il controllo dello stream, 10-15 s). Ricaricare la pagina non passa di qui.
         (w.state as? FireState)?.webApp?.takeIf { it.local }?.let { app ->
@@ -1704,6 +1746,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
                     APP_TERMINAL -> TerminalState()
                     // Anche la chat riparte vuota (la conversazione stava nella memoria del modello).
                     APP_ASSISTANT -> AssistantState()
+                    // PC remoto: la pagina di Chrome Remote Desktop dov'era (l'accesso resta nei cookie).
+                    APP_REMOTE -> FireState(context, this, webApp = RemotePc.webApp).apply {
+                        if (!restoreTabs(o)) newTab(RemotePc.START_URL)
+                    }
+                    // Il gioco dal PC non si riapre da solo: la connessione va rifatta a mano.
+                    APP_REMOTE_GAME -> continue
                     APP_IMAGE -> {
                         val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
                             ?: continue

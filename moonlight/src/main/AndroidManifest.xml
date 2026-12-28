@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Lo stesso permesso dichiarato dal desktop: solo app con la nostra firma si collegano al servizio. -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.REMOTE_STREAM"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Mentre si gioca: servizio in primo piano (video e audio dal PC), così il sistema non lo chiude. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_plugin"
+        android:label="Desktop – Gioco dal PC">
+
+        <!-- Icona nel launcher: spiega cos'è e apre le impostazioni dell'app (avvio automatico su HyperOS). -->
+        <activity
+            android:name=".InfoActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".StreamService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            android:permission="it.brm4t.desktopmode.permission.REMOTE_STREAM">
+            <intent-filter>
+                <action android:name="it.brm4t.desktopmode.remote.STREAM" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

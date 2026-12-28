@@ -226,6 +226,12 @@ private fun DesktopPage(controller: PresentationController) {
         SettingsChip("Si nasconde", !ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(false) }
         SettingsChip("Sempre visibile", ScreenLayout.taskbarLocked) { ScreenLayout.updateTaskbarLocked(true) }
     }
+
+    // Chi non usa un PC a distanza può togliere l'icona dal menu Start e dal desktop.
+    SettingsSection("PC remoto (Chrome Remote Desktop) nel menu Start") {
+        SettingsChip("Mostra", ScreenLayout.remotePcShown) { ScreenLayout.updateRemotePcShown(true) }
+        SettingsChip("Nascondi", !ScreenLayout.remotePcShown) { ScreenLayout.updateRemotePcShown(false) }
+    }
 }
 
 /**

@@ -365,6 +365,8 @@ fun PresentationDesktop(
         APP_ASSISTANT -> AssistantApp(w, controller)
                                 APP_PDF -> PdfViewerApp(w)
                                 APP_ARCHIVE -> ArchiveApp(w, controller)
+                                APP_REMOTE -> FireBrowserApp(w, controller) { RemotePcBarButtons(w, controller) }
+                                APP_REMOTE_GAME -> RemoteStreamApp(w, controller)
                                 // Web app: FireBrowser senza schede né barra degli indirizzi.
                                 else -> if (w.state is FireState) FireBrowserApp(w, controller)
                             }

@@ -47,6 +47,12 @@
     <!-- Senza Shizuku: richiesta di esclusione dall'ottimizzazione batteria e installer di Android -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Plugin di streaming "Gioco dal PC" (APK separato, stessa firma): il permesso "signature" che
+         protegge il suo servizio. Dichiarato anche qui, così vale se il plugin si installa dopo. -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.REMOTE_STREAM"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="it.brm4t.desktopmode.permission.REMOTE_STREAM" />
 
     <!-- Necessario per vedere tutte le app installate (package visibility, API 30+) -->
     <queries>
@@ -59,6 +65,8 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Plugin di streaming (Moonlight): senza questa voce il suo servizio non si vede. -->
+        <package android:name="it.brm4t.desktopmode.moonlight" />
     </queries>
 
     <!-- Gioco (isGame + appCategory game, come DroidDeck): Android Auto, a macchina ferma, ammette
