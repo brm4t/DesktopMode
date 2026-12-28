@@ -148,6 +148,10 @@ object EnergyRecorder {
         val gap = now - lastTick
         lastTick = now
         val tags = if (inUse(ctx)) currentTags(ctx) else null
+        // FDC-Energy: diagnosi dei buchi (minuti scartati). Da togliere.
+        Log.d("FDC-Energy", "tick gap=${gap}ms screens=${controller()?.screens?.size} web=${it.brm4t.desktopmode.web.WebShare.active} " +
+            "resumed=$resumed interactive=${phoneScreenOn(ctx)} base=${base != null} tags=$tags" +
+            if (tags == null || gap > MAX_GAP_MS) " -> SCARTO" else "")
         if (tags == null || gap > MAX_GAP_MS) {
             // Appena usciti dall'app: il minuto a metà si salva se è abbastanza lungo, altrimenti una prova
             // breve (es. desktop simulato per mezzo minuto) non lascerebbe traccia.
@@ -221,6 +225,7 @@ object EnergyRecorder {
             brightness = if (brightCount > 0) (brightSum / brightCount).toInt() else -1,
         )
         pending += row
+        Log.d("FDC-Energy", "riga ${dur}s ${row.usedUah / 1000.0} mAh batt=${c.level}% tags=${row.tags}")
         base = c
         minuteStartWall = System.currentTimeMillis()
         minuteStartElapsed = now
