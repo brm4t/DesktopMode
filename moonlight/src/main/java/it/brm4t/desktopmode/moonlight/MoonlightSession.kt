@@ -179,6 +179,33 @@ class MoonlightSession(
         )
     }
 
+    /** Il PC sa già del controller (annuncio mandato in questa sessione)? */
+    @Volatile private var padAnnounced = false
+
+    /** Controller numero 0, come un pad Xbox: il primo stato lo annuncia al PC (che crea il suo pad virtuale). */
+    fun gamepad(buttons: Int, leftTrigger: Int, rightTrigger: Int, lsX: Int, lsY: Int, rsX: Int, rsY: Int) {
+        if (!streaming) return
+        if (!padAnnounced) {
+            MoonBridge.nativeControllerArrival(
+                0, 1, MoonBridge.CONTROLLER_TYPE_XBOX, MoonBridge.XBOX_BUTTONS, MoonBridge.CONTROLLER_CAP_ANALOG_TRIGGERS,
+            )
+            padAnnounced = true
+        }
+        MoonBridge.nativeController(
+            0, 1, buttons, leftTrigger.coerceIn(0, 255).toByte(), rightTrigger.coerceIn(0, 255).toByte(),
+            lsX.toStick(), lsY.toStick(), rsX.toStick(), rsY.toStick(),
+        )
+    }
+
+    /** Pad scollegato: maschera vuota = il PC lo toglie (e rilascia i tasti rimasti premuti). */
+    fun gamepadGone() {
+        if (!streaming || !padAnnounced) return
+        MoonBridge.nativeController(0, 0, 0, 0, 0, 0, 0, 0, 0)
+        padAnnounced = false
+    }
+
+    private fun Int.toStick(): Short = coerceIn(-32768, 32767).toShort()
+
     // --- Da moonlight-common-c
 
     override fun setupVideo(format: Int, width: Int, height: Int, fps: Int): Int = video.setup(format, width, height, fps)

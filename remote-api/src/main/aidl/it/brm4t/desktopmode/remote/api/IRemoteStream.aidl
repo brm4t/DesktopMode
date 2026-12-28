@@ -37,4 +37,13 @@ interface IRemoteStream {
 
     /** Tasto della tastiera, con i codici di Android (KeyEvent.KEYCODE_*) e i modificatori (metaState). */
     oneway void key(int keyCode, int metaState, boolean down);
+
+    /**
+     * Stato completo del controller (uno solo, come un pad Xbox), mandato a ogni cambiamento.
+     * [buttons] = RemoteStreamApi.PAD_*; grilletti 0..255; levette -32768..32767 (Y positiva = in alto).
+     */
+    oneway void gamepad(int buttons, int leftTrigger, int rightTrigger, int lsX, int lsY, int rsX, int rsY);
+
+    /** Il controller è stato scollegato (o la finestra non lo riceve più): il PC rilascia tutto. */
+    oneway void gamepadGone();
 }

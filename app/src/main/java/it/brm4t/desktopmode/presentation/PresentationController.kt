@@ -94,7 +94,7 @@ class InternalWindow(val id: Int, val appId: String, val state: Any?) {
     /** Schermo intero chiesto dalla pagina (FireBrowser), dal Lettore o da Curva: niente barra del titolo, tutto lo schermo. */
     val immersive: Boolean
         get() = (state as? FireState)?.active?.immersive == true || (state as? MediaState)?.fullscreen == true ||
-            (state as? KartGame)?.fullscreen == true
+            (state as? KartGame)?.fullscreen == true || (state as? RemoteStreamState)?.immersive == true
 }
 
 /** Un monitor con la sua plancia (Internal Apps). [key] = uniqueId del monitor. */
@@ -291,15 +291,24 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_MINIAPPS, "Mini-app", R.drawable.ic_app_miniapp, "miniapp"),
         internalApp(APP_ASSISTANT, "Assistente", R.drawable.ic_app_assistant, "assistant"),
         internalApp(APP_REMOTE, "PC remoto", R.drawable.ic_app_remote, "remote"),
+        internalApp(APP_REMOTE_GAME, "Gioco dal PC", R.drawable.ic_app_pcgame, "pcgame"),
     )
+
+    /**
+     * Gioco dal PC c'è solo col plugin installato (APK a parte). Letto all'avvio del desktop: chi
+     * installa il plugin dopo lo vede al prossimo collegamento del monitor.
+     */
+    private val remoteGameInstalled = RemoteStream.isInstalled(context)
 
     /**
      * App interne mostrate nel menu e sul desktop: quelle fisse e le web app create da FireBrowser.
      * PC remoto si può nascondere dalle Impostazioni (a chi non serve).
      */
     val apps: List<AppInfo>
-        get() = builtInApps.filter { ScreenLayout.remotePcShown || it.packageName != INTERNAL_PREFIX + APP_REMOTE } +
-            WebApps.appInfos()
+        get() = builtInApps.filter {
+            (ScreenLayout.remotePcShown || it.packageName != INTERNAL_PREFIX + APP_REMOTE) &&
+                (remoteGameInstalled || it.packageName != INTERNAL_PREFIX + APP_REMOTE_GAME)
+        } + WebApps.appInfos()
 
     /**
      * Icone anche per i visualizzatori (aperti dal gestore file, non dal menu). Qui PC remoto c'è
@@ -315,7 +324,6 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_MINIAPP, "Installa mini-app", R.drawable.ic_app_miniapp, "miniapp"),
         internalApp(APP_PDF, "PDF", R.drawable.ic_app_pdf, "pdf"),
         internalApp(APP_ARCHIVE, "Archivio", R.drawable.ic_app_archive, "archive"),
-        internalApp(APP_REMOTE_GAME, "Gioco dal PC", R.drawable.ic_app_remote, "remote"),
     )
 
     fun appLabel(appId: String): String =
@@ -333,6 +341,15 @@ class PresentationController(private val context: Context) : PresentationHost, S
      * o della mini-app in primo piano, anche fuori dalla modalità gioco. null = nessuna.
      */
     fun externalPadTab(): FireTab? = (topWindow?.state as? FireState)?.active
+
+    /**
+     * Gioco dal PC in primo piano e collegato (senza menu, notifiche o selettore sopra): il
+     * controller va al PC. null = il controller fa quello di sempre (cursore, giochi nostri).
+     */
+    fun remotePadTarget(): RemoteStreamState? {
+        if (switcherWindows != null || panelsOpenOn(activeScreen?.key)) return null
+        return (topWindow?.state as? RemoteStreamState)?.takeIf { it.state == RemoteStreamApi.STATE_STREAMING }
+    }
 
     /** Gioco in primo piano (senza menu o notifiche sopra): riceve controller e comandi del telefono. */
     val activeGame: InternalGame?
@@ -947,13 +964,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
      */
     private fun remotePageKey(event: android.view.KeyEvent): Boolean {
         val tab = (topWindow?.state as? FireState)?.active ?: return false
-        val sent = pageKey(tab, event)
-        android.util.Log.d(
-            "FDC-Remote",
-            "Tasto al PC: ${android.view.KeyEvent.keyCodeToString(event.keyCode)} action=${event.action} " +
-                "meta=${event.metaState} scan=${event.scanCode} inviato=$sent",
-        )
-        return sent
+        return pageKey(tab, event)
     }
 
     /**
@@ -975,6 +986,13 @@ class PresentationController(private val context: Context) : PresentationHost, S
         // Gioco dal PC collegato: come "Tasti al PC", tutta la tastiera al PC (anche Alt+Tab e Alt+F4
         // servono nei giochi); Ctrl+Esc resta il nostro Start per uscire.
         val stream = topWindow?.state as? RemoteStreamState
+        // F11 = entra/esce dallo schermo intero (non arriva al PC).
+        if (stream != null && stream.connected && code == android.view.KeyEvent.KEYCODE_F11 &&
+            switcherWindows == null && !panelsOpenOn(activeScreen?.key)
+        ) {
+            if (down && event.repeatCount == 0) stream.fullscreen = !stream.fullscreen
+            return true
+        }
         if (stream != null && stream.state == RemoteStreamApi.STATE_STREAMING && switcherWindows == null &&
             !panelsOpenOn(activeScreen?.key) && !event.isSystem && !android.view.KeyEvent.isGamepadButton(code) &&
             !(code == android.view.KeyEvent.KEYCODE_ESCAPE && event.isCtrlPressed)

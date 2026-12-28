@@ -365,7 +365,7 @@ fun PresentationDesktop(
         APP_ASSISTANT -> AssistantApp(w, controller)
                                 APP_PDF -> PdfViewerApp(w)
                                 APP_ARCHIVE -> ArchiveApp(w, controller)
-                                APP_REMOTE -> FireBrowserApp(w, controller) { RemotePcBarButtons(w, controller) }
+                                APP_REMOTE -> FireBrowserApp(w, controller) { RemotePcBarButtons(w) }
                                 APP_REMOTE_GAME -> RemoteStreamApp(w, controller)
                                 // Web app: FireBrowser senza schede né barra degli indirizzi.
                                 else -> if (w.state is FireState) FireBrowserApp(w, controller)
@@ -421,6 +421,9 @@ fun PresentationDesktop(
             // - sulla TV ricompare tenendo il cursore sul bordo basso per 600 ms
             // - sul telefono ricompare subito all'uscita dallo schermo intero o toccando/trascinando la tacca in basso.
             val immersive = top?.immersive == true
+            // Gioco dal PC a schermo intero: la barra non ricompare mai dal bordo (in basso c'è la
+            // barra di Windows del PC). Si esce con F11; Ctrl+Esc apre comunque il nostro Start.
+            val noEdgeReveal = immersive && top.state is RemoteStreamState
             var taskbarVisible by remember { mutableStateOf(true) }
             var cursorOverBar by remember { mutableStateOf(false) }
             val panelsOpen = controller.panelsOpenOn(screenKey)
@@ -450,8 +453,8 @@ fun PresentationDesktop(
             LaunchedEffect(barLocked, immersive) {
                 if (barLocked && !immersive) taskbarVisible = true
             }
-            LaunchedEffect(screenH, touchMode, immersive) {
-                if (touchMode) return@LaunchedEffect
+            LaunchedEffect(screenH, touchMode, immersive, noEdgeReveal) {
+                if (touchMode || noEdgeReveal) return@LaunchedEffect
                 snapshotFlow { cursorOn(cursor, displayId) && cursor.position.y >= bottomFor() - EDGE_PX }
                     .collectLatest { atEdge ->
                         if (!atEdge) return@collectLatest

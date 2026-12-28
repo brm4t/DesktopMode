@@ -427,6 +427,25 @@ Java_it_brm4t_desktopmode_moonlight_MoonBridge_nativeKeyboard(JNIEnv* env, jclas
 }
 
 JNIEXPORT void JNICALL
+Java_it_brm4t_desktopmode_moonlight_MoonBridge_nativeControllerArrival(JNIEnv* env, jclass cls,
+        jbyte controllerNumber, jshort activeMask, jbyte type, jint supportedButtons, jshort capabilities) {
+    (void)env;
+    (void)cls;
+    LiSendControllerArrivalEvent((uint8_t)controllerNumber, (uint16_t)activeMask, (uint8_t)type,
+                                 (uint32_t)supportedButtons, (uint16_t)capabilities);
+}
+
+JNIEXPORT void JNICALL
+Java_it_brm4t_desktopmode_moonlight_MoonBridge_nativeController(JNIEnv* env, jclass cls,
+        jbyte controllerNumber, jshort activeMask, jint buttons, jbyte leftTrigger, jbyte rightTrigger,
+        jshort lsX, jshort lsY, jshort rsX, jshort rsY) {
+    (void)env;
+    (void)cls;
+    LiSendMultiControllerEvent((uint8_t)controllerNumber, (uint16_t)activeMask, buttons,
+                               (unsigned char)leftTrigger, (unsigned char)rightTrigger, lsX, lsY, rsX, rsY);
+}
+
+JNIEXPORT void JNICALL
 Java_it_brm4t_desktopmode_moonlight_MoonBridge_nativeRequestIdr(JNIEnv* env, jclass cls) {
     (void)env;
     (void)cls;

@@ -135,5 +135,16 @@ internal object GlassGlyphs {
                 GlyphLayer(GlyphRole.D, true, "M7.5,10h8 M13,7.3l2.7,2.7 -2.7,2.7"),
             ),
         ),
+        "pcgame" to Glyph(
+            Color(0xFF86EFAC), Color(0xFF15803D),
+            listOf(
+                GlyphLayer(GlyphRole.S, false, "M2.5,15.5a4,4 0 1 0 8,0a4,4 0 1 0 -8,0z"),
+                GlyphLayer(GlyphRole.S, false, "M13.5,15.5a4,4 0 1 0 8,0a4,4 0 1 0 -8,0z"),
+                GlyphLayer(GlyphRole.M, false, "M7.25,6.5h9.5a5.25,5.25 0 0 1 5.25,5.25v0a5.25,5.25 0 0 1 -5.25,5.25h-9.5a5.25,5.25 0 0 1 -5.25,-5.25v-0a5.25,5.25 0 0 1 5.25,-5.25z"),
+                GlyphLayer(GlyphRole.D, false, "M15.2,10.4a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z"),
+                GlyphLayer(GlyphRole.D, false, "M17.4,12.6a1.2,1.2 0 1 0 2.4,0a1.2,1.2 0 1 0 -2.4,0z"),
+                GlyphLayer(GlyphRole.D, true, "M7,9.4v4.4 M4.8,11.6h4.4"),
+            ),
+        ),
     )
 }

@@ -5,24 +5,36 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.graphics.SurfaceTexture
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.os.Bundle
 import android.os.IBinder
 import android.util.Log
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,12 +45,21 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import it.brm4t.desktopmode.desktop.TextTarget
 import it.brm4t.desktopmode.remote.api.IRemoteStream
 import it.brm4t.desktopmode.remote.api.IRemoteStreamCallback
 import it.brm4t.desktopmode.remote.api.RemoteStreamApi
+import it.brm4t.desktopmode.ui.formatEditableText
+import it.brm4t.desktopmode.ui.hoverClickable
+import it.brm4t.desktopmode.ui.theme.Fdc
+import org.json.JSONArray
+import org.json.JSONObject
 
 private const val TAG = "FDC-Remote"
 
@@ -56,10 +77,111 @@ object RemoteStream {
     internal fun intent(): Intent = bindIntent()
 }
 
+/** PC salvato: nome a scelta e indirizzo. Lo stesso PC può esserci più volte (in casa e in VPN). */
+data class SavedPc(val name: String, val address: String)
+
 /**
- * Finestra "Gioco dal PC": si collega al servizio del plugin e gli passa la Surface della TextureView.
- * Il plugin ci disegna dentro direttamente (decodifica video nel suo processo, niente copie).
- * Tutto sul thread principale tranne le notizie del plugin, che arrivano su un thread binder.
+ * PC salvati per Gioco dal PC. Stanno nel desktop e non nel plugin: il plugin riceve solo
+ * l'indirizzo scelto. L'associazione col PIN invece è del plugin ed è legata al PC, non
+ * all'indirizzo: lo stesso PC da un altro indirizzo non chiede di nuovo il PIN.
+ */
+object RemotePcs {
+    private const val PREFS = "remote_pcs"
+    private const val KEY_LIST = "list"
+    private const val KEY_LAST = "last"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun list(context: Context): List<SavedPc> = runCatching {
+        val a = JSONArray(prefs(context).getString(KEY_LIST, "[]"))
+        List(a.length()) { i -> a.getJSONObject(i).let { SavedPc(it.getString("name"), it.getString("address")) } }
+    }.getOrDefault(emptyList())
+
+    fun save(context: Context, list: List<SavedPc>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("name", it.name).put("address", it.address)) }
+        prefs(context).edit().putString(KEY_LIST, a.toString()).apply()
+    }
+
+    /** Ultima scelta: indirizzo, "" = ricerca automatica, null = mai usato. */
+    fun last(context: Context): String? = prefs(context).getString(KEY_LAST, null)
+
+    fun setLast(context: Context, address: String?) {
+        prefs(context).edit().putString(KEY_LAST, address.orEmpty()).apply()
+    }
+}
+
+/**
+ * PC con Sunshine nella rete di casa (annuncio mDNS `_nvstream._tcp`, lo stesso che usa
+ * Moonlight). Le risoluzioni vanno una alla volta: fino ad Android 13 una seconda in corso fallisce.
+ */
+private class LanPcFinder(context: Context) {
+    private val nsd = context.applicationContext.getSystemService(NsdManager::class.java)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    val found = mutableStateListOf<SavedPc>()
+    var searching by mutableStateOf(false)
+        private set
+    private val queue = ArrayDeque<NsdServiceInfo>()
+    private var resolving = false
+    private var listener: NsdManager.DiscoveryListener? = null
+
+    fun start() {
+        if (listener != null || nsd == null) return
+        val l = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) = main.post { searching = true }.let { }
+            override fun onDiscoveryStopped(serviceType: String) = main.post { searching = false }.let { }
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = main.post { searching = false }.let { }
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+            override fun onServiceFound(info: NsdServiceInfo) = main.post { queue.addLast(info); next() }.let { }
+            override fun onServiceLost(info: NsdServiceInfo) = main.post { found.removeAll { it.name == info.serviceName } }.let { }
+        }
+        listener = l
+        runCatching { nsd.discoverServices("_nvstream._tcp", NsdManager.PROTOCOL_DNS_SD, l) }
+            .onFailure { listener = null }
+        // Dopo 20 s smette di cercare (risparmia batteria); i PC trovati restano in lista.
+        main.postDelayed({ stop() }, 20_000)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun next() {
+        if (resolving || listener == null) return
+        val info = queue.removeFirstOrNull() ?: return
+        resolving = true
+        runCatching {
+            nsd?.resolveService(info, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                    main.post { resolving = false; next() }
+                }
+
+                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                    val address = serviceInfo.host?.hostAddress
+                    main.post {
+                        if (address != null && found.none { it.address == address }) {
+                            found.add(SavedPc(serviceInfo.serviceName, address))
+                        }
+                        resolving = false
+                        next()
+                    }
+                }
+            })
+        }.onFailure { resolving = false }
+    }
+
+    fun stop() {
+        main.removeCallbacksAndMessages(null)
+        listener?.let { l -> runCatching { nsd?.stopServiceDiscovery(l) } }
+        listener = null
+        queue.clear()
+        resolving = false
+        searching = false
+    }
+}
+
+/**
+ * Finestra "Gioco dal PC". Prima la scelta del PC (salvati, trovati in rete, ricerca automatica),
+ * poi il collegamento al servizio del plugin, a cui passa la Surface della TextureView: il plugin
+ * ci disegna dentro direttamente (decodifica video nel suo processo, niente copie). Tutto sul
+ * thread principale tranne le notizie del plugin, che arrivano su un thread binder.
  */
 class RemoteStreamState(context: Context) {
     private val appContext = context.applicationContext
@@ -68,8 +190,21 @@ class RemoteStreamState(context: Context) {
     /** Stato per l'interfaccia (RemoteStreamApi.STATE_*) e messaggio del plugin. */
     var state by mutableIntStateOf(RemoteStreamApi.STATE_IDLE)
         private set
-    var message by mutableStateOf("Collegamento al plugin…")
+    var message by mutableStateOf("")
         private set
+
+    /** Scelto un PC: la finestra mostra il gioco (false = schermata di scelta). */
+    var connected by mutableStateOf(false)
+        private set
+
+    /** Nome del PC scelto (per il titolo della finestra). */
+    var pcName by mutableStateOf("")
+        private set
+
+    /** Schermo intero (F11): parte così; conta solo col PC scelto (la scelta sta in finestra). */
+    var fullscreen by mutableStateOf(true)
+
+    val immersive: Boolean get() = connected && fullscreen
 
     /**
      * Dove sta l'immagine del PC (pixel della plancia): sopra di lei il nostro cursore si nasconde,
@@ -77,6 +212,90 @@ class RemoteStreamState(context: Context) {
      */
     var imageBounds: androidx.compose.ui.geometry.Rect? = null
 
+    // --- Scelta del PC
+
+    val saved = mutableStateListOf<SavedPc>().apply { addAll(RemotePcs.list(appContext)) }
+    private val finder = LanPcFinder(appContext)
+    val found: List<SavedPc> get() = finder.found
+    val searching: Boolean get() = finder.searching
+    val lastChoice: String? = RemotePcs.last(appContext)
+
+    /** Modulo "Aggiungi PC" aperto, con i due campi e il campo in scrittura (selezione/cursore). */
+    var adding by mutableStateOf(false)
+    var newName by mutableStateOf("")
+    var newAddress by mutableStateOf("")
+    var nameSel by mutableStateOf<Pair<Int, Int>?>(null)
+    var addressSel by mutableStateOf<Pair<Int, Int>?>(null)
+
+    init {
+        finder.start()
+    }
+
+    fun searchAgain() {
+        finder.stop()
+        finder.start()
+    }
+
+    fun addPc(): Boolean {
+        val address = newAddress.trim()
+        if (address.isEmpty()) return false
+        val name = newName.trim().ifEmpty { address }
+        saved.removeAll { it.address == address }
+        saved.add(SavedPc(name, address))
+        RemotePcs.save(appContext, saved.toList())
+        adding = false
+        newName = ""
+        newAddress = ""
+        nameSel = null
+        addressSel = null
+        return true
+    }
+
+    fun removePc(pc: SavedPc) {
+        saved.remove(pc)
+        RemotePcs.save(appContext, saved.toList())
+    }
+
+    /** Salva un PC trovato in rete (per ritrovarlo anche quando la ricerca non lo vede, es. in VPN). */
+    fun keep(pc: SavedPc) {
+        if (saved.any { it.address == pc.address }) return
+        saved.add(pc)
+        RemotePcs.save(appContext, saved.toList())
+    }
+
+    /** Collega al PC [address] (null = il plugin lo cerca da solo, o usa l'indirizzo scritto nel plugin). */
+    fun connect(address: String?, name: String) {
+        RemotePcs.setLast(appContext, address)
+        finder.stop()
+        host = address
+        pcName = name
+        connected = true
+        fullscreen = true
+        state = RemoteStreamApi.STATE_IDLE
+        message = "Collegamento al plugin…"
+        bind()
+    }
+
+    /** Torna alla scelta del PC (dall'errore). */
+    fun backToChooser() {
+        disconnect()
+        connected = false
+        state = RemoteStreamApi.STATE_IDLE
+        message = ""
+        finder.start()
+    }
+
+    /** Stesso PC, da capo. */
+    fun retry() {
+        val address = host
+        val name = pcName
+        disconnect()
+        connect(address, name)
+    }
+
+    // --- Collegamento al plugin
+
+    private var host: String? = null
     private var service: IRemoteStream? = null
     private var bound = false
     private var surface: Surface? = null
@@ -87,6 +306,7 @@ class RemoteStreamState(context: Context) {
     private val callback = object : IRemoteStreamCallback.Stub() {
         override fun onState(state: Int, message: String?) {
             main.post {
+                if (!connected) return@post
                 this@RemoteStreamState.state = state
                 this@RemoteStreamState.message = message.orEmpty()
             }
@@ -97,7 +317,6 @@ class RemoteStreamState(context: Context) {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val s = IRemoteStream.Stub.asInterface(binder)
             val version = runCatching { s.apiVersion() }.getOrDefault(-1)
-            Log.i(TAG, "Plugin collegato, versione $version")
             if (version != RemoteStreamApi.VERSION) {
                 fail("Plugin di una versione diversa ($version): aggiorna app e plugin insieme")
                 return
@@ -125,7 +344,8 @@ class RemoteStreamState(context: Context) {
         override fun onNullBinding(name: ComponentName?) = fail("Il plugin non ha accettato il collegamento")
     }
 
-    init {
+    private fun bind() {
+        if (bound) return
         bound = runCatching {
             // BIND_IMPORTANT: il plugin ha la stessa priorità del desktop (in primo piano), così il
             // sistema non lo chiude mentre si gioca. BIND_INCLUDE_CAPABILITIES: può usare la rete
@@ -136,7 +356,6 @@ class RemoteStreamState(context: Context) {
                 Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT or Context.BIND_INCLUDE_CAPABILITIES,
             )
         }.onFailure { Log.w(TAG, "bindService non riuscito", it) }.getOrDefault(false)
-        Log.i(TAG, "bindService = $bound")
         if (!bound) fail("Plugin non trovato o bloccato dal sistema (su HyperOS: consenti l'avvio automatico del plugin)")
     }
 
@@ -152,7 +371,8 @@ class RemoteStreamState(context: Context) {
             if (started) {
                 s.surfaceChanged(surf, surfaceW, surfaceH)
             } else {
-                s.start(Bundle(), surf, surfaceW, surfaceH, callback)
+                val options = Bundle().apply { host?.let { putString(RemoteStreamApi.OPT_HOST, it) } }
+                s.start(options, surf, surfaceW, surfaceH, callback)
                 started = true
             }
         }.onFailure {
@@ -178,18 +398,24 @@ class RemoteStreamState(context: Context) {
     fun surfaceGone() {
         if (started) runCatching { service?.stop() }
         started = false
+        resetPad()
         surface?.release()
         surface = null
     }
 
-    fun close() {
+    private fun disconnect() {
         surfaceGone()
         if (bound) runCatching { appContext.unbindService(connection) }
         bound = false
         service = null
     }
 
-    // --- Input: chiamate oneway, non aspettano il plugin ---
+    fun close() {
+        disconnect()
+        finder.stop()
+    }
+
+    // --- Mouse e tastiera: chiamate oneway, non aspettano il plugin ---
 
     fun pointer(x: Float, y: Float) {
         if (started) runCatching { service?.pointerMove(x, y) }
@@ -204,23 +430,288 @@ class RemoteStreamState(context: Context) {
     }
 
     /** Tasto della tastiera fisica: true = mandato al plugin. */
-    fun key(event: android.view.KeyEvent): Boolean {
+    fun key(event: KeyEvent): Boolean {
         if (!started) return false
         val down = when (event.action) {
-            android.view.KeyEvent.ACTION_DOWN -> true
-            android.view.KeyEvent.ACTION_UP -> false
+            KeyEvent.ACTION_DOWN -> true
+            KeyEvent.ACTION_UP -> false
             else -> return false
         }
         runCatching { service?.key(event.keyCode, event.metaState, down) }
         return true
     }
+
+    // --- Controller: lo stato intero va al PC a ogni cambiamento (come un pad Xbox) ---
+
+    private var padButtons = 0
+    private var hatButtons = 0
+    private var padLt = 0
+    private var padRt = 0
+    private var padLsX = 0
+    private var padLsY = 0
+    private var padRsX = 0
+    private var padRsY = 0
+    private var padSent = false
+
+    /** Tasto del controller: true = usato (va al PC). */
+    fun padKey(e: KeyEvent): Boolean {
+        if (!started) return false
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (down && e.repeatCount > 0) return true
+        when (e.keyCode) {
+            // Grilletti digitali (controller senza asse analogico).
+            KeyEvent.KEYCODE_BUTTON_L2 -> padLt = if (down) 255 else 0
+            KeyEvent.KEYCODE_BUTTON_R2 -> padRt = if (down) 255 else 0
+            else -> {
+                val flag = padFlag(e.keyCode) ?: return false
+                padButtons = if (down) padButtons or flag else padButtons and flag.inv()
+            }
+        }
+        sendPad()
+        return true
+    }
+
+    /** Levette, grilletti analogici e croce "a cappello" (HAT). */
+    fun padMotion(e: MotionEvent) {
+        if (!started) return
+        fun axis(a: Int) = e.getAxisValue(a)
+        fun stick(v: Float) = (v * 32767f).toInt().coerceIn(-32768, 32767)
+        fun trigger(a: Float, b: Float) = (maxOf(a, b) * 255f).toInt().coerceIn(0, 255)
+        padLsX = stick(axis(MotionEvent.AXIS_X))
+        padLsY = -stick(axis(MotionEvent.AXIS_Y)) // Android: in basso positivo; GameStream: in alto
+        padRsX = stick(axis(MotionEvent.AXIS_Z))
+        padRsY = -stick(axis(MotionEvent.AXIS_RZ))
+        val hasTriggers = e.device?.let { d ->
+            d.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null || d.getMotionRange(MotionEvent.AXIS_BRAKE) != null
+        } == true
+        if (hasTriggers) {
+            padLt = trigger(axis(MotionEvent.AXIS_LTRIGGER), axis(MotionEvent.AXIS_BRAKE))
+            padRt = trigger(axis(MotionEvent.AXIS_RTRIGGER), axis(MotionEvent.AXIS_GAS))
+        }
+        val hx = axis(MotionEvent.AXIS_HAT_X)
+        val hy = axis(MotionEvent.AXIS_HAT_Y)
+        hatButtons = (if (hx < -0.5f) RemoteStreamApi.PAD_LEFT else 0) or (if (hx > 0.5f) RemoteStreamApi.PAD_RIGHT else 0) or
+            (if (hy < -0.5f) RemoteStreamApi.PAD_UP else 0) or (if (hy > 0.5f) RemoteStreamApi.PAD_DOWN else 0)
+        sendPad()
+    }
+
+    private var lastSent: List<Int>? = null
+
+    private fun sendPad() {
+        val now = listOf(padButtons or hatButtons, padLt, padRt, padLsX, padLsY, padRsX, padRsY)
+        if (now == lastSent) return
+        lastSent = now
+        padSent = true
+        runCatching { service?.gamepad(now[0], now[1], now[2], now[3], now[4], now[5], now[6]) }
+    }
+
+    /** Il controller non va più al PC (finestra in secondo piano, Start aperto): il PC rilascia tutto. */
+    fun padGone() {
+        if (padSent) runCatching { service?.gamepadGone() }
+        resetPad()
+    }
+
+    private fun resetPad() {
+        padButtons = 0
+        hatButtons = 0
+        padLt = 0
+        padRt = 0
+        padLsX = 0
+        padLsY = 0
+        padRsX = 0
+        padRsY = 0
+        padSent = false
+        lastSent = null
+    }
+
+    private fun padFlag(code: Int): Int? = when (code) {
+        KeyEvent.KEYCODE_BUTTON_A -> RemoteStreamApi.PAD_A
+        KeyEvent.KEYCODE_BUTTON_B -> RemoteStreamApi.PAD_B
+        KeyEvent.KEYCODE_BUTTON_X -> RemoteStreamApi.PAD_X
+        KeyEvent.KEYCODE_BUTTON_Y -> RemoteStreamApi.PAD_Y
+        KeyEvent.KEYCODE_BUTTON_L1 -> RemoteStreamApi.PAD_LB
+        KeyEvent.KEYCODE_BUTTON_R1 -> RemoteStreamApi.PAD_RB
+        KeyEvent.KEYCODE_BUTTON_THUMBL -> RemoteStreamApi.PAD_LS_CLICK
+        KeyEvent.KEYCODE_BUTTON_THUMBR -> RemoteStreamApi.PAD_RS_CLICK
+        KeyEvent.KEYCODE_BUTTON_START -> RemoteStreamApi.PAD_START
+        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> RemoteStreamApi.PAD_BACK
+        KeyEvent.KEYCODE_BUTTON_MODE -> RemoteStreamApi.PAD_GUIDE
+        KeyEvent.KEYCODE_DPAD_UP -> RemoteStreamApi.PAD_UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> RemoteStreamApi.PAD_DOWN
+        KeyEvent.KEYCODE_DPAD_LEFT -> RemoteStreamApi.PAD_LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> RemoteStreamApi.PAD_RIGHT
+        else -> null
+    }
 }
 
-/** Finestra "Gioco dal PC": l'immagine del plugin, con sopra lo stato finché non arriva il video. */
+/** Campo "Nome" / "Indirizzo" del modulo Aggiungi PC, scritto dal telefono o dalla tastiera fisica. */
+private class PcFieldTarget(private val s: RemoteStreamState, private val address: Boolean) : TextTarget {
+    override val fullEditor: Boolean get() = true
+    override val wordSuggestions: Boolean get() = false
+    override val text: String get() = if (address) s.newAddress else s.newName
+    override fun setText(text: String): Boolean {
+        if (address) s.newAddress = text.take(80) else s.newName = text.take(40)
+        return true
+    }
+    override fun setSelection(start: Int, end: Int) {
+        if (address) {
+            s.addressSel = start to end
+            s.nameSel = null
+        } else {
+            s.nameSel = start to end
+            s.addressSel = null
+        }
+    }
+    override fun onKeyboardClosed() {
+        if (address) s.addressSel = null else s.nameSel = null
+    }
+    override fun submit(): Boolean = if (address) s.addPc() else true
+    override val closeOnSubmit: Boolean get() = true
+}
+
+/** Finestra "Gioco dal PC": scelta del PC, poi l'immagine del plugin con sopra lo stato. */
 @Composable
 fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as RemoteStreamState
-    SideEffect { window.title = "Gioco dal PC" }
+    SideEffect { window.title = if (state.connected && state.pcName.isNotEmpty()) "Gioco dal PC – ${state.pcName}" else "Gioco dal PC" }
+    if (state.connected) StreamView(state) else PcChooser(state, controller)
+}
+
+private val Panel = Color(0xFF17191E)
+private val Row1 = Color(0xFF22252C)
+private val Muted = Color(0xFF9AA0AA)
+
+@Composable
+private fun PcChooser(state: RemoteStreamState, controller: PresentationController) {
+    Box(Modifier.fillMaxSize().background(Panel), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("A quale PC ti colleghi?", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Il PC deve avere Sunshine acceso. La prima volta chiede un PIN da scrivere in Sunshine. " +
+                    "Durante il gioco F11 entra ed esce dallo schermo intero.",
+                color = Muted, fontSize = 12.sp,
+            )
+
+            Section("PC salvati")
+            if (state.saved.isEmpty()) Text("Nessuno: aggiungine uno qui sotto o salva uno di quelli trovati.", color = Muted, fontSize = 12.sp)
+            state.saved.forEach { pc ->
+                PcRow(pc.name, pc.address, last = state.lastChoice == pc.address, onClick = { state.connect(pc.address, pc.name) }) {
+                    SmallButton("✕") { state.removePc(pc) }
+                }
+            }
+
+            Section(if (state.searching) "In rete (cerco…)" else "In rete")
+            val newOnes = state.found.filter { f -> state.saved.none { it.address == f.address } }
+            if (newOnes.isEmpty()) {
+                Text(
+                    if (state.searching) "Cerco i PC con Sunshine…" else "Nessun altro PC trovato. In VPN la ricerca non funziona: aggiungi l'indirizzo a mano.",
+                    color = Muted, fontSize = 12.sp,
+                )
+            }
+            newOnes.forEach { pc ->
+                PcRow(pc.name, pc.address, last = state.lastChoice == pc.address, onClick = { state.connect(pc.address, pc.name) }) {
+                    SmallButton("Salva") { state.keep(pc) }
+                }
+            }
+            PcRow(
+                "Automatico",
+                "Indirizzo scritto nel plugin, altrimenti il primo PC trovato",
+                last = state.lastChoice == "",
+                onClick = { state.connect(null, "") },
+            ) {
+                if (!state.searching) SmallButton("Cerca di nuovo") { state.searchAgain() }
+            }
+
+            Section("Aggiungi un PC")
+            if (!state.adding) {
+                SmallButton("+ Aggiungi (es. indirizzo VPN)") { state.adding = true }
+            } else {
+                Field("Nome (es. PC di casa – VPN)", state.newName, state.nameSel) {
+                    controller.requestKeyboard(PcFieldTarget(state, address = false))
+                }
+                Field("Indirizzo IP o nome (es. 100.64.1.2)", state.newAddress, state.addressSel) {
+                    controller.requestKeyboard(PcFieldTarget(state, address = true))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallButton("Salva", accent = true) { state.addPc() }
+                    SmallButton("Annulla") {
+                        state.adding = false
+                        state.nameSel = null
+                        state.addressSel = null
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+}
+
+@Composable
+private fun PcRow(name: String, detail: String, last: Boolean, onClick: () -> Unit, extra: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Row1)
+            .then(if (last) Modifier.border(1.dp, Fdc.accent, shape) else Modifier)
+            .hoverClickable(shape = shape, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(name, color = Color.White, fontSize = 14.sp, maxLines = 1)
+            Text(if (last) "$detail · ultimo usato" else detail, color = Muted, fontSize = 11.sp, maxLines = 1)
+        }
+        extra()
+    }
+}
+
+@Composable
+private fun SmallButton(label: String, accent: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(13.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(if (accent) Fdc.accentFill else Color(0xFF2F333C))
+            .hoverClickable(shape = shape, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun Field(hint: String, text: String, selection: Pair<Int, Int>?, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0xFF2B2E38))
+            .then(if (selection != null) Modifier.border(1.dp, Fdc.accent, shape) else Modifier)
+            .hoverClickable(shape = shape, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        if (text.isEmpty() && selection == null) {
+            Text(hint, color = Color(0xFF8A8F99), fontSize = 14.sp)
+        } else {
+            Text(formatEditableText(text, selection), color = Color.White, fontSize = 14.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun StreamView(state: RemoteStreamState) {
+    DisposableEffect(state) { onDispose { state.padGone() } }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
       // Il PC manda 16:9: l'immagine sta in un riquadro 16:9 (bande nere ai lati), così non si
       // deforma e le coordinate del mouse corrispondono a quelle del PC.
@@ -291,17 +782,24 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
         )
       }
         if (state.state != RemoteStreamApi.STATE_STREAMING) {
-            Text(
-                state.message.ifBlank { "In attesa del plugin…" },
-                color = Color(0xFFE6E8EC),
-                fontSize = 15.sp,
-                modifier = Modifier
+            Column(
+                Modifier
                     .align(Alignment.Center)
                     .padding(24.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xCC202228))
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-            )
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(state.message.ifBlank { "In attesa del plugin…" }, color = Color(0xFFE6E8EC), fontSize = 15.sp)
+                if (state.state == RemoteStreamApi.STATE_ERROR) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton("Riprova", accent = true) { state.retry() }
+                        SmallButton("Scegli un altro PC") { state.backToChooser() }
+                    }
+                }
+            }
         }
     }
 }

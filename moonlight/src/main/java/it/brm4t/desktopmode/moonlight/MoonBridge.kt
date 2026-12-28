@@ -52,6 +52,10 @@ object MoonBridge {
     const val DR_NEED_IDR = -1
     const val STREAM_CFG_AUTO = 2
     const val ENCFLG_AUDIO = 0x1
+    const val CONTROLLER_TYPE_XBOX: Byte = 0x01
+    const val CONTROLLER_CAP_ANALOG_TRIGGERS: Short = 0x01
+    /** Tasti di un pad Xbox (A B X Y, croce, Start/Back/Guida, spalle, clic delle levette). */
+    const val XBOX_BUTTONS = 0xF7FF
     const val AUDIO_CONFIGURATION_STEREO = (0x3 shl 16) or (2 shl 8) or 0xCA
     /** surroundAudioInfo per /launch e /resume (maschera dei canali << 16 | canali). */
     const val SURROUND_INFO_STEREO = (0x3 shl 16) or 2
@@ -114,4 +118,9 @@ object MoonBridge {
     @JvmStatic external fun nativeHScroll(amount: Short)
     @JvmStatic external fun nativeKeyboard(keyCode: Short, action: Byte, modifiers: Byte)
     @JvmStatic external fun nativeRequestIdr()
+    @JvmStatic external fun nativeControllerArrival(controllerNumber: Byte, activeMask: Short, type: Byte, supportedButtons: Int, capabilities: Short)
+    @JvmStatic external fun nativeController(
+        controllerNumber: Byte, activeMask: Short, buttons: Int, leftTrigger: Byte, rightTrigger: Byte,
+        lsX: Short, lsY: Short, rsX: Short, rsY: Short,
+    )
 }

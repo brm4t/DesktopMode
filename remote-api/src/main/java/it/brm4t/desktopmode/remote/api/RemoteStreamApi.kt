@@ -4,7 +4,7 @@ package it.brm4t.desktopmode.remote.api
 /** Costanti comuni a desktop e plugin di streaming. */
 object RemoteStreamApi {
     /** Versione del contratto: si alza quando cambia IRemoteStream (il desktop controlla apiVersion()). */
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** Azione del servizio del plugin (bind con intent esplicito verso [PLUGIN_PACKAGE]). */
     const val ACTION_BIND = "it.brm4t.desktopmode.remote.STREAM"
@@ -29,4 +29,21 @@ object RemoteStreamApi {
 
     /** Opzione: indirizzo del PC (vuoto = il plugin usa l'ultimo o lo cerca in rete). */
     const val OPT_HOST = "host"
+
+    // Tasti del controller per IRemoteStream.gamepad (stessi valori del protocollo GameStream).
+    const val PAD_UP = 0x0001
+    const val PAD_DOWN = 0x0002
+    const val PAD_LEFT = 0x0004
+    const val PAD_RIGHT = 0x0008
+    const val PAD_START = 0x0010
+    const val PAD_BACK = 0x0020
+    const val PAD_LS_CLICK = 0x0040
+    const val PAD_RS_CLICK = 0x0080
+    const val PAD_LB = 0x0100
+    const val PAD_RB = 0x0200
+    const val PAD_GUIDE = 0x0400
+    const val PAD_A = 0x1000
+    const val PAD_B = 0x2000
+    const val PAD_X = 0x4000
+    const val PAD_Y = 0x8000
 }

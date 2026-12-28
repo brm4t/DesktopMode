@@ -9,12 +9,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.ui.hoverClickable
@@ -55,20 +53,17 @@ object RemotePc {
     }
 }
 
-/** Pulsanti di PC remoto nella barra della finestra: "Tasti al PC" e, se c'è il plugin, "Gioco". */
+/**
+ * Pulsante di PC remoto nella barra della finestra: "Tasti al PC". Gioco dal PC ha la sua icona nel
+ * menu Start e sul desktop.
+ */
 @Composable
-fun RemotePcBarButtons(window: InternalWindow, controller: PresentationController) {
+fun RemotePcBarButtons(window: InternalWindow) {
     val on = RemotePc.keysToPc(window)
     RemoteBarPill(
         label = if (on) "⌨ Tasti al PC" else "⌨ Tasti al desktop",
         active = on,
     ) { RemotePc.setKeysToPc(window, !on) }
-    // Il plugin di streaming si cerca a ogni apertura della finestra (si installa a parte).
-    val context = LocalContext.current
-    val plugin = remember(context) { RemoteStream.isInstalled(context) }
-    if (plugin) {
-        RemoteBarPill(label = "🎮 Gioco dal PC", active = false) { controller.open(APP_REMOTE_GAME) }
-    }
 }
 
 /** Pulsante con testo della barra: colorato quando la funzione è accesa. */

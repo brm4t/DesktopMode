@@ -73,6 +73,14 @@ class StreamService : Service() {
         override fun key(keyCode: Int, metaState: Int, down: Boolean) {
             synchronized(lock) { session }?.key(keyCode, metaState, down)
         }
+
+        override fun gamepad(buttons: Int, leftTrigger: Int, rightTrigger: Int, lsX: Int, lsY: Int, rsX: Int, rsY: Int) {
+            synchronized(lock) { session }?.gamepad(buttons, leftTrigger, rightTrigger, lsX, lsY, rsX, rsY)
+        }
+
+        override fun gamepadGone() {
+            synchronized(lock) { session }?.gamepadGone()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder

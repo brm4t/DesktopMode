@@ -108,6 +108,12 @@ export const APPS = [
     s: [rr(11, 15.5, 2, 4, 0.5), rr(7.5, 18.8, 9, 2.2, 1.1)],
     m: [rr(2.5, 3.5, 19, 13, 2.2)],
     dl: ['M7.5,10h8 M13,7.3l2.7,2.7 -2.7,2.7'] },
+  // Controller (corpo a pillola con le due impugnature): giocare col PC di casa (plugin Moonlight).
+  { id: 'pcgame', label: 'Gioco dal PC', c: ['#86EFAC', '#15803D'],
+    s: [circle(6.5, 15.5, 4), circle(17.5, 15.5, 4)],
+    m: [rr(2, 6.5, 20, 10.5, 5.25)],
+    d: [circle(16.4, 10.4, 1.2), circle(18.6, 12.6, 1.2)],
+    dl: ['M7,9.4v4.4 M4.8,11.6h4.4'] },
 ]
 
 // ---------- colori ----------

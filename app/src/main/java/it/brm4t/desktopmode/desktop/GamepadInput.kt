@@ -11,6 +11,7 @@ import it.brm4t.desktopmode.presentation.BrowserGamePad
 import it.brm4t.desktopmode.presentation.GameButton
 import it.brm4t.desktopmode.presentation.InternalGame
 import it.brm4t.desktopmode.presentation.PresentationController
+import it.brm4t.desktopmode.presentation.RemoteStreamState
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -105,6 +106,7 @@ class GamepadInput(
             return true
         }
         if (host == null) return false
+        remoteStream()?.let { return it.padKey(e) }
         activeGame()?.let { g -> return if (g is BrowserGamePad) browserKey(g, e) else gameKey(g, e) }
         val down = e.action == KeyEvent.ACTION_DOWN
         val up = e.action == KeyEvent.ACTION_UP
@@ -147,6 +149,10 @@ class GamepadInput(
             return true
         }
         if (host == null) return false
+        remoteStream()?.let {
+            it.padMotion(e)
+            return true
+        }
         activeGame()?.let { g ->
             if (g is BrowserGamePad) browserMotion(g, e) else gameMotion(g, e)
             return true
@@ -372,6 +378,22 @@ class GamepadInput(
     private var gameRt = false
     private var gameLt = false
     private var lastGame: InternalGame? = null
+    private var lastRemote: RemoteStreamState? = null
+
+    /**
+     * Gioco dal PC in primo piano e collegato: il controller va tutto al PC, come un pad Xbox.
+     * Al cambio (finestra in secondo piano, Start aperto) il PC rilascia i tasti e qui si
+     * azzerano levette e frecce del cursore.
+     */
+    private fun remoteStream(): RemoteStreamState? {
+        val s = (host as? PresentationController)?.remotePadTarget()
+        if (s !== lastRemote) {
+            lastRemote?.padGone()
+            lastRemote = s
+            if (s != null) releaseCursorInputs()
+        }
+        return s
+    }
 
     /** Gioco che riceve i comandi; al passaggio cursore↔gioco rilascia quello che era premuto. */
     private fun activeGame(): InternalGame? {
