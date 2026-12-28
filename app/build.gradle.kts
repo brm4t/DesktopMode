@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Numero di build = 100 + numero di commit, uguale su GitHub Actions (checkout con fetch-depth 0)
+// Numero di build = 106 + numero di commit, uguale su GitHub Actions (checkout con fetch-depth 0)
 // e in locale: le APK di GitHub e quelle compilate qui si installano una sopra l'altra.
 // (100 di partenza: le vecchie build di GitHub usavano il numero del run, fino a 29. +6: sei
 // commit di prova di Android Auto riuniti in uno, già installati fino alla 176; il numero non deve scendere.)

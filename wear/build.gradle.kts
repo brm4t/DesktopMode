@@ -5,13 +5,14 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Stesso numero di build del telefono (100 + numero di commit, vedi app/build.gradle.kts):
+// Stesso numero di build del telefono (106 + numero di commit, vedi app/build.gradle.kts):
 // nelle Release le due APK hanno lo stesso numero e si capisce subito quali vanno insieme.
+// Se cambia la base del telefono va cambiata anche qui e in .github/workflows/build-apk.yml.
 val gitCommitCount: Int = runCatching {
     providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
         .standardOutput.asText.get().trim().toInt()
 }.getOrDefault(0)
-val buildNumber = 100 + gitCommitCount
+val buildNumber = 106 + gitCommitCount
 
 android {
     namespace = "it.brm4t.desktopmode.wear"

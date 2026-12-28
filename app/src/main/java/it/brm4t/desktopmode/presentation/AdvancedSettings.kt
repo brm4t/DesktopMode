@@ -113,7 +113,7 @@ fun AdvancedSettings() {
             val t = tick
             val acc = remember(t) { AutoPermissions.accessibilityEnabled(context) }
             val notif = remember(t) { AutoPermissions.notificationAccess(context) }
-            val files = remember(t) { AutoPermissions.allFilesAccess() }
+            val files = remember(t) { AutoPermissions.allFilesAccess(context) }
             val secure = remember(t) { AutoPermissions.hasSecureSettings(context) }
             StatusLine("Accessibilità (cursore nelle app)", acc)
             StatusLine("Accesso alle notifiche", notif)

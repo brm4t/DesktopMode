@@ -16,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.job
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -72,18 +73,27 @@ object AiDownloader {
     fun partial(context: Context): Long = partFile(context).length()
 
     fun start(context: Context) {
-        if (job?.isActive == true) return
+        // Si guarda [downloading] e non job.isActive: dopo un annullamento il job vecchio (o la sua
+        // pulizia) può essere ancora attivo per un attimo, e il nuovo lo aspetta qui sotto.
+        if (downloading != null) return
         val app = context.applicationContext
         val v = AiModel.variant
         phase = Phase.RUNNING
         downloading = v
         error = null
         speed = 0.0
+        // Uno scaricamento appena annullato può essere ancora dentro una lettura: il nuovo aspetta che
+        // finisca, altrimenti due scriverebbero insieme sullo stesso ".part" rovinandolo.
+        val previous = job
         job = scope.launch {
+            previous?.join()
+            // Il finally di quello vecchio ha appena azzerato lo stato: lo rimettiamo.
+            phase = Phase.RUNNING
+            downloading = v
             val locks = Locks(app)
             try {
                 locks.acquire()
-                download(app, v)
+                download(app, v, coroutineContext.job)
                 phase = Phase.IDLE
                 AiEngine.modelChanged()
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -107,13 +117,16 @@ object AiDownloader {
 
     /** Ferma lo scaricamento; con [discard] butta anche il pezzo già scaricato. */
     fun cancel(context: Context, discard: Boolean) {
-        job?.cancel()
-        job = null
+        // Il job resta in [job] (annullato): start() e delete() aspettano che esca davvero.
+        val running = job
+        running?.cancel()
         phase = Phase.IDLE
         val v = downloading ?: AiModel.variant
         downloading = null
         if (discard) {
-            scope.launch {
+            // In [job], così un nuovo start() aspetta anche la cancellazione del pezzo.
+            job = scope.launch {
+                running?.join()
                 partFile(context, v).delete()
                 done = 0
             }
@@ -123,9 +136,9 @@ object AiDownloader {
     /** Elimina il modello [v] scaricato (libera 2,5–3,5 GB). */
     fun delete(context: Context, v: AiVariant = AiModel.variant) {
         // Uno scaricamento in corso riscriverebbe il ".part" appena cancellato.
-        if (downloading == v) {
-            job?.cancel()
-            job = null
+        val running = if (downloading == v) job else null
+        if (running != null) {
+            running.cancel()
             phase = Phase.IDLE
             downloading = null
         }
@@ -134,9 +147,17 @@ object AiDownloader {
         partFile(context, v).delete()
         filesVersion++
         if (v == AiModel.variant) done = 0
+        // Lo scaricamento annullato può scrivere ancora un pezzo prima di uscire: poi si ricancella.
+        if (running != null) {
+            job = scope.launch {
+                running.join()
+                partFile(context, v).delete()
+                if (v == AiModel.variant) done = 0
+            }
+        }
     }
 
-    private fun download(context: Context, v: AiVariant) {
+    private fun download(context: Context, v: AiVariant, self: Job) {
         val part = partFile(context, v)
         val target = modelFile(context, v)
         var have = part.length()
@@ -188,8 +209,9 @@ object AiDownloader {
                         windowBytes += n
                         val now = System.nanoTime()
                         if (now - lastUi > 250_000_000L) {
-                            // La coroutine annullata esce qui (la lettura bloccante non lo sente).
-                            job?.ensureActive()
+                            // La coroutine annullata esce qui (la lettura bloccante non lo sente). Si guarda
+                            // la coroutine stessa e non il campo [job], che può già indicare un'altra.
+                            self.ensureActive()
                             done = have
                             val secs = (now - windowStart) / 1e9
                             if (secs >= 1.0) {

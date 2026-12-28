@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -62,7 +63,11 @@ class DesktopKeepAliveService : Service() {
             .setSmallIcon(R.drawable.ic_notif_pc)
             .setContentIntent(open)
             .setOngoing(true)
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        // Esiste solo da Android 12: prima il servizio cadeva appena partito (NoSuchMethodError).
+        // Su Android 10 e 11 la notifica compare comunque subito.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
         if (web) {
             // Condivisione nel browser: indirizzo e codice sempre a portata, e Ferma.
             val webOpen = PendingIntent.getActivity(

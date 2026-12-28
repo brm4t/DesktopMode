@@ -236,7 +236,10 @@ class WebShareServer private constructor(private val context: Context) : LanServ
         fun start(context: Context): WebShareServer? {
             val server = WebShareServer(context.applicationContext)
             // Dal browser arrivano solo messaggi piccoli (misure della finestra).
-            server.lan = LanServer.start(PORTS, server, LanServer.Options(maxMessage = 64 * 1024), TAG) ?: return null
+            // Come la Festa: solo dispositivi della rete locale, e Host con un IP privato (contro il
+            // DNS rebinding: una pagina con un dominio che punta al telefono non arriva al desktop).
+            val options = LanServer.Options(maxMessage = 64 * 1024, requireIpHost = true, privateClientsOnly = true)
+            server.lan = LanServer.start(PORTS, server, options, TAG) ?: return null
             return server
         }
     }

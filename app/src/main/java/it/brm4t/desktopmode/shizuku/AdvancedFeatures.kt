@@ -175,7 +175,8 @@ object AutoPermissions {
         return list.split(':').any { it.equals(listenerComponent(context), ignoreCase = true) }
     }
 
-    fun allFilesAccess(): Boolean = android.os.Environment.isExternalStorageManager()
+    /** Come l'app File: su Android 10 "tutti i file" non esiste (isExternalStorageManager faceva cadere l'app). */
+    fun allFilesAccess(context: Context): Boolean = it.brm4t.desktopmode.presentation.hasFilesAccess(context)
 
     /**
      * Con Shizuku: concede WRITE_SECURE_SETTINGS (resta anche senza Shizuku), accesso a tutti i file,

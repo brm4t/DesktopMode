@@ -165,6 +165,7 @@ object DesktopBackup {
             val base = app.filesDir.canonicalFile
             // 1) Lettura e controllo: in una cartella temporanea, non ancora al loro posto.
             val staging = File(app.cacheDir, "backup-import").apply { deleteRecursively(); mkdirs() }
+            val previous = File(app.cacheDir, "backup-previous").apply { deleteRecursively() }
             var manifest: JSONObject? = null
             try {
                 ZipInputStream(file.inputStream().buffered()).use { zip ->
@@ -193,28 +194,69 @@ object DesktopBackup {
 
                 // 2) Da qui si sostituisce: niente più salvataggi dello stato vecchio.
                 DesktopSession.saveFrozen = true
-                // Una scrittura dello stato vecchio già partita finisce prima che si copino i file importati.
-                StateFile.awaitWrites()
-                PREFS.forEach { name ->
-                    val values = prefs.optJSONObject(name) ?: return@forEach
-                    val sp = app.getSharedPreferences(name, Context.MODE_PRIVATE)
-                    // Le chiavi di questo dispositivo restano com'erano (anche da backup vecchi che le hanno).
-                    val local = if (name == "desktop") LOCAL_KEYS else emptySet()
-                    val keep = sp.all.filterKeys { it in local }
-                    val editor = sp.edit().clear()
-                    values.keys().forEach { key -> if (key !in local) putTyped(editor, key, values.getJSONObject(key)) }
-                    putTyped(editor, prefsToJson(keep))
-                    editor.commit()
-                }
-                FILE_ROOTS.forEach { root ->
-                    File(base, root).deleteRecursively()
-                    val from = File(staging, root)
-                    if (from.exists()) from.copyRecursively(File(base, root), overwrite = true)
+                try {
+                    // Una scrittura dello stato vecchio già partita finisce prima che si copino i file importati.
+                    StateFile.awaitWrites()
+                    // Copia di quello che c'è adesso: se la sostituzione si ferma a metà (es. memoria piena)
+                    // si rimette tutto com'era e si torna a salvare, invece di restare con dati misti e
+                    // salvataggi bloccati fino al riavvio. Se fallisce la copia, non è ancora cambiato niente.
+                    val oldPrefs = PREFS.associateWith { prefsToJson(app.getSharedPreferences(it, Context.MODE_PRIVATE).all) }
+                    FILE_ROOTS.forEach { root ->
+                        val f = File(base, root)
+                        if (f.exists()) f.copyRecursively(File(previous, root), overwrite = true)
+                    }
+                    try {
+                        replace(app, base, prefs, staging)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Sostituzione interrotta: rimetto i dati di prima", e)
+                        runCatching { restore(app, base, oldPrefs, previous) }
+                            .onFailure { Log.w(TAG, "Dati di prima non ripristinati", it) }
+                        throw e
+                    }
+                } catch (e: Throwable) {
+                    DesktopSession.saveFrozen = false
+                    throw e
                 }
             } finally {
                 staging.deleteRecursively()
+                previous.deleteRecursively()
             }
         }.onFailure { Log.w(TAG, "Importazione non riuscita", it) }
+    }
+
+    /** Mette al posto di quelle attuali le impostazioni e i file del backup (già controllati in [staging]). */
+    private fun replace(app: Context, base: File, prefs: JSONObject, staging: File) {
+        PREFS.forEach { name ->
+            val values = prefs.optJSONObject(name) ?: return@forEach
+            val sp = app.getSharedPreferences(name, Context.MODE_PRIVATE)
+            // Le chiavi di questo dispositivo restano com'erano (anche da backup vecchi che le hanno).
+            val local = if (name == "desktop") LOCAL_KEYS else emptySet()
+            val keep = sp.all.filterKeys { it in local }
+            val editor = sp.edit().clear()
+            values.keys().forEach { key -> if (key !in local) putTyped(editor, key, values.getJSONObject(key)) }
+            putTyped(editor, prefsToJson(keep))
+            // commit() non lancia eccezioni: con la memoria piena ritorna false, e va trattato come errore.
+            if (!editor.commit()) error("Impostazioni non salvate (memoria piena?)")
+        }
+        FILE_ROOTS.forEach { root ->
+            File(base, root).deleteRecursively()
+            val from = File(staging, root)
+            if (from.exists()) from.copyRecursively(File(base, root), overwrite = true)
+        }
+    }
+
+    /** Rimette le impostazioni e i file salvati prima di [replace]. */
+    private fun restore(app: Context, base: File, oldPrefs: Map<String, JSONObject>, previous: File) {
+        oldPrefs.forEach { (name, values) ->
+            val editor = app.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear()
+            putTyped(editor, values)
+            editor.commit()
+        }
+        FILE_ROOTS.forEach { root ->
+            File(base, root).deleteRecursively()
+            val from = File(previous, root)
+            if (from.exists()) from.copyRecursively(File(base, root), overwrite = true)
+        }
     }
 
     /** Solo le cartelle previste ([FILE_ROOTS]), e niente "../" per uscire da filesDir. */

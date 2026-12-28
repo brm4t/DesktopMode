@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      # Tutta la storia: il versionCode è 100 + numero di commit (vedi app/build.gradle.kts)
+      # Tutta la storia: il versionCode è 106 + numero di commit (vedi app/build.gradle.kts)
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -107,14 +107,14 @@ jobs:
 
       # Release firmata compilata su main o su un branch di Claude mobile (claude…): Release
       # "Build N" con l'APK, scaricabile con un tocco da github.com/<repo>/releases (dal telefono,
-      # senza zip). N = versionCode dell'APK (100 + numero di commit, vedi app/build.gradle.kts):
-      # lo stesso numero che l'app mostra in Impostazioni.
+      # senza zip). N = versionCode dell'APK (106 + numero di commit, vedi app/build.gradle.kts):
+      # lo stesso numero che l'app mostra in Impostazioni (anche la base deve essere la stessa).
       - name: Pubblica la Release
         if: env.BUILD_TYPE == 'release' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          N=$((100 + $(git rev-list --count HEAD)))
+          N=$((106 + $(git rev-list --count HEAD)))
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           cp "$APK" "DesktopMode-build-$N.apk"
           FILES=("DesktopMode-build-$N.apk")
