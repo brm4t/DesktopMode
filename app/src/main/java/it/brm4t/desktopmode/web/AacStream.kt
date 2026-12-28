@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.AudioTimestamp
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -16,7 +17,12 @@ import android.util.Log
  * (AudioPlaybackCapture, serve il consenso "registrazione dello schermo") e compressione AAC.
  *
  * Il suono non viene tolto al telefono: la cattura ne fa una copia.
- * Tempi calcolati dai campioni letti: sempre regolari, anche se la cattura si ferma nei silenzi.
+ *
+ * Tempi sullo stesso orologio del video (System.nanoTime, quello dei fotogrammi dello schermo
+ * virtuale): così il browser può mettere audio e video allo stesso istante. Dentro un tratto di
+ * cattura i tempi avanzano coi campioni letti (sempre regolari); l'ancora all'orologio la dà
+ * [AudioRecord.getTimestamp] e si sposta solo se lo scarto supera [RESYNC_US] (per esempio
+ * quando la cattura si ferma nei silenzi e poi riparte).
  */
 class AacStream(
     private val projection: MediaProjection,
@@ -65,7 +71,10 @@ class AacStream(
             }
             rec.startRecording()
             val info = MediaCodec.BufferInfo()
+            val stamp = AudioTimestamp()
             var samples = 0L
+            // Tempo (µs, orologio di nanoTime) del campione 0; MIN_VALUE = ancora da fissare.
+            var anchorUs = Long.MIN_VALUE
             while (running) {
                 val inIdx = codec.dequeueInputBuffer(10_000)
                 if (inIdx >= 0) {
@@ -77,8 +86,20 @@ class AacStream(
                         Log.w(TAG, "Cattura audio interrotta ($n)")
                         break
                     }
-                    val pts = samples * 1_000_000L / RATE
-                    samples += n / (CHANNELS * 2)
+                    val frames = n / (CHANNELS * 2)
+                    // Ancora dal sistema audio (quando l'ha misurato il campione [framePosition]);
+                    // in mancanza: adesso, meno la durata di quello appena letto.
+                    val measured =
+                        if (rec.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                            stamp.nanoTime / 1000 - stamp.framePosition * 1_000_000L / RATE
+                        } else {
+                            System.nanoTime() / 1000 - (samples + frames) * 1_000_000L / RATE
+                        }
+                    if (anchorUs == Long.MIN_VALUE || kotlin.math.abs(measured - anchorUs) > RESYNC_US) {
+                        anchorUs = measured
+                    }
+                    val pts = anchorUs + samples * 1_000_000L / RATE
+                    samples += frames
                     codec.queueInputBuffer(inIdx, 0, n, pts, 0)
                 }
                 while (true) {
@@ -115,6 +136,9 @@ class AacStream(
         private const val TAG = "FDC-Web"
         const val RATE = 48_000
         const val CHANNELS = 2
+
+        /** Scarto dall'orologio oltre il quale l'ancora si sposta (piccole oscillazioni ignorate). */
+        private const val RESYNC_US = 30_000L
 
         /** 1024 campioni stereo a 16 bit: un pacchetto AAC. */
         private const val CHUNK = 1024 * CHANNELS * 2

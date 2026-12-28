@@ -10,12 +10,21 @@
   video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
   #msg { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); text-align: center; font-size: 17px;
          padding: 18px 22px; background: rgba(24, 26, 32, .9); border-radius: 14px; max-width: 80%; }
-  .btn { position: fixed; bottom: 12px; padding: 8px 14px; border-radius: 10px; border: 0;
+  .btn { padding: 8px 14px; border-radius: 10px; border: 0;
          background: rgba(40, 44, 52, .8); color: #fff; font-size: 14px; cursor: pointer; }
-  #fs { right: 12px; opacity: 0; transition: opacity .3s; }
-  body.ui #fs, #fs:focus { opacity: 1; }
+  /* ⚙ e Schermo intero: compaiono muovendo il mouse (o col pannello aperto). */
+  #bar { position: fixed; right: 12px; bottom: 12px; display: flex; gap: 8px; opacity: 0; transition: opacity .3s; }
+  body.ui #bar, body.panel #bar, #bar:focus-within { opacity: 1; }
+  #panel { position: fixed; right: 12px; bottom: 60px; width: 290px; padding: 14px 16px; border-radius: 14px;
+           background: rgba(24, 26, 32, .94); font-size: 14px; }
+  #panel b { display: block; margin-bottom: 8px; }
+  #panel input { width: 100%; }
+  #panel .row { display: flex; justify-content: space-between; color: #aab; font-size: 12px; }
+  #shiftVal { color: #fff; font-size: 14px; }
+  #panel .hint { margin: 10px 0 0; color: #aab; font-size: 12px; line-height: 1.35; }
+  #auto { margin-top: 10px; }
   /* "Attiva audio" resta visibile finché non si tocca: i browser non fanno partire il suono da soli. */
-  #snd { left: 12px; background: rgba(61, 123, 224, .9); }
+  #snd { position: fixed; bottom: 12px; left: 12px; background: rgba(61, 123, 224, .9); }
   /* Primo clic ovunque = schermo intero + audio (i browser non li concedono senza un gesto). */
   #start { position: fixed; inset: 0; display: flex; align-items: flex-end; justify-content: center;
            padding-bottom: 18vh; cursor: pointer; }
@@ -29,7 +38,18 @@
 <div id="msg">Collegamento…</div>
 <div id="start"><span>⛶ Tocca per lo schermo intero</span></div>
 <button id="snd" class="btn hidden" type="button">🔊 Attiva audio</button>
-<button id="fs" class="btn" type="button">⛶ Schermo intero</button>
+<div id="bar">
+  <button id="opt" class="btn" type="button" title="Audio e video">⚙</button>
+  <button id="fs" class="btn" type="button">⛶ Schermo intero</button>
+</div>
+<div id="panel" class="hidden">
+  <b>Audio rispetto al video</b>
+  <input id="shift" aria-label="Audio rispetto al video" type="range" min="-400" max="400" step="10" value="0">
+  <div class="row"><span>◀ anticipa</span><span id="shiftVal"></span><span>ritarda ▶</span></div>
+  <button id="auto" class="btn" type="button">Auto</button>
+  <p class="hint">Audio e video restano allineati da soli. Con cuffie o casse Bluetooth il suono arriva
+    dopo le immagini: sposta verso «anticipa» finché le labbra tornano a posto.</p>
+</div>
 <script>
 'use strict';
 /*
@@ -152,15 +172,73 @@ function initAudio(asc, rate, channels) {
   return initSegment(rate, 'soun', fullbox('smhd', 0, 0, be16(0), be16(0)), mp4a, 0, 0, 0x0100);
 }
 
+// ------------------------------------------------------------------ Orologio del telefono e buffer adattivo
+/*
+ * Audio e video hanno i tempi sullo stesso orologio del telefono (µs). Per ogni pezzo arrivato
+ * "adesso meno il suo tempo" = scarto tra i due orologi + quanto ha impiegato ad arrivare.
+ * Il minimo degli ultimi secondi è il viaggio più veloce: da lì si sa che ore sono sul telefono
+ * (phoneNow) e di quanto ogni pezzo è arrivato in ritardo rispetto al più veloce.
+ *
+ * Ritardo obiettivo (buffer) = quanto basta a coprire i ritardi di arrivo visti di recente:
+ * il secondo peggiore degli ultimi 20 secondi (un singolo intoppo isolato non lo alza per 20 s),
+ * più un margine. Sale subito, scende piano (10 ms al secondo) se la rete si calma.
+ */
+const BUF_MIN = 60, BUF_MAX = 600, BUF_MARGIN = 30, CLOCK_WINDOW = 20;
+const clock = { sec: -1, minNow: Infinity, lateNow: 0, mins: [], lates: [], base: null, target: 150 };
+
+function clockSample(ptsUs) {
+  const now = performance.now();
+  const off = now - ptsUs / 1000;
+  const sec = Math.floor(now / 1000);
+  if (sec !== clock.sec) {
+    if (clock.sec >= 0 && clock.minNow !== Infinity) {
+      clock.mins.push(clock.minNow);
+      clock.lates.push(clock.lateNow);
+      if (clock.mins.length > CLOCK_WINDOW) { clock.mins.shift(); clock.lates.shift(); }
+    }
+    clock.sec = sec;
+    clock.minNow = Infinity;
+    clock.lateNow = 0;
+  }
+  if (off < clock.minNow) clock.minNow = off;
+  let base = clock.minNow;
+  for (const m of clock.mins) if (m < base) base = m;
+  clock.base = base;
+  const late = off - base;
+  if (late > clock.lateNow) clock.lateNow = late;
+}
+
+/** Che ore sono sul telefono (ms), visto dal pezzo arrivato più in fretta. */
+function phoneNow() {
+  return clock.base === null ? null : performance.now() - clock.base;
+}
+
+function updateTarget() {
+  const worst = clock.lates.concat([clock.lateNow]).sort((a, b) => b - a);
+  const seen = worst.length > 1 ? worst[1] : (worst[0] || 0);
+  const want = Math.min(BUF_MAX, Math.max(BUF_MIN, seen + BUF_MARGIN));
+  clock.target = want > clock.target ? want : Math.max(want, clock.target - 2); // tick ogni 200 ms
+}
+
 /**
  * Un lettore (video o audio) alimentato a pezzi di MP4. Modalità "sequence": i pezzi si mettono
- * uno dopo l'altro senza buchi, anche quando il desktop è fermo o c'è silenzio.
+ * uno dopo l'altro senza buchi, anche quando il desktop è fermo o c'è silenzio. Per sapere quale
+ * istante del telefono si sta mostrando ogni pezzo aggiunto lascia una voce in [map]
+ * (inizio nel lettore, durata, tempo del telefono).
  */
 class Track {
-  constructor(el, maxLag, jumpTo) {
+  /**
+   * [maxFast]/[maxSlow]: quanto può accelerare/rallentare per inseguire l'obiettivo;
+   * [dead]: scarto (ms) sotto il quale non si corregge. L'audio corregge meno (si sentirebbe).
+   */
+  constructor(el, maxFast, maxSlow, dead) {
     this.el = el;
-    this.maxLag = maxLag;   // ritardo oltre il quale si salta in avanti (secondi)
-    this.jumpTo = jumpTo;   // dove si salta, prima della fine (secondi)
+    this.maxFast = maxFast;
+    this.maxSlow = maxSlow;
+    this.dead = dead;
+    this.map = [];
+    this.appendEnd = 0;
+    this.rate = 1;
     this.source = null;
     this.sb = null;
     this.queue = [];
@@ -176,6 +254,67 @@ class Track {
     this.lagN = 0;
     this.lagMax = 0;
   }
+  /** Istante del telefono (ms) mostrato al punto [t] (secondi) del lettore. */
+  phoneAt(t) {
+    const m = this.map;
+    for (let i = m.length - 1; i >= 0; i--) {
+      const e = m[i];
+      if (t >= e.s) return e.p + Math.min(t - e.s, e.d) * 1000;
+    }
+    return null;
+  }
+  /** Punto del lettore (secondi) che mostra l'istante [p] del telefono. */
+  timeFor(p) {
+    const m = this.map;
+    for (let i = m.length - 1; i >= 0; i--) {
+      const e = m[i];
+      if (e.p <= p) return e.s + Math.min((p - e.p) / 1000, e.d);
+    }
+    return m.length ? m[0].s : null;
+  }
+  /**
+   * Insegue il ritardo [target] (ms) dal telefono: un po' più veloce se è indietro, un po' più
+   * lento se è troppo vicino alla diretta (così si forma il buffer). Salta solo se è indietro di
+   * oltre un secondo (scheda tornata in primo piano). Restituisce l'istante del telefono che sta
+   * mostrando, o null se è fermo sull'ultimo pezzo (desktop fermo, silenzio).
+   */
+  control(now, target) {
+    if (!this.init || !this.map.length || now === null) return null;
+    const el = this.el, b = el.buffered;
+    if (!b.length) return null;
+    if (el.paused) el.play().catch(() => {});
+    const ct = el.currentTime, start = b.start(0), end = b.end(b.length - 1);
+    // Fermo prima dei dati o in fondo a un pezzo con un buco dopo: si passa al pezzo successivo.
+    if (ct < start - 0.01) { el.currentTime = start; this.jumps++; return null; }
+    for (let i = 0; i < b.length - 1; i++) {
+      if (ct >= b.start(i) && ct >= b.end(i) - 0.05 && ct < b.start(i + 1)) {
+        el.currentTime = b.start(i + 1); this.jumps++; return null;
+      }
+    }
+    const ahead = end - ct;
+    const shown = this.phoneAt(ct);
+    if (shown === null) return null;
+    // Fermo in fondo perché il telefono non manda niente (desktop fermo, silenzio): nessun ritardo
+    // da correggere. Se invece i pezzi continuano ad arrivare il buffer è solo troppo sottile.
+    const last = this.map[this.map.length - 1];
+    const live = ahead > 0.04 || now - (last.p + last.d * 1000) < target + 300;
+    let rate = 1;
+    if (live) {
+      const lag = now - shown;
+      this.lagSum += lag; this.lagN++;
+      if (lag > this.lagMax) this.lagMax = lag;
+      const err = lag - target;
+      if (err > 1000 && ahead > 0.3) {
+        const to = this.timeFor(now - target);
+        if (to !== null) { el.currentTime = Math.min(Math.max(to, start), end - 0.02); this.jumps++; }
+      } else if (Math.abs(err) > this.dead) {
+        // 100 ms di scarto = 5% di velocità in più o in meno, entro i limiti.
+        rate = 1 + Math.max(-this.maxSlow, Math.min(this.maxFast, err / 2000));
+      }
+    }
+    if (Math.abs(this.rate - rate) > 0.004) { this.rate = rate; el.playbackRate = rate; }
+    return live ? shown : null;
+  }
   open(mime, init) {
     this.mime = mime;
     this.init = init;
@@ -183,6 +322,9 @@ class Track {
   }
   reset() {
     this.queue = [];
+    this.map = [];
+    this.appendEnd = 0;
+    this.rate = 1; // il caricamento riporta il lettore a velocità normale
     this.sb = null;
     this.seq = 1;
     this.time = 0;
@@ -203,7 +345,7 @@ class Track {
       this.sb.mode = 'sequence';
       this.sb.addEventListener('updateend', () => this.pump());
       this.sb.addEventListener('error', () => this.reset());
-      this.queue.unshift(this.init);
+      this.queue.unshift({ buf: this.init, init: true });
       this.pump();
     }, { once: true });
     this.el.src = url;
@@ -212,12 +354,16 @@ class Track {
     this.source = null;
     this.sb = null;
     this.queue = [];
+    this.map = [];
     this.init = null;
     this.el.removeAttribute('src');
     this.el.load();
   }
-  /** Aggiunge un campione lungo [dur] (nella scala dei tempi della traccia). */
-  add(data, dur, key) {
+  /**
+   * Aggiunge un campione lungo [dur] (nella scala dei tempi della traccia, [scale] al secondo)
+   * catturato sul telefono all'istante [ptsMs].
+   */
+  add(data, dur, key, ptsMs, scale) {
     if (!this.init) return;
     if (this.needKey) {
       if (!key) return;
@@ -230,12 +376,12 @@ class Track {
     const moofWith = off => box('moof', mfhd, box('traf', tfhd, tfdt,
       fullbox('trun', 0, 0x000701, be32(1), be32(off), be32(dur), be32(data.length), be32(flags))));
     const size = moofWith(0).length;
-    this.queue.push(concat([moofWith(size + 8), box('mdat', data)]));
+    this.queue.push({ buf: concat([moofWith(size + 8), box('mdat', data)]), d: dur / scale, p: ptsMs });
     this.time += dur;
     // Il browser non sta dietro (scheda in secondo piano?): si riparte dal prossimo campione completo.
     if (this.queue.length > 120) {
       this.overflows++;
-      this.queue = this.queue.filter(q => q === this.init);
+      this.queue = this.queue.filter(q => q.init);
       this.needKey = true;
     }
     this.pump();
@@ -246,37 +392,33 @@ class Track {
     const b = this.el.buffered;
     // Teniamo solo gli ultimi secondi: la memoria del lettore non si riempie.
     if (b.length && this.el.currentTime - b.start(0) > 15) {
-      try { sb.remove(0, this.el.currentTime - 5); return; } catch (_) {}
+      try {
+        sb.remove(0, this.el.currentTime - 5);
+        const keep = this.el.currentTime - 6;
+        this.map = this.map.filter(e => e.s + e.d >= keep);
+        return;
+      } catch (_) {}
     }
+    const item = this.queue.shift();
     try {
-      sb.appendBuffer(this.queue.shift());
+      sb.appendBuffer(item.buf);
+      // In "sequence" ogni pezzo va subito dopo il precedente: da qui il suo posto nel lettore.
+      if (!item.init) {
+        this.map.push({ s: this.appendEnd, d: item.d, p: item.p });
+        this.appendEnd += item.d;
+      }
     } catch (e) {
       console.warn(e);
       this.reset();
-    }
-  }
-  /** Sempre in diretta: se il lettore resta indietro salta all'ultimo pezzo arrivato. */
-  tick() {
-    if (!this.init) return;
-    const b = this.el.buffered;
-    if (!b.length) return;
-    const end = b.end(b.length - 1);
-    if (this.el.paused) this.el.play().catch(() => {});
-    const lag = Math.max(0, end - this.el.currentTime);
-    this.lagSum += lag; this.lagN++;
-    if (lag > this.lagMax) this.lagMax = lag;
-    if (end - this.el.currentTime > this.maxLag || this.el.currentTime < b.start(0)) {
-      this.jumps++;
-      this.el.currentTime = Math.max(b.start(0), end - this.jumpTo);
     }
   }
 }
 
 // ------------------------------------------------------------------ Video e audio
 
-const videoTrack = new Track(video, 0.3, 0.03);
-// L'audio salta meno volentieri (ogni salto è un piccolo "clic").
-const audioTrack = new Track(audio, 0.5, 0.1);
+const videoTrack = new Track(video, 0.10, 0.05, 15);
+// L'audio cambia velocità di poco (il tono resta uguale, ma oltre qualche % si sente).
+const audioTrack = new Track(audio, 0.04, 0.03, 25);
 let lastPts = -1;
 const AUDIO_RATE = 48000, AUDIO_CHANNELS = 2, AAC_FRAME = 1024;
 
@@ -302,7 +444,7 @@ function onVideoFrame(data, pts, key) {
   if (!parts.length) return;
   const dur = lastPts < 0 ? 33333 : Math.min(Math.max(pts - lastPts, 5000), 100000);
   lastPts = pts;
-  videoTrack.add(concat(parts), dur, key);
+  videoTrack.add(concat(parts), dur, key, pts / 1000, 1000000);
 }
 
 function onAudioConfig(asc) {
@@ -330,7 +472,24 @@ function unmuteAudio() {
 }
 sndButton.addEventListener('click', e => { e.stopPropagation(); unmuteAudio(); });
 
-setInterval(() => { videoTrack.tick(); audioTrack.tick(); }, 200);
+/*
+ * Audio e video inseguono lo stesso istante del telefono (adesso meno il buffer): così restano
+ * allineati da soli. [audioShift] (ms, dal pannello ⚙) sposta l'audio: positivo = audio più
+ * tardi; negativo = audio prima, cioè il video aspetta di più (cuffie Bluetooth).
+ */
+let audioShift = Number(localStorage.getItem('fdcAudioShift')) || 0;
+const av = { sum: 0, n: 0, max: 0 }; // FDC-WebNet: scarto tra audio e video rispetto al voluto
+setInterval(() => {
+  updateTarget();
+  const now = phoneNow();
+  const vShown = videoTrack.control(now, clock.target + Math.max(0, -audioShift));
+  const aShown = audioTrack.control(now, clock.target + Math.max(0, audioShift));
+  if (vShown !== null && aShown !== null) {
+    const err = Math.abs(aShown - vShown + audioShift);
+    av.sum += err; av.n++;
+    if (err > av.max) av.max = err;
+  }
+}, 200);
 
 video.addEventListener('playing', () => show(''));
 
@@ -365,15 +524,20 @@ function connect() {
         let pts = 0;
         for (let i = 2; i < 10; i++) pts = pts * 256 + b[i];
         netFrame(pts);
+        clockSample(pts);
         onVideoFrame(b.subarray(10), pts, b[1] === 1);
         break;
       }
       case 3:
         onAudioConfig(b.slice(1));
         break;
-      case 4:
-        audioTrack.add(b.slice(9), AAC_FRAME, true);
+      case 4: {
+        let pts = 0;
+        for (let i = 1; i < 9; i++) pts = pts * 256 + b[i];
+        clockSample(pts);
+        audioTrack.add(b.slice(9), AAC_FRAME, true, pts / 1000, AUDIO_RATE);
         break;
+      }
     }
   };
   ws.onclose = () => {
@@ -432,12 +596,15 @@ setInterval(() => {
     t: 'stats', s: (performance.now() - net.since) / 1000, fr: net.fr,
     rtt: net.pongs ? Math.round(net.rttSum / net.pongs) : 0, rttMax: Math.round(net.rttMax),
     pingLost: Math.max(0, net.pings - net.pongs), gaps: net.gaps, gapMax: Math.round(net.gapMax),
-    lag: v.lagN ? Math.round(v.lagSum / v.lagN * 1000) : 0, lagMax: Math.round(v.lagMax * 1000),
+    lag: v.lagN ? Math.round(v.lagSum / v.lagN) : 0, lagMax: Math.round(v.lagMax),
     jumps: v.jumps, aJumps: audioTrack.jumps, stalls: net.stalls,
     overflow: v.overflows + audioTrack.overflows, reconn: net.reconn, hidden: document.hidden,
+    target: Math.round(clock.target), rate: Math.round(v.rate * 100) / 100,
+    av: av.n ? Math.round(av.sum / av.n) : 0, avMax: Math.round(av.max), aDelay: audioShift,
   }));
   Object.assign(net, { fr: 0, gaps: 0, gapMax: 0, stalls: 0, reconn: 0, pings: 0, pongs: 0,
                        rttSum: 0, rttMax: 0, since: performance.now() });
+  Object.assign(av, { sum: 0, n: 0, max: 0 });
   for (const t of [videoTrack, audioTrack]) Object.assign(t, { jumps: 0, overflows: 0, lagSum: 0, lagN: 0, lagMax: 0 });
 }, 10000);
 
@@ -469,6 +636,35 @@ function toggleFullscreen() {
   }
 }
 fsButton.addEventListener('click', e => { e.stopPropagation(); toggleFullscreen(); });
+
+// Pannello ⚙: sposta l'audio rispetto al video. Il valore resta in questo browser, perché il
+// ritardo da correggere è quello delle sue casse o cuffie.
+const panel = document.getElementById('panel');
+const shiftInput = document.getElementById('shift');
+const shiftVal = document.getElementById('shiftVal');
+function setShift(v) {
+  audioShift = Math.max(-400, Math.min(400, Math.round(v / 10) * 10));
+  shiftInput.value = audioShift;
+  shiftVal.textContent = audioShift === 0 ? '0 ms (auto)'
+    : (audioShift < 0 ? '−' + -audioShift + ' ms' : '+' + audioShift + ' ms');
+  if (audioShift) localStorage.setItem('fdcAudioShift', audioShift);
+  else localStorage.removeItem('fdcAudioShift');
+}
+setShift(audioShift);
+shiftInput.addEventListener('input', () => setShift(Number(shiftInput.value)));
+document.getElementById('auto').addEventListener('click', e => { e.stopPropagation(); setShift(0); });
+document.getElementById('opt').addEventListener('click', e => {
+  e.stopPropagation();
+  panel.classList.toggle('hidden');
+  document.body.classList.toggle('panel', !panel.classList.contains('hidden'));
+});
+// Clic e doppi clic dentro il pannello non arrivano al video (schermo intero).
+for (const t of ['click', 'dblclick']) panel.addEventListener(t, e => e.stopPropagation());
+// Clic fuori: il pannello si chiude.
+video.addEventListener('click', () => {
+  panel.classList.add('hidden');
+  document.body.classList.remove('panel');
+});
 video.addEventListener('dblclick', toggleFullscreen);
 
 // Primo gesto nella pagina (clic, tocco o tasto): schermo intero e audio insieme.

@@ -226,7 +226,10 @@ class WebShareServer private constructor(private val context: Context) : LanServ
                 "ritardo=${o.optInt("lag")}/${o.optInt("lagMax")}ms salti=${o.optInt("jumps")} " +
                 "saltiAudio=${o.optInt("aJumps")} attese=${o.optInt("stalls")} " +
                 "troppiInCoda=${o.optInt("overflow")} riconn=${o.optInt("reconn")} " +
-                "nascosta=${o.optBoolean("hidden")}"
+                "nascosta=${o.optBoolean("hidden")} | età v=${WebShare.netVideoAgeUs / 1000}ms " +
+                "a=${WebShare.netAudioAgeUs / 1000}ms | obiettivo=${o.optInt("target")}ms " +
+                "vel=${o.optDouble("rate", 1.0)} avScarto=${o.optInt("av")}/${o.optInt("avMax")}ms " +
+                "audioRit=${o.optInt("aDelay")}ms"
         )
         v.dFrames = 0; v.dKeys = 0; v.dSkipped = 0; v.dClears = 0; v.dKeyReq = 0
         v.dAudioDrop = 0; v.dBytes = 0; v.dMaxQueued = 0
