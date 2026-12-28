@@ -32,7 +32,16 @@ internal data class EnergyRow(
     val txBytes: Long,
     /** Etichetta → secondi in cui era attiva nel minuto (al massimo [durSec]). */
     val tags: Map<String, Int>,
+    /**
+     * Luminosità media dello schermo del telefono mentre era acceso, in millesimi (0..1000); -1 = non si sa
+     * (righe di prima del 28/12/2026, o schermo sempre spento). Con le stesse funzioni attive il telefono
+     * passava da 1 a 9 mAh/min: senza la luminosità il modello dava la differenza a caso.
+     */
+    val brightness: Int = -1,
 ) {
+    /** Luminosità 0..1, o null se non si sa. */
+    val brightnessFraction: Double? get() = if (brightness < 0) null else brightness / 1000.0
+
     val endMs: Long get() = startMs + durSec * 1000L
 
     /** Quota del minuto in cui [tag] era attiva (0..1). */
@@ -42,12 +51,13 @@ internal data class EnergyRow(
     /** Corrente media del telefono nel minuto (mA); ha senso solo se non era in carica. */
     val milliAmps: Double get() = if (durSec <= 0) 0.0 else usedUah / 1000.0 * 3600.0 / durSec
 
-    /** Una riga del file del giorno: `inizio;durata;µAh;carica;livello;temp;cpuApp;cpuWeb;rx;tx;tag=s|tag=s`. */
+    /** Una riga del file del giorno: `inizio;durata;µAh;carica;livello;temp;cpuApp;cpuWeb;rx;tx;tag=s|tag=s;luce`. */
     fun encode(): String = buildString {
         append(startMs).append(';').append(durSec).append(';').append(usedUah).append(';')
         append(if (charging) 1 else 0).append(';').append(level).append(';').append(tempTenths).append(';')
         append(cpuAppMs).append(';').append(cpuWebMs).append(';').append(rxBytes).append(';').append(txBytes).append(';')
         tags.entries.joinTo(this, "|") { "${it.key}=${it.value}" }
+        append(';').append(brightness)
     }
 
     companion object {
@@ -63,6 +73,8 @@ internal data class EnergyRow(
                 startMs = f[0].toLong(), durSec = f[1].toInt(), usedUah = f[2].toLong(), charging = f[3] == "1",
                 level = f[4].toInt(), tempTenths = f[5].toInt(), cpuAppMs = f[6].toLong(), cpuWebMs = f[7].toLong(),
                 rxBytes = f[8].toLong(), txBytes = f[9].toLong(), tags = tags,
+                // Campo aggiunto il 28/12/2026: le righe vecchie non ce l'hanno.
+                brightness = f.getOrNull(11)?.toIntOrNull() ?: -1,
             ).takeIf { it.durSec > 0 }
         }.getOrNull()
 
@@ -256,6 +268,7 @@ internal object EnergyStats {
         tag == EnergyModels.CPU_APP -> "CPU dell'app (per core)"
         tag == EnergyModels.CPU_WEB -> "CPU del browser (per core)"
         tag == EnergyModels.NET -> "Rete (ogni 10 MB/min)"
+        tag == EnergyModels.BRIGHT -> "Luminosità del telefono (al massimo)"
         tag == "phone:locked" -> "Telefono col lucchetto (nero)"
         tag == "phone:off" -> "Telefono girato (schermo spento)"
         tag == "kde" -> "KDE Connect collegato"
@@ -269,7 +282,7 @@ internal object EnergyStats {
 
     /** CSV per l'esportazione (separatore ";" come vuole Excel in italiano). [time] formatta l'ora. */
     fun toCsv(rows: List<EnergyRow>, time: (Long) -> String, label: (String) -> String): String = buildString {
-        appendLine("inizio;durata_s;mAh;in_carica;batteria_%;temperatura_C;cpu_app_ms;cpu_browser_ms;ricevuti_byte;inviati_byte;funzioni")
+        appendLine("inizio;durata_s;mAh;in_carica;batteria_%;temperatura_C;cpu_app_ms;cpu_browser_ms;ricevuti_byte;inviati_byte;funzioni;luminosita_%")
         for (r in rows.sortedBy { it.startMs }) {
             append(time(r.startMs)).append(';').append(r.durSec).append(';')
             append("%.3f".format(java.util.Locale.ITALY, r.usedUah / 1000.0)).append(';')
@@ -277,6 +290,8 @@ internal object EnergyStats {
             append("%.1f".format(java.util.Locale.ITALY, r.tempTenths / 10.0)).append(';')
             append(r.cpuAppMs).append(';').append(r.cpuWebMs).append(';').append(r.rxBytes).append(';').append(r.txBytes).append(';')
             r.tags.entries.sortedByDescending { it.value }.joinTo(this, ", ") { "${label(it.key).replace(';', ',')} ${it.value}s" }
+            append(';')
+            if (r.brightness >= 0) append("%.1f".format(java.util.Locale.ITALY, r.brightness / 10.0))
             appendLine()
         }
     }

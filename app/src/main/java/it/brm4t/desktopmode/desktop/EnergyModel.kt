@@ -63,6 +63,13 @@ internal object EnergyModels {
     const val CPU_WEB = "x:cpuweb"
     /** Traffico di rete, in decine di MB al minuto. */
     const val NET = "x:net"
+    /**
+     * Luminosità dello schermo del telefono (0..1) per la parte del minuto in cui era acceso: si aggiunge al
+     * costo fisso di ogni stato del telefono e va a quello stato nella ripartizione.
+     */
+    const val BRIGHT = "x:bright"
+    /** Stati del telefono con lo schermo acceso alla luminosità di sistema. */
+    private val LIT_STATES = setOf("phone", "phone:trackpad", "phone:desktop", "phone:other")
     /** CPU di GeckoView senza un'app web in primo piano (es. video in una finestra ridotta). */
     const val BROWSER_BG = "browser:bg"
 
@@ -96,6 +103,7 @@ internal object EnergyModels {
         CPU_APP to 250.0,
         CPU_WEB to 250.0,
         NET to 40.0,
+        BRIGHT to 300.0,
         "cast:cavo" to 80.0,
         "cast:miracast" to 200.0,
         "cast:googlecast" to 200.0,
@@ -117,7 +125,7 @@ internal object EnergyModels {
      */
     private fun priorWeight(key: String): Double = when {
         key == BASE -> 10.0
-        key == CPU_APP || key == CPU_WEB || key == NET -> PRIOR_MINUTES * 0.1
+        key == CPU_APP || key == CPU_WEB || key == NET || key == BRIGHT -> PRIOR_MINUTES * 0.1
         key in PRIORS -> PRIOR_MINUTES
         else -> APP_PRIOR_MINUTES
     }
@@ -142,6 +150,9 @@ internal object EnergyModels {
         out[CPU_APP] = r.cpuAppMs / ms
         out[CPU_WEB] = r.cpuWebMs / ms
         out[NET] = ((r.rxBytes + r.txBytes) / 1e7 / (r.durSec / 60.0)).coerceAtMost(NET_CAP)
+        r.brightnessFraction?.let { b ->
+            out[BRIGHT] = b * LIT_STATES.sumOf { r.share(it) }.coerceAtMost(1.0)
+        }
         for (t in r.tags.keys) {
             if (t == SCREEN_REFERENCE || t == EnergyStats.REFERENCE_TAG) continue
             out[t] = r.share(t)
@@ -155,7 +166,7 @@ internal object EnergyModels {
      * a zero): converge sempre perché il richiamo ai valori di partenza rende il problema strettamente convesso.
      */
     fun fit(rows: List<EnergyRow>): EnergyModel {
-        val usable = rows.filter(::usableForFit)
+        val usable = spreadWebCpu(rows).filter(::usableForFit)
         val keys = (listOf(BASE) + usable.flatMap { features(it).keys }.distinct().sorted()).distinct()
         val idx = keys.withIndex().associate { (i, k) -> k to i }
         val n = keys.size
@@ -260,7 +271,7 @@ internal object EnergyModels {
         val mah = HashMap<String, Double>()
         val sec = HashMap<String, Double>()
         fun give(key: String, v: Double) { mah[key] = (mah[key] ?: 0.0) + v }
-        for (r in rows) {
+        for (r in spreadWebCpu(rows)) {
             if (r.charging || r.durSec <= 0) continue
             val used = r.usedUah / 1000.0
             sec[BASE] = (sec[BASE] ?: 0.0) + r.durSec
@@ -288,11 +299,54 @@ internal object EnergyModels {
                         }
                     }
                     NET -> split(v, netUsers(r, isWebApp), ::give)
+                    BRIGHT -> split(v, LIT_STATES.associateWith { r.share(it) }, ::give)
                     else -> give(k, v)
                 }
             }
         }
         return mah.mapValues { (k, v) -> EnergyShare(v, sec[k] ?: 0.0) }
+    }
+
+    /** Righe al massimo su cui si spalma un blocco di CPU del browser. */
+    private const val MAX_SPREAD_ROWS = 10
+
+    /**
+     * La CPU dei processi di GeckoView arriva a blocchi: Android aggiorna le statistiche per processo solo ogni
+     * tanto, e nel CSV del 28/12/2026 FireBrowser aveva 0, 0, 40 s, 0, 0, 135 s. Così il modello non la legava
+     * al consumo (costo 0). Ogni blocco si divide, in proporzione alla durata, sui minuti di fila dal blocco
+     * precedente con un'app web aperta (al massimo [MAX_SPREAD_ROWS], senza passare sopra a una pausa tra
+     * sessioni): è lì che è stata usata. I minuti senza browser restano a zero, così i dati già giusti minuto
+     * per minuto non si rovinano; senza nessun minuto col browser il blocco resta dov'è. Il totale non cambia.
+     * Solo per il modello: il CSV esportato resta com'è stato letto.
+     */
+    internal fun spreadWebCpu(rows: List<EnergyRow>): List<EnergyRow> {
+        val sorted = rows.sortedBy { it.startMs }
+        val out = sorted.toMutableList()
+        var runStart = 0
+        for (i in sorted.indices) {
+            if (i > 0 && sorted[i].startMs - sorted[i - 1].endMs > EnergyStats.SESSION_GAP_MS) runStart = i
+            val ms = sorted[i].cpuWebMs
+            if (ms <= 0) continue
+            val targets = (max(runStart, i - MAX_SPREAD_ROWS + 1)..i).filter { hasWebApp(sorted[it]) }
+            runStart = i + 1
+            if (targets.isEmpty() || targets == listOf(i)) continue
+            val totalSec = targets.sumOf { sorted[it].durSec }.toDouble()
+            var given = 0L
+            out[i] = out[i].copy(cpuWebMs = 0)
+            targets.forEachIndexed { n, j ->
+                // L'ultimo prende il resto: la somma resta esatta nonostante gli arrotondamenti.
+                val part = if (n == targets.lastIndex) ms - given else (ms * sorted[j].durSec / totalSec).toLong()
+                given += part
+                out[j] = out[j].copy(cpuWebMs = out[j].cpuWebMs + part)
+            }
+        }
+        return out
+    }
+
+    /** Nel minuto c'era un'app che gira in GeckoView (il browser o una web app). */
+    private fun hasWebApp(r: EnergyRow): Boolean = r.tags.keys.any { t ->
+        t == "app:" + it.brm4t.desktopmode.presentation.APP_FIRE ||
+            t.startsWith("app:" + it.brm4t.desktopmode.presentation.WEBAPP_PREFIX)
     }
 
     /** Chi usa la CPU del processo principale, con un peso: l'AI ne usa molta, il touchpad poca. */

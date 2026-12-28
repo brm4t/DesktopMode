@@ -155,4 +155,42 @@ class EnergyModelTest {
         assertEquals(0.0, m.learnedMinutes, 1e-9)
         assertEquals(EnergyModels.priorOf("cast:cavo"), m.cost("cast:cavo"), 1e-9)
     }
+
+    @Test
+    fun cpuDelBrowserABlocchiSpalmataSuiMinuti() {
+        // Come nel CSV del 28/12: 0, 0, 40 s, 0, 0, 135 s col browser aperto; poi un blocco arrivato col
+        // browser già chiuso (va ai minuti di prima), una pausa e un blocco isolato.
+        val fire = mapOf("phone" to 60, "app:firebrowser" to 60)
+        val web = listOf(0L, 0L, 40_000L, 0L, 0L, 135_000L, 0L)
+        val rows = web.mapIndexed { i, ms -> row(i, 400.0, fire, cpuWeb = ms) } +
+            row(7, 400.0, mapOf("phone" to 60, "app:desktop" to 60), cpuWeb = 16_000) +
+            row(20, 400.0, fire, cpuWeb = 30_000) // dopo 12 minuti di pausa: resta suo
+        val s = EnergyModels.spreadWebCpu(rows.shuffled(Random(2)))
+        assertEquals(
+            listOf(13_333L, 13_333L, 13_334L, 45_000L, 45_000L, 45_000L, 16_000L, 0L, 30_000L),
+            s.map { it.cpuWebMs },
+        )
+        assertEquals(rows.sumOf { it.cpuWebMs }, s.sumOf { it.cpuWebMs })
+    }
+
+    @Test
+    fun luminositaImparataEDataAlloStatoDelTelefono() {
+        // Schermo del telefono: +100 mA fissi più 500 mA alla luminosità massima.
+        val rnd = Random(11)
+        val rows = (0 until 600).map { i ->
+            val on = rnd.nextBoolean()
+            val b = rnd.nextInt(50, 900)
+            val ma = 120.0 + (if (on) 100.0 + 500.0 * b / 1000 else 0.0) + rnd.nextDouble(-20.0, 20.0)
+            row(i, ma, mapOf((if (on) "phone" else "phone:dark") to 60)).copy(brightness = if (on) b else -1)
+        }
+        val m = EnergyModels.fit(rows)
+        // Schermo e luminosità sono sempre accesi insieme: a dividerli è solo quanto varia la luminosità,
+        // quindi la stima è meno precisa delle altre.
+        assertEquals(500.0, m.cost(EnergyModels.BRIGHT), 70.0)
+        assertEquals(100.0, m.cost("phone"), 40.0)
+        val shares = EnergyModels.attribute(rows, m, isWeb)
+        assertTrue(EnergyModels.BRIGHT !in shares) // va allo schermo, non è una riga a sé
+        val total = rows.sumOf { it.usedUah } / 1000.0
+        assertEquals(total, shares.values.sumOf { it.usedMah }, 1e-6)
+    }
 }

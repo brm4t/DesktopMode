@@ -86,6 +86,9 @@ object EnergyRecorder {
     private var minuteStartElapsed = 0L
     private var lastTick = 0L
     private val tagSec = HashMap<String, Int>()
+    /** Luminosità (millesimi) × secondi a schermo acceso nel minuto in corso, e i secondi: per la media. */
+    private var brightSum = 0.0
+    private var brightCount = 0.0
     /** Etichette dell'ultimo giro, e ultimo collegamento visto nel minuto in corso. */
     private var lastTags: Set<String> = emptySet()
     private var minuteConnection: String? = null
@@ -150,6 +153,7 @@ object EnergyRecorder {
             // breve (es. desktop simulato per mezzo minuto) non lascerebbe traccia.
             if (gap <= MAX_GAP_MS && base != null && now - minuteStartElapsed >= MIN_REFRESH_SEC * 1000L) {
                 addTime(lastTags, gap)
+                sampleBrightness(ctx, lastTags, gap)
                 closeMinute(ctx, now)
                 flush()
             }
@@ -186,6 +190,7 @@ object EnergyRecorder {
         val moved = conn != null && minuteConnection != null && conn != minuteConnection
         val split = moved && now - minuteStartElapsed >= MIN_REFRESH_SEC * 1000L
         addTime(if (split) lastTags else tags, gap)
+        sampleBrightness(ctx, if (split) lastTags else tags, gap)
         lastTags = tags
         if (conn != null) minuteConnection = conn
         if (split || now - minuteStartElapsed >= minMs) closeMinute(ctx, now)
@@ -211,20 +216,53 @@ object EnergyRecorder {
             },
             rxBytes = (c.rx - b.rx).coerceAtLeast(0),
             txBytes = (c.tx - b.tx).coerceAtLeast(0),
-            tags = tagSec.mapValues { it.value.coerceAtMost(dur) },
+            // Senza le etichette a 0 s (tratti di meno di un secondo alla chiusura anticipata del minuto).
+            tags = tagSec.filterValues { it > 0 }.mapValues { it.value.coerceAtMost(dur) },
+            brightness = if (brightCount > 0) (brightSum / brightCount).toInt() else -1,
         )
         pending += row
         base = c
         minuteStartWall = System.currentTimeMillis()
         minuteStartElapsed = now
         tagSec.clear()
+        brightSum = 0.0
+        brightCount = 0.0
         if (pending.size >= FLUSH_ROWS) flush()
     }
 
     private fun resetMinute() {
         base = null
         tagSec.clear()
+        brightSum = 0.0
+        brightCount = 0.0
     }
+
+    /** Stati del telefono con lo schermo acceso alla luminosità scelta (nel lucchetto la decidiamo noi). */
+    private val litPhoneStates = setOf("phone", "phone:trackpad", "phone:desktop", "phone:other")
+
+    /** Aggiunge la luminosità di adesso alla media del minuto, se lo schermo del telefono è acceso. */
+    private fun sampleBrightness(ctx: Context, tags: Set<String>, gapMs: Long) {
+        if (tags.none { it in litPhoneStates }) return
+        val b = readBrightness(ctx)
+        if (b < 0) return
+        val sec = gapMs / 1000.0
+        brightSum += b * sec
+        brightCount += sec
+    }
+
+    /**
+     * Luminosità del telefono in millesimi, dall'impostazione di sistema (anche con quella automatica è
+     * aggiornata al valore attuale). La scala va da 0 al massimo del sistema (di solito 255).
+     */
+    @android.annotation.SuppressLint("DiscouragedApi") // risorsa di sistema: non c'è un R da usare
+    private fun readBrightness(ctx: Context): Int = runCatching {
+        val v = android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, -1)
+        if (v < 0) return -1
+        val res = android.content.res.Resources.getSystem()
+        val id = res.getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+        val max = (if (id != 0) res.getInteger(id) else 255).takeIf { it > 0 } ?: 255
+        (v * 1000 / max).coerceIn(0, 1000)
+    }.getOrDefault(-1)
 
     /**
      * Tasto "Aggiorna" dei Consumi: chiude subito il minuto in corso (se è lungo almeno [MIN_REFRESH_SEC])

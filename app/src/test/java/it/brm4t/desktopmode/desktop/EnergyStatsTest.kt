@@ -25,6 +25,16 @@ class EnergyStatsTest {
         assertEquals(r, EnergyRow.decode(r.encode()))
         val noTags = r.copy(tags = emptyMap())
         assertEquals(noTags, EnergyRow.decode(noTags.encode()))
+        val lit = r.copy(brightness = 176)
+        assertEquals(lit, EnergyRow.decode(lit.encode()))
+    }
+
+    @Test
+    fun righeSenzaLuminositaSiLeggonoAncora() {
+        // Formato di prima del 28/12/2026: 11 campi.
+        val old = EnergyRow.decode("1000;60;5000;0;80;300;10;0;0;0;phone=60")!!
+        assertEquals(-1, old.brightness)
+        assertNull(old.brightnessFraction)
     }
 
     @Test
@@ -123,7 +133,9 @@ class EnergyStatsTest {
         )
         val lines = csv.trim().lines()
         assertEquals(2, lines.size)
-        assertEquals("ora;60;1,500;no;80;30,0;0;0;0;0;Curva 60s", lines[1])
+        assertEquals("ora;60;1,500;no;80;30,0;0;0;0;0;Curva 60s;", lines[1])
+        val lit = EnergyStats.toCsv(listOf(row(0).copy(brightness = 176)), { "ora" }, { it }).trim().lines()[1]
+        assertTrue(lit.endsWith(";17,6"))
     }
 
     @Test
