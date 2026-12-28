@@ -35,7 +35,27 @@ data class ServerInfo(
 data class NvApp(val id: Int, val title: String)
 
 /** Errore da mostrare all'utente così com'è. */
-class StreamError(message: String) : IOException(message)
+class StreamError(message: String, val unauthorized: Boolean = false) : IOException(message)
+
+/**
+ * Solo TLS 1.2 verso Sunshine. Con TLS 1.3 Android 16 manda un primo messaggio grande (chiave
+ * post-quantistica) e Sunshine non risponde: l'handshake resta appeso fino al timeout. La 1.2 è
+ * quella delle GameStream di NVIDIA e Sunshine la accetta.
+ */
+private class Tls12Only(private val base: javax.net.ssl.SSLSocketFactory) : javax.net.ssl.SSLSocketFactory() {
+    private fun fix(s: java.net.Socket) = s.also {
+        (it as? javax.net.ssl.SSLSocket)?.enabledProtocols = arrayOf("TLSv1.2")
+    }
+    override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
+    override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
+    override fun createSocket(s: java.net.Socket?, host: String?, port: Int, autoClose: Boolean) = fix(base.createSocket(s, host, port, autoClose))
+    override fun createSocket(host: String?, port: Int) = fix(base.createSocket(host, port))
+    override fun createSocket(host: String?, port: Int, localHost: java.net.InetAddress?, localPort: Int) =
+        fix(base.createSocket(host, port, localHost, localPort))
+    override fun createSocket(host: java.net.InetAddress?, port: Int) = fix(base.createSocket(host, port))
+    override fun createSocket(address: java.net.InetAddress?, port: Int, localAddress: java.net.InetAddress?, localPort: Int) =
+        fix(base.createSocket(address, port, localAddress, localPort))
+}
 
 /**
  * Le richieste HTTP/HTTPS a Sunshine (protocollo GameStream): informazioni sul PC, associazione col
@@ -63,13 +83,23 @@ class NvHttp(
 
     // --- Informazioni sul PC
 
-    /** In https se il PC è già associato (dice anche PairStatus), altrimenti in http. */
+    /**
+     * In https se il PC è già associato (dice anche PairStatus), altrimenti in http. Se l'https
+     * non risponde si dà errore e NON si ricade sull'http: si chiederebbe di nuovo il PIN a ogni
+     * apertura senza risolvere niente. Solo il 401 (PC che non ci riconosce più) porta al PIN.
+     */
     fun serverInfo(): ServerInfo {
         if (serverCert != null) {
-            val viaHttps = runCatching { parseServerInfo(getHttps("/serverinfo?${common()}")) }
-                .onFailure { Log.w(TAG, "serverinfo https non riuscito: ${it.message}") }
-                .getOrNull()
-            if (viaHttps != null) return viaHttps
+            try {
+                return parseServerInfo(getHttps("/serverinfo?${common()}"))
+            } catch (e: StreamError) {
+                Log.w(TAG, "serverinfo https: ${e.message}")
+                if (!e.unauthorized) throw e
+            } catch (e: IOException) {
+                Log.w(TAG, "serverinfo https non riuscito", e)
+                throw StreamError("Il PC non risponde sulla porta protetta $httpsPort (${e.message}). Riprova; se continua, riavvia Sunshine")
+            }
+            return parseServerInfo(getHttp("/serverinfo?${common()}")).copy(paired = false)
         }
         return parseServerInfo(getHttp("/serverinfo?${common()}"))
     }
@@ -192,7 +222,8 @@ class NvHttp(
         val code = Regex("""status_code="(-?\d+)"""").find(xml)?.groupValues?.get(1)?.toLongOrNull() ?: return
         if (code != 200L) {
             val msg = Regex("""status_message="([^"]*)"""").find(xml)?.groupValues?.get(1).orEmpty()
-            throw StreamError(if (code == 401L) "Il PC non riconosce più questo telefono: associalo di nuovo" else "Errore del PC ($code) $msg")
+            if (code == 401L) throw StreamError("Il PC non riconosce più questo telefono: associalo di nuovo", unauthorized = true)
+            throw StreamError("Errore del PC ($code) $msg")
         }
     }
 
@@ -212,9 +243,9 @@ class NvHttp(
             }
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
         }
-        conn.sslSocketFactory = SSLContext.getInstance("TLS").apply {
+        conn.sslSocketFactory = Tls12Only(SSLContext.getInstance("TLS").apply {
             init(identity.keyManagers(), arrayOf(trust), random)
-        }.socketFactory
+        }.socketFactory)
         // Indirizzo IP e certificato autofirmato: il nome non si controlla (lo fa il "pin" qui sopra).
         conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
         return read(conn, readTimeoutMs)
@@ -228,7 +259,7 @@ class NvHttp(
             conn.useCaches = false
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBytes() }
-            if (code == 401) throw StreamError("Il PC non riconosce più questo telefono: associalo di nuovo")
+            if (code == 401) throw StreamError("Il PC non riconosce più questo telefono: associalo di nuovo", unauthorized = true)
             if (code !in 200..299) throw StreamError("Il PC ha risposto con l'errore $code")
             return body?.toString(Charsets.UTF_8).orEmpty()
         } finally {

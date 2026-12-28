@@ -7,7 +7,8 @@ import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
-import java.security.KeyStore
+import java.net.Socket
+import java.security.Principal
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
@@ -19,7 +20,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import javax.net.ssl.KeyManager
-import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.X509KeyManager
 
 /**
  * Identità del plugin verso Sunshine: chiave RSA 2048 e certificato autofirmato, creati una volta e
@@ -43,17 +44,23 @@ class ClientIdentity private constructor(
         sign()
     }
 
-    /** Per l'https con Sunshine: presentiamo il nostro certificato. */
-    fun keyManagers(): Array<KeyManager> {
-        val ks = KeyStore.getInstance("PKCS12").apply {
-            load(null, null)
-            setKeyEntry("client", key, CharArray(0), arrayOf(cert))
-        }
-        return KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, CharArray(0)) }.keyManagers
-    }
+    /**
+     * Per l'https con Sunshine: presentiamo sempre il nostro certificato, qualunque cosa chieda il
+     * PC (come Moonlight). Quello di sistema sceglie in base agli emittenti richiesti e, col nostro
+     * autofirmato, potrebbe non mandare niente.
+     */
+    fun keyManagers(): Array<KeyManager> = arrayOf(object : X509KeyManager {
+        override fun chooseClientAlias(keyType: Array<out String>?, issuers: Array<out Principal>?, socket: Socket?) = ALIAS
+        override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?) = arrayOf(ALIAS)
+        override fun getCertificateChain(alias: String?) = arrayOf(cert)
+        override fun getPrivateKey(alias: String?) = key
+        override fun chooseServerAlias(keyType: String?, issuers: Array<out Principal>?, socket: Socket?): String? = null
+        override fun getServerAliases(keyType: String?, issuers: Array<out Principal>?): Array<String>? = null
+    })
 
     companion object {
         private const val PREFS = "identity"
+        private const val ALIAS = "client"
 
         @Volatile private var cached: ClientIdentity? = null
 
