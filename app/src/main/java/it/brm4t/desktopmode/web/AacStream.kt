@@ -23,11 +23,17 @@ import android.util.Log
  * cattura i tempi avanzano coi campioni letti (sempre regolari); l'ancora all'orologio la dà
  * [AudioRecord.getTimestamp] e si sposta solo se lo scarto supera [RESYNC_US] (per esempio
  * quando la cattura si ferma nei silenzi e poi riparte).
+ *
+ * Oltre all'AAC, se [pcmWanted] lo chiede, ogni pezzo catturato va anche grezzo a [onPcm]
+ * (16 bit little-endian, stereo interlacciato): i browser che lo suonano con Web Audio non
+ * passano dal lettore audio del browser, che da solo tiene ~250 ms di ritardo.
  */
 class AacStream(
     private val projection: MediaProjection,
     private val onConfig: (ByteArray) -> Unit,
     private val onFrame: (ByteArray, Long) -> Unit,
+    private val pcmWanted: () -> Boolean = { false },
+    private val onPcm: (ByteArray, Long) -> Unit = { _, _ -> },
 ) {
     @Volatile private var running = true
     @Volatile private var record: AudioRecord? = null
@@ -100,6 +106,12 @@ class AacStream(
                     }
                     val pts = anchorUs + samples * 1_000_000L / RATE
                     samples += frames
+                    if (n > 0 && pcmWanted()) {
+                        // La lettura scrive dall'inizio del buffer senza spostarne la posizione.
+                        val pcm = ByteArray(n)
+                        buf.duplicate().apply { position(0) }.get(pcm, 0, n)
+                        onPcm(pcm, pts)
+                    }
                     codec.queueInputBuffer(inIdx, 0, n, pts, 0)
                 }
                 while (true) {

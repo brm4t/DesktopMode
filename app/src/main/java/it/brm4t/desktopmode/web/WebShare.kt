@@ -318,6 +318,15 @@ object WebShare {
                 System.arraycopy(data, 0, msg, 9, data.size)
                 server?.broadcastAudio(msg)
             },
+            pcmWanted = { server?.hasPcmViewer() == true },
+            onPcm = { data, ptsUs ->
+                // [5][tempo in µs, 8 byte][PCM 16 bit stereo, 48 kHz]
+                val msg = ByteArray(9 + data.size)
+                msg[0] = 5
+                for (i in 0 until 8) msg[1 + i] = (ptsUs shr (8 * (7 - i))).toByte()
+                System.arraycopy(data, 0, msg, 9, data.size)
+                server?.broadcastPcm(msg)
+            },
         )
         aac = stream
         stream.start()

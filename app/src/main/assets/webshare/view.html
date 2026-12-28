@@ -463,7 +463,88 @@ function onVideoFrame(data, pts, key) {
   videoTrack.add(concat(parts), dur, key, pts / 1000, 1000000);
 }
 
+/*
+ * Audio con Web Audio (PCM grezzo dal telefono, messaggi [5]): ogni pezzo si programma
+ * all'istante esatto in cui deve arrivare alle orecchie = tempo di cattura sul telefono +
+ * ritardo obiettivo. getOutputTimestamp dice quale istante dell'AudioContext esce adesso dalle
+ * casse, quindi il loro ritardo (anche Bluetooth, se il browser lo conosce) è già compreso.
+ * I pezzi vanno uno dopo l'altro senza buchi; se la fine del precedente si allontana dall'istante
+ * giusto si corregge con velocità ±0,4% (non si sente) e oltre 80 ms si riparte da capo.
+ * Se il browser non ha Web Audio resta il lettore audio con l'AAC (sotto).
+ */
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const PCM_OK = !!AudioCtx;
+let audioCtx = null;
+function getAudioCtx() {
+  if (!audioCtx && AudioCtx) {
+    try { audioCtx = new AudioCtx({ latencyHint: 'interactive', sampleRate: AUDIO_RATE }); }
+    catch (_) { try { audioCtx = new AudioCtx(); } catch (_) {} }
+  }
+  return audioCtx;
+}
+
+// FDC-WebNet: lag = ritardo effettivo dell'ultimo pezzo (ms), resyncs = ripartenze, drops = pezzi arrivati tardi.
+const pcm = { on: false, next: null, rate: 1, lag: null, resyncs: 0, drops: 0 };
+
+/** Ritardo obiettivo dell'audio (ms dalla cattura); [audioShift] positivo = audio più tardi. */
+function pcmTarget() { return clock.target + Math.max(0, audioShift); }
+
+/** Istante dell'AudioContext che si sentirà al momento [perfMs] di performance.now(). */
+function ctxTimeAt(ctx, perfMs) {
+  if (ctx.getOutputTimestamp) {
+    const ts = ctx.getOutputTimestamp();
+    if (ts && ts.performanceTime > 0) return ts.contextTime + (perfMs - ts.performanceTime) / 1000;
+  }
+  return ctx.currentTime + (perfMs - performance.now()) / 1000 - (ctx.outputLatency || ctx.baseLatency || 0);
+}
+
+function onPcm(ptsUs, data) {
+  const ctx = audioCtx;
+  if (!pcm.on || !ctx || ctx.state !== 'running' || clock.base === null) return;
+  const frames = data.length >> 2;
+  if (!frames) return;
+  const buf = ctx.createBuffer(AUDIO_CHANNELS, frames, AUDIO_RATE);
+  const l = buf.getChannelData(0), r = buf.getChannelData(1);
+  const dv = new DataView(data.buffer, data.byteOffset, frames * 4);
+  for (let i = 0, o = 0; i < frames; i++, o += 4) {
+    l[i] = dv.getInt16(o, true) / 32768;
+    r[i] = dv.getInt16(o + 2, true) / 32768;
+  }
+  const want = ctxTimeAt(ctx, ptsUs / 1000 + clock.base + pcmTarget());
+  let start, rate = 1;
+  const err = pcm.next === null ? Infinity : pcm.next - want; // > 0: l'audio è in ritardo
+  if (Math.abs(err) > 0.08) {
+    if (pcm.next !== null) pcm.resyncs++;
+    start = want;
+  } else {
+    start = pcm.next;
+    if (Math.abs(err) > 0.005) rate = 1 + Math.max(-0.004, Math.min(0.004, err * 0.2));
+  }
+  // Arrivato quando doveva già suonare: si butta (il buffer intanto si alza da solo).
+  if (start < ctx.currentTime + 0.003) { pcm.drops++; pcm.next = null; return; }
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = rate;
+  src.connect(ctx.destination);
+  src.start(start);
+  pcm.next = start + frames / AUDIO_RATE / rate;
+  pcm.rate = rate;
+  pcm.lag = pcmTarget() + (start - want) * 1000;
+}
+
 function onAudioConfig(asc) {
+  if (PCM_OK) {
+    pcm.on = true;
+    pcm.next = null;
+    const ctx = getAudioCtx();
+    if (ctx && ctx.state !== 'running') {
+      // Senza un gesto nella pagina il browser lo tiene fermo: tasto "Attiva audio".
+      ctx.resume().then(() => sndButton.classList.add('hidden')).catch(() => {});
+      if (ctx.state !== 'running') sndButton.classList.remove('hidden');
+    }
+    readOutputLatency();
+    return;
+  }
   audioTrack.open('audio/mp4; codecs="mp4a.40.2"', initAudio(asc, AUDIO_RATE, AUDIO_CHANNELS));
   // Audio subito, se il browser lo consente (pagina già toccata, o sito che usa spesso l'audio).
   // Se lo blocca resta muto e il primo clic (o il tasto "Attiva audio") lo accende.
@@ -477,14 +558,20 @@ function onAudioConfig(asc) {
 }
 
 function onAudioOff() {
+  pcm.on = false;
+  pcm.next = null;
   audioTrack.close();
   sndButton.classList.add('hidden');
 }
 
 function unmuteAudio() {
+  const ctx = getAudioCtx();
+  if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
   readOutputLatency();
-  audio.muted = false;
-  audio.play().catch(() => {});
+  if (!PCM_OK) {
+    audio.muted = false;
+    audio.play().catch(() => {});
+  }
   sndButton.classList.add('hidden');
 }
 sndButton.addEventListener('click', e => { e.stopPropagation(); unmuteAudio(); });
@@ -496,35 +583,37 @@ sndButton.addEventListener('click', e => { e.stopPropagation(); unmuteAudio(); }
  */
 let audioShift = Number(localStorage.getItem('fdcAudioShift')) || 0;
 
-/*
- * Ritardo delle casse/cuffie del PC (Bluetooth: 100–300 ms) dichiarato dal browser: il video
- * aspetta altrettanto, così l'audio arriva alle orecchie insieme alle immagini. Si misura con un
- * AudioContext (stessa uscita del lettore audio), acceso al primo gesto e riletto ogni 10 s
- * (le cuffie si possono collegare dopo). Browser che non lo dichiarano: 0, resta la regolazione ⚙.
- */
-let outLatency = 0, latCtx = null;
+// FDC-WebNet: ritardo delle casse dichiarato dal browser (solo per il log: con Web Audio è già
+// compreso in getOutputTimestamp).
+let outLatency = 0;
 function readOutputLatency() {
-  try {
-    if (!latCtx) latCtx = new (window.AudioContext || window.webkitAudioContext)();
-    if (latCtx.state === 'suspended') latCtx.resume().catch(() => {});
-    const s = (latCtx.outputLatency || 0) + (latCtx.baseLatency || 0);
-    outLatency = Math.max(0, Math.min(400, Math.round(s * 1000)));
-  } catch (_) {}
+  const ctx = audioCtx;
+  if (!ctx) return;
+  const s = (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
+  outLatency = Math.max(0, Math.min(400, Math.round(s * 1000)));
 }
-setInterval(() => { if (latCtx) readOutputLatency(); }, 10000);
+setInterval(readOutputLatency, 10000);
 
 // FDC-WebNet: scarto tra audio e video rispetto al voluto (positivo = audio in ritardo).
 const av = { sum: 0, abs: 0, n: 0, max: 0 };
+function avSample(err) {
+  av.sum += err; av.abs += Math.abs(err); av.n++;
+  if (Math.abs(err) > av.max) av.max = Math.abs(err);
+}
 /*
- * Ritardo dell'audio: [aLag] media mobile (quello che il video deve copiare), [aFloors] il minimo
- * di ogni 5 s per 30 s (il ritardo naturale del lettore audio, l'obiettivo dell'audio).
- * Il ritardo delle casse (outLatency) non si aggiunge: nei browser la posizione del lettore
- * audio tiene già conto dell'uscita (è quello che si sente adesso). Resta nel log.
+ * Solo col lettore audio del browser (niente Web Audio): l'audio comanda. Quel lettore tiene da
+ * sé ~250 ms e, se lo si fa saltare più vicino alla diretta, si ferma a rifarseli: il video copia
+ * il suo ritardo ([aSync.lag], media mobile); l'obiettivo dell'audio è il suo minimo recente.
  */
 const aSync = { lag: null, lastLive: 0, floors: [], floorNow: Infinity, floorAt: 0 };
 setInterval(() => {
   updateTarget();
   const now = phoneNow();
+  if (pcm.on) {
+    const vShown = videoTrack.control(now, clock.target + Math.max(0, -audioShift));
+    if (vShown !== null && pcm.lag !== null && pcm.next !== null) avSample(pcm.lag - (now - vShown) - audioShift);
+    return;
+  }
   const t = performance.now();
   let floor = Infinity;
   for (const f of aSync.floors) if (f < floor) floor = f;
@@ -546,11 +635,7 @@ setInterval(() => {
   }
   const vTarget = aSync.lag === null ? clock.target : Math.max(clock.target, aSync.lag - audioShift);
   const vShown = videoTrack.control(now, vTarget);
-  if (vShown !== null && aShown !== null) {
-    const err = vShown - aShown - audioShift;
-    av.sum += err; av.abs += Math.abs(err); av.n++;
-    if (Math.abs(err) > av.max) av.max = Math.abs(err);
-  }
+  if (vShown !== null && aShown !== null) avSample(vShown - aShown - audioShift);
 }, 200);
 
 // Attesa mentre le immagini arrivano = buffer troppo sottile: si alza subito di 40 ms
@@ -568,7 +653,9 @@ video.addEventListener('playing', () => show(''));
 
 function sendSize(type) {
   if (!ws || ws.readyState !== 1) return;
-  ws.send(JSON.stringify({ t: type, w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 }));
+  // pcm: questa pagina suona l'audio grezzo con Web Audio (il telefono manda [5] invece di [4]).
+  ws.send(JSON.stringify({ t: type, w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1,
+                           pcm: PCM_OK }));
 }
 
 function connect() {
@@ -607,6 +694,13 @@ function connect() {
         for (let i = 1; i < 9; i++) pts = pts * 256 + b[i];
         clockSample(pts);
         audioTrack.add(b.slice(9), AAC_FRAME, true, pts / 1000, AUDIO_RATE);
+        break;
+      }
+      case 5: {
+        let pts = 0;
+        for (let i = 1; i < 9; i++) pts = pts * 256 + b[i];
+        clockSample(pts);
+        onPcm(pts, b.subarray(9));
         break;
       }
     }
@@ -673,10 +767,15 @@ setInterval(() => {
     target: Math.round(clock.target), rate: Math.round(v.rate * 100) / 100,
     av: av.n ? Math.round(av.abs / av.n) : 0, avMax: Math.round(av.max), aDelay: audioShift,
     avSign: av.n ? Math.round(av.sum / av.n) : 0, outLat: outLatency,
-    aLag: audioTrack.lagN ? Math.round(audioTrack.lagSum / audioTrack.lagN) : 0,
-    aAhead: audioTrack.lagN ? Math.round(audioTrack.aheadSum / audioTrack.lagN) : 0,
-    vAhead: v.lagN ? Math.round(v.aheadSum / v.lagN) : 0, aRate: Math.round(audioTrack.rate * 100) / 100,
+    aLag: pcm.on ? Math.round(pcm.lag || 0) : (audioTrack.lagN ? Math.round(audioTrack.lagSum / audioTrack.lagN) : 0),
+    aAhead: pcm.on ? (audioCtx && pcm.next !== null ? Math.round((pcm.next - audioCtx.currentTime) * 1000) : 0)
+      : (audioTrack.lagN ? Math.round(audioTrack.aheadSum / audioTrack.lagN) : 0),
+    vAhead: v.lagN ? Math.round(v.aheadSum / v.lagN) : 0,
+    aRate: Math.round((pcm.on ? pcm.rate : audioTrack.rate) * 1000) / 1000,
+    pcm: pcm.on, aResync: pcm.resyncs, aDrop: pcm.drops, ctx: audioCtx ? audioCtx.state : 'no',
   }));
+  pcm.resyncs = 0;
+  pcm.drops = 0;
   Object.assign(net, { fr: 0, gaps: 0, gapMax: 0, stalls: 0, reconn: 0, pings: 0, pongs: 0,
                        rttSum: 0, rttMax: 0, since: performance.now() });
   Object.assign(av, { sum: 0, abs: 0, n: 0, max: 0 });

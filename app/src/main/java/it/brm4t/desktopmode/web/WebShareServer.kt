@@ -44,6 +44,9 @@ class WebShareServer private constructor(private val context: Context) : LanServ
         /** La pagina ha detto la sua misura ("hello"): da qui riceve parametri e fotogrammi. */
         @Volatile var ready = false
 
+        /** La pagina suona l'audio grezzo con Web Audio (messaggi [5]) invece dell'AAC ([4]). */
+        @Volatile var pcm = false
+
         // FDC-WebNet (diagnosi temporanea della rete): contatori azzerati a ogni resoconto del browser.
         @Volatile var dFrames = 0
         @Volatile var dKeys = 0
@@ -116,8 +119,15 @@ class WebShareServer private constructor(private val context: Context) : LanServ
 
     fun broadcastAudio(msg: ByteArray) {
         if (audioConfig == null) return
-        viewers.forEach { it.sendAudio(msg) }
+        viewers.forEach { if (!it.pcm) it.sendAudio(msg) }
     }
+
+    fun broadcastPcm(msg: ByteArray) {
+        if (audioConfig == null) return
+        viewers.forEach { if (it.pcm) it.sendAudio(msg) }
+    }
+
+    fun hasPcmViewer(): Boolean = viewers.any { it.pcm && it.ready }
 
     /** Audio spento: le pagine chiudono il loro lettore audio. */
     fun audioOff() {
@@ -196,6 +206,7 @@ class WebShareServer private constructor(private val context: Context) : LanServ
                 viewer.width = (w * dpr).toInt()
                 viewer.height = (h * dpr).toInt()
                 if (o.optString("t") == "hello") {
+                    viewer.pcm = o.optBoolean("pcm")
                     viewer.ready = true
                     config?.let { viewer.sendConfig(it) }
                     audioConfig?.let { viewer.sendAudio(it) }
@@ -231,7 +242,8 @@ class WebShareServer private constructor(private val context: Context) : LanServ
                 "vel=${o.optDouble("rate", 1.0)} avScarto=${o.optInt("av")}/${o.optInt("avMax")}ms " +
                 "audioRit=${o.optInt("aDelay")}ms casse=${o.optInt("outLat")}ms avSegno=${o.optInt("avSign")}ms | " +
                 "AUDIO ritardo=${o.optInt("aLag")}ms avanti=${o.optInt("aAhead")}ms vel=${o.optDouble("aRate", 1.0)} " +
-                "| VIDEO avanti=${o.optInt("vAhead")}ms"
+                "pcm=${o.optBoolean("pcm")} ripartenze=${o.optInt("aResync")} tardi=${o.optInt("aDrop")} " +
+                "ctx=${o.optString("ctx")} | VIDEO avanti=${o.optInt("vAhead")}ms"
         )
         v.dFrames = 0; v.dKeys = 0; v.dSkipped = 0; v.dClears = 0; v.dKeyReq = 0
         v.dAudioDrop = 0; v.dBytes = 0; v.dMaxQueued = 0
