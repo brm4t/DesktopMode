@@ -728,6 +728,11 @@ function connect() {
   };
 }
 
+// Segno di vita ogni 5 s: il telefono chiude i WebSocket muti da 20 s (LanServer.socketTimeoutMs),
+// e col desktop fermo e senza audio da qui non partirebbe nient'altro. Prima lo faceva il ping
+// della diagnosi: tolto quello, il collegamento cadeva e la pagina si ricaricava.
+setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"t":"ka"}'); }, 5000);
+
 let resizeTimer = 0;
 window.addEventListener('resize', () => {
   clearTimeout(resizeTimer);

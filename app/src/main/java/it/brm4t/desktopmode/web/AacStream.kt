@@ -81,18 +81,15 @@ class AacStream(
             var samples = 0L
             // Tempo (µs, orologio di nanoTime) del campione 0; MIN_VALUE = ancora da fissare.
             var anchorUs = Long.MIN_VALUE
-            // FDC-Audio (diagnosi temporanea): età dei pezzi PCM quando partono (adesso - cattura).
-            var ageSum = 0L; var ageMax = 0L; var ageN = 0; var ageAt = System.nanoTime()
             while (running) {
                 val inIdx = codec.dequeueInputBuffer(10_000)
                 if (inIdx >= 0) {
                     val buf = codec.getInputBuffer(inIdx) ?: break
                     buf.clear()
-                    // Lettura bloccante: arriva quando c'è audio (o silenzio) da mandare. Col PCM
-                    // pezzi da ~5 ms: si aspetta meno prima di mandarli (l'AAC li accumula da sé
-                    // nei suoi pacchetti da 1024 campioni, accetta pezzi di qualsiasi misura).
-                    val want = if (pcmWanted()) PCM_CHUNK else CHUNK
-                    val n = rec.read(buf, minOf(want, buf.remaining()))
+                    // Lettura bloccante: arriva quando c'è audio (o silenzio) da mandare.
+                    // Pezzi più piccoli non accorciano il ritardo (provato 28/12 con 256 campioni:
+                    // 58 ms dalla cattura all'invio contro ~46): lo decide la cattura di Android.
+                    val n = rec.read(buf, minOf(CHUNK, buf.remaining()))
                     if (n < 0) {
                         Log.w(TAG, "Cattura audio interrotta ($n)")
                         break
@@ -116,13 +113,6 @@ class AacStream(
                         val pcm = ByteArray(n)
                         buf.duplicate().apply { position(0) }.get(pcm, 0, n)
                         onPcm(pcm, pts)
-                        val age = System.nanoTime() / 1000 - pts
-                        ageSum += age; ageN++
-                        if (age > ageMax) ageMax = age
-                        if (System.nanoTime() - ageAt > 5_000_000_000L) {
-                            Log.i("FDC-Audio", "pezzi=${frames} campioni, età media=${ageSum / ageN / 1000}ms max=${ageMax / 1000}ms")
-                            ageSum = 0; ageMax = 0; ageN = 0; ageAt = System.nanoTime()
-                        }
                     }
                     codec.queueInputBuffer(inIdx, 0, n, pts, 0)
                 }
@@ -163,9 +153,6 @@ class AacStream(
 
         /** Scarto dall'orologio oltre il quale l'ancora si sposta (piccole oscillazioni ignorate). */
         private const val RESYNC_US = 30_000L
-
-        /** 256 campioni stereo a 16 bit (~5 ms): lettura per l'audio grezzo. */
-        private const val PCM_CHUNK = 256 * CHANNELS * 2
 
         /** 1024 campioni stereo a 16 bit: un pacchetto AAC. */
         private const val CHUNK = 1024 * CHANNELS * 2
