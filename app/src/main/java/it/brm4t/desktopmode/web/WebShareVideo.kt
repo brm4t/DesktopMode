@@ -33,21 +33,25 @@ enum class WebQuality(val label: String, val factor: Float) {
 /**
  * Buffer minimo del browser contro gli intoppi della rete ([ms] è quello che riceve la pagina).
  * Sopra lo 0 è un minimo: se la rete fa intoppi la pagina lo alza da sé e poi riscende piano.
+ * - Auto ([ms] = -1): la scorta che serve alla rete e basta (ritardi d'arrivo del video degli
+ *   ultimi ~5 s + 10 ms), quasi aggiornato come lo 0 ma senza lo scatto a ogni intoppo.
  * - 0: ogni fotogramma appena arriva (salto oltre 300 ms di ritardo), non si adatta.
  * - 50: il video da 50 ms.
  * - 100 (di serie) e 200 (reti lente o affollate): audio e video allineati.
- * Sotto i 100 l'audio resta al minimo che gli serve per non spezzarsi (~100 ms): può arrivare
- * un po' dopo le immagini, ma provato il 28/12 lo sfasamento si nota poco.
+ * Sotto i 100 (e in Auto) l'audio va per conto suo: parte da 100 ms e scende piano fino a ~60
+ * finché i pezzi arrivano in tempo. Può arrivare un po' dopo le immagini, ma provato il 28/12
+ * lo sfasamento si nota poco.
  * [legacy]: nomi salvati dalle versioni con Normale/Dimezzato/Nessuno.
  */
 enum class WebBuffer(val ms: Int, val legacy: String) {
+    AUTO(-1, ""),
     B0(0, "NONE"),
     B50(50, "HALF"),
     B100(100, "NORMAL"),
     B200(200, ""),
     ;
 
-    val label: String get() = "$ms ms"
+    val label: String get() = if (ms < 0) "Auto" else "$ms ms"
 
     companion object {
         val DEFAULT = B100

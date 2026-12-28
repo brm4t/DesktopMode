@@ -186,28 +186,34 @@ function initAudio(asc, rate, channels) {
 // Sotto i 100 ms il browser va in attesa anche con la rete pulita (misurato: obiettivo 75 ms, 2–6
 // attese ogni 10 s): ritardi di decodifica e disegno, non solo di rete.
 const BUF_MIN = 100, BUF_MAX = 600, BUF_MARGIN = 50, CLOCK_WINDOW = 20;
-const clock = { sec: -1, minNow: Infinity, lateNow: 0, mins: [], lates: [], base: null, target: 150 };
+// Ritardi d'arrivo tenuti separati per video (v) e audio (a): l'audio parte dal telefono ~25 ms
+// dopo il video (cattura di Android) e, mescolato, alzerebbe per niente la scorta del video.
+const clock = { sec: -1, minNow: Infinity, mins: [], base: null, target: 150,
+                vNow: 0, vLates: [], aNow: 0, aLates: [] };
 
-function clockSample(ptsUs) {
+function clockSample(ptsUs, isAudio) {
   const now = performance.now();
   const off = now - ptsUs / 1000;
   const sec = Math.floor(now / 1000);
   if (sec !== clock.sec) {
     if (clock.sec >= 0 && clock.minNow !== Infinity) {
       clock.mins.push(clock.minNow);
-      clock.lates.push(clock.lateNow);
-      if (clock.mins.length > CLOCK_WINDOW) { clock.mins.shift(); clock.lates.shift(); }
+      clock.vLates.push(clock.vNow);
+      clock.aLates.push(clock.aNow);
+      if (clock.mins.length > CLOCK_WINDOW) { clock.mins.shift(); clock.vLates.shift(); clock.aLates.shift(); }
     }
     clock.sec = sec;
     clock.minNow = Infinity;
-    clock.lateNow = 0;
+    clock.vNow = 0;
+    clock.aNow = 0;
   }
   if (off < clock.minNow) clock.minNow = off;
   let base = clock.minNow;
   for (const m of clock.mins) if (m < base) base = m;
   clock.base = base;
   const late = off - base;
-  if (late > clock.lateNow) clock.lateNow = late;
+  if (isAudio) { if (late > clock.aNow) clock.aNow = late; }
+  else if (late > clock.vNow) clock.vNow = late;
 }
 
 /** Che ore sono sul telefono (ms), visto dal pezzo arrivato più in fretta. */
@@ -216,20 +222,35 @@ function phoneNow() {
 }
 
 /*
- * Buffer minimo scelto sul telefono (messaggio "buf", ms): 0, 50, 100 (di serie) o 200.
+ * Buffer minimo scelto sul telefono (messaggio "buf", ms): -1 = Auto, 0, 50, 100 (di serie), 200.
  * Sopra lo 0 è un minimo: l'obiettivo sale con gli intoppi e riscende fin lì.
- * Da 100 in su audio e video restano allineati; sotto, l'audio tiene il suo minimo (~100 ms,
- * sotto si spezzerebbe) e il video va più veloce: lo sfasamento si nota poco (provato 28/12).
- * Con 0 il video mostra ogni fotogramma appena arriva e non si adatta.
+ * - Auto: la scorta che serve e basta (ritardi del video degli ultimi 5 s + 10 ms, da zero).
+ * - 0: il video mostra ogni fotogramma appena arriva e non si adatta.
+ * Da 100 in su audio e video restano allineati; sotto (e in Auto) l'audio va per conto suo
+ * ([pcm.aTarget], adattivo da 100 verso 60 ms) e il video va più veloce: lo sfasamento si nota
+ * poco (provato 28/12).
  */
 let bufMs = 100;
 function synced() { return bufMs >= BUF_MIN; }
 
+/** Il secondo peggiore tra gli ultimi [n] secondi (più quello in corso): un intoppo isolato non conta. */
+function secondWorst(list, now, n) {
+  const a = list.slice(-n).concat([now]).sort((x, y) => y - x);
+  return a.length > 1 ? a[1] : (a[0] || 0);
+}
+
 function updateTarget() {
-  const worst = clock.lates.concat([clock.lateNow]).sort((a, b) => b - a);
-  const seen = worst.length > 1 ? worst[1] : (worst[0] || 0);
-  // Con 0 l'obiettivo serve solo all'audio (che non scende sotto i suoi 100 ms): minimo 50.
-  const min = bufMs || 50, margin = synced() ? BUF_MARGIN : 25;
+  let seen, min, margin;
+  if (bufMs < 0) {
+    seen = secondWorst(clock.vLates, clock.vNow, 5); min = 0; margin = 10;
+  } else if (synced()) {
+    // Allineati: la scorta deve bastare anche all'audio.
+    seen = Math.max(secondWorst(clock.vLates, clock.vNow, CLOCK_WINDOW), secondWorst(clock.aLates, clock.aNow, CLOCK_WINDOW));
+    min = bufMs; margin = BUF_MARGIN;
+  } else {
+    // 50 (e 0, dove serve solo a non lasciare il video senza riferimento): solo il video.
+    seen = secondWorst(clock.vLates, clock.vNow, CLOCK_WINDOW); min = bufMs || 50; margin = 25;
+  }
   const want = Math.min(BUF_MAX, Math.max(min, seen + margin));
   clock.target = want > clock.target ? want : Math.max(want, clock.target - 2); // tick ogni 200 ms
 }
@@ -494,16 +515,23 @@ function getAudioCtx() {
   return audioCtx;
 }
 
-// bump: margine in più per l'audio dopo pezzi arrivati tardi (solo sotto i 100 ms; da 100 in su
-// si alza il buffer comune, così audio e video restano allineati).
-const pcm = { on: false, next: null, bump: 0 };
+/*
+ * aTarget: ritardo dell'audio quando va per conto suo (buffer sotto i 100 ms o Auto). Parte da
+ * 100 ms e scende di 2 ms al secondo fino a 60 finché i pezzi arrivano in tempo; un pezzo in
+ * ritardo lo rialza di 30. Scende piano perché l'audio recupera solo con ±0,4% di velocità
+ * (4 ms al secondo: di più cambierebbe il tono). Il limite vero sotto i 60: cattura sul telefono
+ * (~25 ms più del video) + casse del PC (~50 ms, comprese in getOutputTimestamp).
+ * Da 100 in su si alza invece il buffer comune, così audio e video restano allineati.
+ */
+const A_START = 100, A_FLOOR = 60;
+const pcm = { on: false, next: null, aTarget: A_START };
 
 /**
  * Ritardo obiettivo dell'audio (ms dalla cattura); [audioShift] positivo = audio più tardi.
- * Sotto i 100 ms di buffer l'audio non scende sotto i 100 ms che gli servono per non spezzarsi.
+ * Sotto i 100 ms di buffer (e in Auto) l'audio segue il suo [pcm.aTarget].
  */
 function pcmTarget() {
-  const base = synced() ? clock.target : Math.max(clock.target, BUF_MIN + pcm.bump);
+  const base = synced() ? clock.target : pcm.aTarget;
   return base + Math.max(0, audioShift);
 }
 
@@ -543,7 +571,7 @@ function onPcm(ptsUs, data) {
   if (start < ctx.currentTime + 0.005) {
     start = ctx.currentTime + 0.01;
     if (synced()) clock.target = Math.min(BUF_MAX, clock.target + 30);
-    else pcm.bump = Math.min(BUF_MAX - BUF_MIN, pcm.bump + 30);
+    else pcm.aTarget = Math.min(BUF_MAX, pcm.aTarget + 30);
   }
   const src = ctx.createBufferSource();
   src.buffer = buf;
@@ -557,6 +585,7 @@ function onAudioConfig(asc) {
   if (PCM_OK) {
     pcm.on = true;
     pcm.next = null;
+    pcm.aTarget = A_START;
     const ctx = getAudioCtx();
     if (ctx && ctx.state !== 'running') {
       // Senza un gesto nella pagina il browser lo tiene fermo: tasto "Attiva audio".
@@ -610,7 +639,7 @@ let audioShift = Number(localStorage.getItem('fdcAudioShift')) || 0;
 const aSync = { lag: null, lastLive: 0, floors: [], floorNow: Infinity, floorAt: 0 };
 setInterval(() => {
   updateTarget();
-  pcm.bump = Math.max(0, pcm.bump - 2); // riscende piano, come il buffer comune
+  pcm.aTarget = Math.max(A_FLOOR, pcm.aTarget - 0.4); // 2 ms al secondo
   const now = phoneNow();
   // Buffer 0: sempre sull'ultimo fotogramma, salto oltre 300 ms (anche con l'audio).
   if (bufMs === 0 && (pcm.on || !audioTrack.init)) {
@@ -654,7 +683,8 @@ video.addEventListener('waiting', () => {
   if (now === null || m.length < 2) return;
   const last = m[m.length - 1], prev = m[m.length - 2];
   const steady = last.p - prev.p < 60;
-  if (steady && now - (last.p + last.d * 1000) < 300) clock.target = Math.min(BUF_MAX, clock.target + 40);
+  // In Auto si alza meno: la scorta segue già da vicino i ritardi veri.
+  if (steady && now - (last.p + last.d * 1000) < 300) clock.target = Math.min(BUF_MAX, clock.target + (bufMs < 0 ? 20 : 40));
 });
 
 video.addEventListener('playing', () => show(''));
@@ -677,7 +707,7 @@ function connect() {
       if (!e.data) return;
       try {
         const o = JSON.parse(e.data);
-        if (o.t === 'buf') { if (o.ms >= 0) bufMs = o.ms; return; }
+        if (o.t === 'buf') { if (typeof o.ms === 'number') bufMs = o.ms; return; }
         if (o.t === 'bye') { ended = true; onAudioOff(); show('Condivisione terminata dal telefono'); ws.close(); }
         else if (o.t === 'noaudio') onAudioOff();
       } catch (_) {}
@@ -691,7 +721,7 @@ function connect() {
       case 2: {
         let pts = 0;
         for (let i = 2; i < 10; i++) pts = pts * 256 + b[i];
-        clockSample(pts);
+        clockSample(pts, false);
         onVideoFrame(b.subarray(10), pts, b[1] === 1);
         break;
       }
@@ -701,14 +731,14 @@ function connect() {
       case 4: {
         let pts = 0;
         for (let i = 1; i < 9; i++) pts = pts * 256 + b[i];
-        clockSample(pts);
+        clockSample(pts, true);
         audioTrack.add(b.slice(9), AAC_FRAME, true, pts / 1000, AUDIO_RATE);
         break;
       }
       case 5: {
         let pts = 0;
         for (let i = 1; i < 9; i++) pts = pts * 256 + b[i];
-        clockSample(pts);
+        clockSample(pts, true);
         onPcm(pts, b.subarray(9));
         break;
       }

@@ -13,6 +13,7 @@ class WebShareVideoTest {
         assertEquals(WebBuffer.B50, WebBuffer.fromSaved("HALF"))
         assertEquals(WebBuffer.B0, WebBuffer.fromSaved("NONE"))
         assertEquals(WebBuffer.B200, WebBuffer.fromSaved("B200"))
+        assertEquals(WebBuffer.AUTO, WebBuffer.fromSaved("AUTO"))
         // Niente salvato o valore sconosciuto: quello di serie (100 ms).
         assertEquals(WebBuffer.B100, WebBuffer.fromSaved(null))
         assertEquals(WebBuffer.B100, WebBuffer.fromSaved(""))

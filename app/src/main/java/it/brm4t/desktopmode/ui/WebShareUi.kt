@@ -251,6 +251,7 @@ private fun VideoSettings() {
         ) { WebShare.changeBuffer(WebBuffer.entries[it]) }
         Text(
             when (buf) {
+                WebBuffer.AUTO -> "Solo la scorta che serve alla rete: aggiornato quasi come lo 0, senza scatti a ogni intoppo"
                 WebBuffer.B0 -> "Ogni fotogramma appena arriva: il più reattivo, ma con il Wi‑Fi meno pulito si vedono scatti"
                 WebBuffer.B50 -> "Più reattivo; l'audio può arrivare un attimo dopo le immagini"
                 WebBuffer.B100 -> "Consigliato: audio e video allineati"
