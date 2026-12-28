@@ -466,7 +466,25 @@ internal class DirectInputView(context: Context) : View(context) {
         ) {
             return physicalKey(event)
         }
+        // Tastiera PC integrata aperta (o tastiera fisica senza tastiera di Android): tutti i tasti
+        // fisici li prendiamo qui, prima di SwiftKey, che altrimenti se li mangiava anche senza
+        // campo collegato. Stesso ordine di MainActivity.dispatchKeyEvent e della focus sink:
+        // zoom, scorciatoie delle finestre (e Gioco dal PC), poi il campo o la finestra in primo piano.
+        // Senza campo collegato systemIme resta al valore iniziale: conta anche quel caso.
+        if ((!systemIme || target == null) && !event.isSystem && !KeyEvent.isGamepadButton(keyCode)) {
+            val host = it.brm4t.desktopmode.desktop.DesktopSession.presentationHost
+            val used = it.brm4t.desktopmode.desktop.ZoomShortcuts.onKey(event) ||
+                host?.windowKey(event) == true ||
+                (if (target != null) physicalKey(event) else isAlphabeticKeyboard(event) && host?.keyboardKey(event) == true)
+            android.util.Log.d("FDC-Kbd", "preIme ${KeyEvent.keyCodeToString(keyCode)} action=${event.action} campo=${target != null} host=${host != null} usato=$used")
+            if (used) return true
+        }
         return super.onKeyPreIme(keyCode, event)
+    }
+
+    private fun isAlphabeticKeyboard(event: KeyEvent): Boolean {
+        val d = event.device ?: return false
+        return !d.isVirtual && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
