@@ -59,7 +59,6 @@ class DesktopPresentation(
         window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         window?.setFormat(PixelFormat.TRANSLUCENT)
         window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
-        requestHighestRefreshRate(display)
         // Cast di Google: al televisore arriva solo l'angolo in alto a sinistra del display
         // (vedi CastViewport), quindi la plancia occupa solo quello.
         val visible = CastViewport.visibleSize(display)
@@ -90,24 +89,6 @@ class DesktopPresentation(
     }
 
     private var contentView: View? = null
-
-    /**
-     * Il monitor può andare a 144 Hz ma HyperOS limita il disegno delle app a 60 fps (voto
-     * PRIORITY_MIUI_REFRESH_RATE in `dumpsys display`). Chiediamo dalla finestra il modo più veloce
-     * alla stessa risoluzione: è una richiesta della singola finestra, non il cambio di Hz di sistema.
-     */
-    private fun requestHighestRefreshRate(display: Display) {
-        val cur = display.mode
-        val best = display.supportedModes
-            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
-            .maxByOrNull { it.refreshRate } ?: return
-        val w = window ?: return
-        val lp = w.attributes
-        lp.preferredDisplayModeId = best.modeId
-        lp.preferredRefreshRate = best.refreshRate
-        w.attributes = lp
-        android.util.Log.i("FDC-Hz", "display ${display.displayId}: modo ${best.modeId} ${best.refreshRate} Hz (attuale ${cur.modeId} ${cur.refreshRate} Hz)")
-    }
 
     override fun onStart() {
         super.onStart()
