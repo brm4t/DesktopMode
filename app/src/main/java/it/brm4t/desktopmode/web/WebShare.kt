@@ -6,6 +6,7 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.content.SharedPreferences
 import android.hardware.display.VirtualDisplay
+import android.media.AudioManager
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.wifi.WifiManager
@@ -42,6 +43,7 @@ object WebShare {
     private const val KEY_FPS = "video_fps"
     private const val KEY_QUALITY = "video_quality"
     private const val KEY_BUFFER = "video_buffer"
+    private const val KEY_SAVED_VOLUME = "saved_music_volume"
 
     /** Il browser cambia misura (finestra trascinata): aspettiamo che si fermi prima di rifare lo schermo. */
     private const val RESIZE_DELAY_MS = 800L
@@ -165,6 +167,8 @@ object WebShare {
             quality = WebQuality.entries.firstOrNull { it.name == p.getString(KEY_QUALITY, null) } ?: d.quality,
         )
         buffer = WebBuffer.entries.firstOrNull { it.name == p.getString(KEY_BUFFER, null) } ?: WebBuffer.NORMAL
+        // App chiusa durante una condivisione con l'audio: il volume era rimasto a 0.
+        if (!active) restoreSpeaker()
     }
 
     /** Nuovo buffer: salvato e mandato subito ai browser collegati. */
@@ -341,6 +345,37 @@ object WebShare {
         aac = stream
         stream.start()
         audioActive = true
+        muteSpeaker(service)
+    }
+
+    /**
+     * L'audio va al browser: il telefono si zittisce (volume multimediale a 0) e alla fine torna
+     * com'era. La cattura dovrebbe non risentirne (Android la fa verso un'uscita sua, non
+     * l'altoparlante). Il volume di prima è salvato anche nelle preferenze: se l'app viene chiusa a metà
+     * si rimette alla prossima apertura della condivisione ([restoreSpeaker]).
+     */
+    private fun muteSpeaker(context: Context) {
+        val am = context.getSystemService(AudioManager::class.java) ?: return
+        val p = prefs() ?: return
+        if (!p.contains(KEY_SAVED_VOLUME)) {
+            p.edit().putInt(KEY_SAVED_VOLUME, am.getStreamVolume(AudioManager.STREAM_MUSIC)).apply()
+        }
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0) }
+    }
+
+    /**
+     * Rimette il volume di prima, ma solo se è ancora a 0: se durante l'uso è stato alzato
+     * (l'utente voleva sentire anche dal telefono) resta quello scelto.
+     */
+    private fun restoreSpeaker() {
+        val p = prefs() ?: return
+        val saved = p.getInt(KEY_SAVED_VOLUME, -1)
+        if (saved < 0) return
+        p.edit().remove(KEY_SAVED_VOLUME).apply()
+        val am = appContext?.getSystemService(AudioManager::class.java) ?: return
+        if (am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+            runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, saved, 0) }
+        }
     }
 
     /** Il servizio non è riuscito a mettersi in primo piano col tipo "mediaProjection". */
@@ -360,6 +395,7 @@ object WebShare {
             audioActive = false
             server?.audioOff()
         }
+        restoreSpeaker()
         // Il servizio torna senza il tipo "mediaProjection" (via l'icona di cattura).
         if (active) appContext?.let { DesktopKeepAliveService.update(it, true) }
     }
