@@ -612,6 +612,9 @@ class RemoteStreamState(context: Context) {
         if (started) runCatching { service?.scroll(dx, dy) }
     }
 
+    /** Tasti premuti mandati al PC e non ancora rilasciati. */
+    private val heldKeys = HashSet<Int>()
+
     /** Tasto della tastiera fisica: true = mandato al plugin. */
     fun key(event: KeyEvent): Boolean {
         if (!started) return false
@@ -620,7 +623,20 @@ class RemoteStreamState(context: Context) {
             KeyEvent.ACTION_UP -> false
             else -> return false
         }
+        if (down) heldKeys.add(event.keyCode) else heldKeys.remove(event.keyCode)
         runCatching { service?.key(event.keyCode, event.metaState, down) }
+        return true
+    }
+
+    /**
+     * Rilascio di un tasto che il PC ha visto premere, arrivato quando i tasti non vanno più al PC
+     * (es. Ctrl+Esc: Ctrl giù al PC, poi si apre Start e il rilascio restava a noi, e sul PC Ctrl
+     * rimaneva premuto). Lo mandiamo lo stesso. true = era premuto ed è stato rilasciato.
+     */
+    fun releaseIfHeld(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_UP || event.keyCode !in heldKeys) return false
+        heldKeys.remove(event.keyCode)
+        if (started) runCatching { service?.key(event.keyCode, event.metaState, false) }
         return true
     }
 

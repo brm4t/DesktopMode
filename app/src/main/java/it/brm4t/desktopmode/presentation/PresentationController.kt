@@ -1012,6 +1012,10 @@ class PresentationController(private val context: Context) : PresentationHost, S
             metaAlone = false
             return stream.key(event)
         }
+        // Tasto premuto quando andava al PC e rilasciato ora che i tasti restano a noi (Ctrl di
+        // Ctrl+Esc): il rilascio va comunque al PC, altrimenti lì il tasto resta premuto.
+        // Non lo consumiamo: anche le nostre scorciatoie devono vedere il rilascio.
+        windows.forEach { (it.state as? RemoteStreamState)?.releaseIfHeld(event) }
         // Win premuto e rilasciato da solo (tastiera fisica o tastiera PC): menu Start, come su Windows.
         if (code == android.view.KeyEvent.KEYCODE_META_LEFT || code == android.view.KeyEvent.KEYCODE_META_RIGHT) {
             if (down) {
