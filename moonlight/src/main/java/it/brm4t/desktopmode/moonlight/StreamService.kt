@@ -34,7 +34,15 @@ class StreamService : Service() {
 
         override fun start(options: Bundle?, surface: Surface?, width: Int, height: Int, cb: IRemoteStreamCallback?) {
             if (surface == null) return
-            val s = MoonlightSession(this@StreamService, surface, options?.getString(RemoteStreamApi.OPT_HOST)) { state, message ->
+            val o = options ?: Bundle()
+            // Qualità: quella scelta nel desktop, altrimenti 1080p a 60 fps e 20 Mbit/s.
+            val s = MoonlightSession(
+                this@StreamService, surface, o.getString(RemoteStreamApi.OPT_HOST),
+                width = o.getInt(RemoteStreamApi.OPT_WIDTH, 1920).coerceIn(640, 7680),
+                height = o.getInt(RemoteStreamApi.OPT_HEIGHT, 1080).coerceIn(360, 4320),
+                fps = o.getInt(RemoteStreamApi.OPT_FPS, 60).coerceIn(30, 240),
+                bitrateKbps = o.getInt(RemoteStreamApi.OPT_BITRATE_KBPS, 20_000).coerceIn(1_000, 300_000),
+            ) { state, message ->
                 val c = synchronized(lock) { callback } ?: return@MoonlightSession
                 runCatching { c.onState(state, message) }
             }
@@ -57,6 +65,10 @@ class StreamService : Service() {
 
         override fun pointerMove(x: Float, y: Float) {
             synchronized(lock) { session }?.pointer(x, y)
+        }
+
+        override fun pointerMoveRelative(dx: Int, dy: Int) {
+            synchronized(lock) { session }?.mouseMove(dx, dy)
         }
 
         override fun pointerButton(button: Int, down: Boolean) {

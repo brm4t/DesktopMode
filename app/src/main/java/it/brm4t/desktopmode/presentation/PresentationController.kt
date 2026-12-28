@@ -991,6 +991,14 @@ class PresentationController(private val context: Context) : PresentationHost, S
         val fullscreenKey = code == android.view.KeyEvent.KEYCODE_F11 ||
             ((code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) &&
                 event.isCtrlPressed && event.isAltPressed)
+        // Ctrl+Alt+Shift+M = mouse al PC (relativo) sì/no per questa finestra.
+        if (stream != null && stream.connected && code == android.view.KeyEvent.KEYCODE_M &&
+            event.isCtrlPressed && event.isAltPressed && event.isShiftPressed &&
+            switcherWindows == null && !panelsOpenOn(activeScreen?.key)
+        ) {
+            if (down && event.repeatCount == 0) stream.toggleRelative()
+            return true
+        }
         if (stream != null && stream.connected && fullscreenKey &&
             switcherWindows == null && !panelsOpenOn(activeScreen?.key)
         ) {

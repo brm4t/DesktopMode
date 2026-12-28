@@ -269,6 +269,12 @@ class CursorController(
     /** Pagina del browser con il mouse bloccato (impostato da FireBrowser), null = nessuna. */
     var pointerLock by mutableStateOf<PointerLockTarget?>(null)
 
+    /**
+     * Tasto centrale del mouse vero (premuto/rilasciato) a chi lo vuole, es. Gioco dal PC col
+     * mouse assoluto. true = usato; altrimenti il tasto centrale non fa niente, come prima.
+     */
+    var middleButtonHandler: ((down: Boolean) -> Boolean)? = null
+
     /** Blocco del mouse in vigore (col PC scelto in KDE il mouse va al PC, non alla pagina). */
     val activeLock: PointerLockTarget?
         get() = if (acceptsRemote && RemotePointers.current() == null) pointerLock else null

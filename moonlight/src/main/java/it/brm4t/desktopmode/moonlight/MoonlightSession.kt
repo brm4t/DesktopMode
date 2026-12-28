@@ -27,6 +27,11 @@ class MoonlightSession(
     private val context: Context,
     surface: Surface,
     private val hostOption: String?,
+    /** Qualità scelta nel desktop: risoluzione, fotogrammi al secondo, bitrate (kbit/s). */
+    private val width: Int,
+    private val height: Int,
+    private val fps: Int,
+    private val bitrateKbps: Int,
     private val report: (state: Int, message: String) -> Unit,
 ) : MoonBridge.Listener {
     @Volatile private var stopped = false
@@ -102,7 +107,7 @@ class MoonlightSession(
         val resume = info.currentGame != 0
         report(RemoteStreamApi.STATE_CONNECTING, if (resume) "Riprendo la sessione su ${info.hostname}…" else "Avvio «${app.title}» su ${info.hostname}…")
         val rtsp = nv.launchOrResume(
-            appId = app.id, resume = resume, width = WIDTH, height = HEIGHT, fps = FPS,
+            appId = app.id, resume = resume, width = width, height = height, fps = fps,
             riKey = riKey, riKeyId = riKeyId, surroundInfo = MoonBridge.SURROUND_INFO_STEREO,
             extraQuery = MoonBridge.nativeLaunchQueryParameters(),
         )
@@ -111,14 +116,14 @@ class MoonlightSession(
         val hevc = VideoCodecs.hevc && (info.codecModeSupport and MoonBridge.SCM_HEVC) != 0
         val formats = MoonBridge.VIDEO_FORMAT_H264 or (if (hevc) MoonBridge.VIDEO_FORMAT_H265 else 0)
         val iv = ByteBuffer.allocate(16).putInt(riKeyId).array()
-        Log.i(TAG, "Avvio streaming ${WIDTH}x$HEIGHT a $FPS fps, H.265=${hevc}")
+        Log.i(TAG, "Avvio streaming ${width}x$height a $fps fps, $bitrateKbps kbit/s, H.265=${hevc}")
         MoonBridge.listener = this
         connecting = true
         lastError = null
         val result = MoonBridge.nativeStartConnection(
             host, info.appVersion, info.gfeVersion, rtsp, info.codecModeSupport,
-            WIDTH, HEIGHT, FPS, BITRATE_KBPS, PACKET_SIZE, MoonBridge.STREAM_CFG_AUTO,
-            MoonBridge.AUDIO_CONFIGURATION_STEREO, formats, FPS * 100, MoonBridge.ENCFLG_AUDIO,
+            width, height, fps, bitrateKbps, PACKET_SIZE, MoonBridge.STREAM_CFG_AUTO,
+            MoonBridge.AUDIO_CONFIGURATION_STEREO, formats, fps * 100, MoonBridge.ENCFLG_AUDIO,
             riKey, iv, 0,
         )
         connecting = false
@@ -163,7 +168,13 @@ class MoonlightSession(
 
     fun pointer(x: Float, y: Float) {
         if (!streaming) return
-        MoonBridge.nativeMousePosition((x * WIDTH).toInt().toShort(), (y * HEIGHT).toInt().toShort(), WIDTH.toShort(), HEIGHT.toShort())
+        MoonBridge.nativeMousePosition((x * width).toInt().toShort(), (y * height).toInt().toShort(), width.toShort(), height.toShort())
+    }
+
+    /** Mouse relativo (giochi in prima persona): spostamento in conteggi del mouse. */
+    fun mouseMove(dx: Int, dy: Int) {
+        if (!streaming) return
+        MoonBridge.nativeMouseMove(dx.coerceIn(-32768, 32767).toShort(), dy.coerceIn(-32768, 32767).toShort())
     }
 
     fun button(button: Int, down: Boolean) {
@@ -266,11 +277,6 @@ class MoonlightSession(
     }
 
     private companion object {
-        /** Scelta dell'utente: si parte da 1080p a 60 fps (H.265 se il telefono lo decodifica). */
-        const val WIDTH = 1920
-        const val HEIGHT = 1080
-        const val FPS = 60
-        const val BITRATE_KBPS = 20_000
         const val PACKET_SIZE = 1392
 
         val WORKER = Executors.newSingleThreadExecutor { r -> Thread(r, "FDC-MoonSession") }

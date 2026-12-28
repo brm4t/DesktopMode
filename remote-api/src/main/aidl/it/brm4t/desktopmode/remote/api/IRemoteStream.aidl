@@ -29,6 +29,9 @@ interface IRemoteStream {
     /** Puntatore in posizione assoluta: 0..1 sulla larghezza e sull'altezza dell'immagine. */
     oneway void pointerMove(float x, float y);
 
+    /** Mouse relativo (giochi in prima persona): spostamento in conteggi, come un mouse collegato al PC. */
+    oneway void pointerMoveRelative(int dx, int dy);
+
     /** Tasto del mouse (RemoteStreamApi.BUTTON_*) premuto o rilasciato. */
     oneway void pointerButton(int button, boolean down);
 

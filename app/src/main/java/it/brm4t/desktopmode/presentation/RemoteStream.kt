@@ -31,6 +31,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.PointerLockTarget
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -108,6 +112,51 @@ object RemotePcs {
 
     fun setLast(context: Context, address: String?) {
         prefs(context).edit().putString(KEY_LAST, address.orEmpty()).apply()
+    }
+
+    // --- Mouse relativo (giochi in prima persona): mai, solo a schermo intero, sempre
+
+    const val MOUSE_NEVER = 0
+    const val MOUSE_FULLSCREEN = 1
+    const val MOUSE_ALWAYS = 2
+
+    fun mouseMode(context: Context): Int = prefs(context).getInt("mouse", MOUSE_FULLSCREEN)
+
+    fun setMouseMode(context: Context, mode: Int) {
+        prefs(context).edit().putInt("mouse", mode).apply()
+    }
+
+    // --- Qualità, uguale per tutti i PC
+
+    /** [height] = 720/1080/1440, 0 = come il monitor; [bitrateKbps] 0 = automatico. */
+    data class Quality(val height: Int, val fps: Int, val bitrateKbps: Int)
+
+    fun quality(context: Context): Quality = prefs(context).let {
+        Quality(it.getInt("q_height", 1080), it.getInt("q_fps", 60), it.getInt("q_bitrate", 0))
+    }
+
+    fun setQuality(context: Context, q: Quality) {
+        prefs(context).edit().putInt("q_height", q.height).putInt("q_fps", q.fps).putInt("q_bitrate", q.bitrateKbps).apply()
+    }
+
+    /** Risoluzione chiesta al PC: quella scelta in 16:9, o quella del monitor ([monitor] null = 1080p). */
+    fun size(q: Quality, monitor: android.util.Size?): android.util.Size = when (q.height) {
+        720 -> android.util.Size(1280, 720)
+        1440 -> android.util.Size(2560, 1440)
+        0 -> monitor?.takeIf { it.width >= 640 && it.height >= 360 }?.let {
+            // Orizzontale e pari (i codec video lavorano a blocchi).
+            android.util.Size(maxOf(it.width, it.height) and -2, minOf(it.width, it.height) and -2)
+        } ?: android.util.Size(1920, 1080)
+        else -> android.util.Size(1920, 1080)
+    }
+
+    /**
+     * Bitrate automatico, come fa Moonlight: 20 Mbit/s per 1080p a 60 fps, in proporzione a pixel e
+     * fotogrammi (720p60 ≈ 9, 1440p60 ≈ 36, 4K60 ≈ 80), arrotondato al mezzo Mbit.
+     */
+    fun autoBitrate(width: Int, height: Int, fps: Int): Int {
+        val kbps = 20_000.0 * width * height * fps / (1920.0 * 1080 * 60)
+        return ((kbps / 500).toInt() * 500).coerceIn(3_000, 150_000)
     }
 }
 
@@ -209,6 +258,123 @@ class RemoteStreamState(context: Context) {
     /** Cerchio ✕ per uscire dallo schermo intero visibile: sopra l'immagine il nostro cursore torna. */
     var exitCircleShown = false
 
+    // --- Mouse relativo e qualità (scelte salvate, uguali per tutti i PC)
+
+    var mouseMode by mutableIntStateOf(RemotePcs.mouseMode(appContext))
+        private set
+
+    fun changeMouseMode(mode: Int) {
+        mouseMode = mode
+        RemotePcs.setMouseMode(appContext, mode)
+    }
+
+    var quality by mutableStateOf(RemotePcs.quality(appContext))
+        private set
+
+    fun changeQuality(q: RemotePcs.Quality) {
+        quality = q
+        RemotePcs.setQuality(appContext, q)
+    }
+
+    /** Dimensione del monitor della finestra (per "come il monitor"), la mette la finestra. */
+    var monitorSize by mutableStateOf<android.util.Size?>(null)
+
+    /** Risoluzione e fotogrammi del collegamento in corso (proporzioni dell'immagine). */
+    var videoWidth by mutableIntStateOf(1920)
+        private set
+    var videoHeight by mutableIntStateOf(1080)
+        private set
+    private var videoFps = 60
+    private var videoBitrate = 20_000
+
+    /** Ctrl+Alt+Shift+M: scelta a mano per questa finestra (null = segue l'impostazione). */
+    private var relativeOverride by mutableStateOf<Boolean?>(null)
+
+    /** Il mouse deve essere relativo adesso? (impostazione, schermo intero, scelta a mano) */
+    val relativeWanted: Boolean
+        get() = relativeOverride ?: when (mouseMode) {
+            RemotePcs.MOUSE_ALWAYS -> true
+            RemotePcs.MOUSE_FULLSCREEN -> fullscreen
+            else -> false
+        }
+
+    fun toggleRelative() {
+        relativeOverride = !relativeWanted
+    }
+
+    /** Avviso "mouse catturato" appena si cattura (per qualche secondo). */
+    var lockHint by mutableStateOf(false)
+
+    /**
+     * Mouse catturato: spostamenti, tasti e rotella vanno al PC come da un mouse collegato a lui
+     * (lo stesso meccanismo dei giochi nel browser: il nostro cursore resta fermo e nascosto).
+     */
+    private inner class StreamLock : PointerLockTarget {
+        private var restX = 0f
+        private var restY = 0f
+
+        override fun move(dx: Float, dy: Float) {
+            restX += dx
+            restY += dy
+            val ix = restX.toInt()
+            val iy = restY.toInt()
+            if (ix == 0 && iy == 0) return
+            restX -= ix
+            restY -= iy
+            if (started) runCatching { service?.pointerMoveRelative(ix, iy) }
+        }
+
+        // 0 sinistro, 1 centrale, 2 destro (come in JavaScript).
+        override fun button(button: Int, down: Boolean) {
+            val b = when (button) {
+                0 -> RemoteStreamApi.BUTTON_LEFT
+                1 -> RemoteStreamApi.BUTTON_MIDDLE
+                2 -> RemoteStreamApi.BUTTON_RIGHT
+                else -> return
+            }
+            this@RemoteStreamState.button(b, down)
+        }
+
+        override fun click() {
+            button(0, true)
+            button(0, false)
+        }
+
+        override fun rightClick() {
+            button(2, true)
+            button(2, false)
+        }
+
+        override fun press() = button(0, true)
+        override fun release() = button(0, false)
+
+        // Qui dy < 0 = in basso e dx < 0 = a destra, in pixel (60 per scatto); al plugin in scatti, positivo = in alto / a destra.
+        override fun scroll(dx: Float, dy: Float) = this@RemoteStreamState.scroll(-dx / 60f, dy / 60f)
+    }
+
+    private val streamLock = StreamLock()
+
+    /** Mouse catturato adesso (il nostro cursore è fermo e nascosto). */
+    val relativeActive: Boolean get() = DesktopSession.cursor.pointerLock === streamLock
+
+    /** Cattura o libera il mouse (lo decide la finestra: in primo piano, collegata, niente menu sopra). */
+    fun setRelativeActive(on: Boolean) {
+        val cursor = DesktopSession.cursor
+        if (on) {
+            if (cursor.pointerLock !== streamLock) {
+                PagePointerLock.releaseCurrent()
+                cursor.pointerLock = streamLock
+                lockHint = true
+            }
+        } else if (cursor.pointerLock === streamLock) {
+            cursor.pointerLock = null
+            lockHint = false
+        }
+    }
+
+    /** Tasto centrale col mouse assoluto: arriva qui dal mouse vero se il cursore è sopra l'immagine. */
+    fun middleButton(down: Boolean) = button(RemoteStreamApi.BUTTON_MIDDLE, down)
+
     /**
      * Dove sta l'immagine del PC (pixel della plancia): sopra di lei il nostro cursore si nasconde,
      * perché il PC disegna già il suo dentro il video.
@@ -274,6 +440,13 @@ class RemoteStreamState(context: Context) {
         pcName = name
         connected = true
         fullscreen = true
+        relativeOverride = null
+        val q = quality
+        val size = RemotePcs.size(q, monitorSize)
+        videoWidth = size.width
+        videoHeight = size.height
+        videoFps = q.fps
+        videoBitrate = if (q.bitrateKbps > 0) q.bitrateKbps else RemotePcs.autoBitrate(size.width, size.height, q.fps)
         state = RemoteStreamApi.STATE_IDLE
         message = "Collegamento al plugin…"
         bind()
@@ -374,7 +547,13 @@ class RemoteStreamState(context: Context) {
             if (started) {
                 s.surfaceChanged(surf, surfaceW, surfaceH)
             } else {
-                val options = Bundle().apply { host?.let { putString(RemoteStreamApi.OPT_HOST, it) } }
+                val options = Bundle().apply {
+                    host?.let { putString(RemoteStreamApi.OPT_HOST, it) }
+                    putInt(RemoteStreamApi.OPT_WIDTH, videoWidth)
+                    putInt(RemoteStreamApi.OPT_HEIGHT, videoHeight)
+                    putInt(RemoteStreamApi.OPT_FPS, videoFps)
+                    putInt(RemoteStreamApi.OPT_BITRATE_KBPS, videoBitrate)
+                }
                 s.start(options, surf, surfaceW, surfaceH, callback)
                 started = true
             }
@@ -399,6 +578,7 @@ class RemoteStreamState(context: Context) {
 
     /** La TextureView se ne va (finestra ridotta, spostata su un altro schermo): il plugin smette di disegnare. */
     fun surfaceGone() {
+        setRelativeActive(false)
         if (started) runCatching { service?.stop() }
         started = false
         resetPad()
@@ -577,6 +757,33 @@ private class PcFieldTarget(private val s: RemoteStreamState, private val addres
 fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as RemoteStreamState
     SideEffect { window.title = if (state.connected && state.pcName.isNotEmpty()) "Gioco dal PC – ${state.pcName}" else "Gioco dal PC" }
+    // Monitor della finestra (per la qualità "come il monitor"): dimensione vera, non quella in dp.
+    val view = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(view) {
+        view.display?.mode?.let { state.monitorSize = android.util.Size(it.physicalWidth, it.physicalHeight) }
+    }
+    // Mouse catturato (relativo) solo con la finestra in primo piano, collegata e senza menu sopra:
+    // aprendo Start (Ctrl+Esc) o passando ad altro il nostro cursore torna.
+    LaunchedEffect(state) {
+        snapshotFlow { state.connected && state.relativeWanted && controller.remotePadTarget() === state }
+            .collect { state.setRelativeActive(it) }
+    }
+    // Tasto centrale del mouse vero col mouse assoluto: va al PC se il cursore è sopra l'immagine.
+    DisposableEffect(state) {
+        val cursor = DesktopSession.cursor
+        val handler: (Boolean) -> Boolean = handler@{ down ->
+            val b = state.imageBounds ?: return@handler false
+            val p = cursor.position
+            if (controller.remotePadTarget() !== state || !b.contains(androidx.compose.ui.geometry.Offset(p.x, p.y))) return@handler false
+            state.middleButton(down)
+            true
+        }
+        cursor.middleButtonHandler = handler
+        onDispose {
+            if (cursor.middleButtonHandler === handler) cursor.middleButtonHandler = null
+            state.setRelativeActive(false)
+        }
+    }
     if (state.connected) {
         Box(Modifier.fillMaxSize()) {
             StreamView(state)
@@ -666,7 +873,82 @@ private fun PcChooser(state: RemoteStreamState, controller: PresentationControll
                     }
                 }
             }
+
+            Section("Impostazioni (per tutti i PC)")
+            SettingsRows(state)
         }
+    }
+}
+
+/** Qualità (risoluzione, fotogrammi, bitrate) e mouse relativo: salvate, valgono dal prossimo collegamento. */
+@Composable
+private fun SettingsRows(state: RemoteStreamState) {
+    val q = state.quality
+    val monitor = state.monitorSize
+    ChoiceRow(
+        "Risoluzione",
+        listOf(
+            "720p" to 720,
+            "1080p" to 1080,
+            "1440p" to 1440,
+            (monitor?.let { "Monitor (${maxOf(it.width, it.height)}×${minOf(it.width, it.height)})" } ?: "Monitor") to 0,
+        ),
+        q.height,
+    ) { state.changeQuality(q.copy(height = it)) }
+    ChoiceRow("Fotogrammi", listOf("30" to 30, "60" to 60, "120" to 120), q.fps) { state.changeQuality(q.copy(fps = it)) }
+
+    // Bitrate: automatico (in base a risoluzione e fotogrammi) o scelto a passi di 5 Mbit/s.
+    val size = RemotePcs.size(q, monitor)
+    val auto = RemotePcs.autoBitrate(size.width, size.height, q.fps)
+    val current = if (q.bitrateKbps > 0) q.bitrateKbps else auto
+    fun mbps(kbps: Int) = if (kbps % 1000 == 0) "${kbps / 1000}" else "%.1f".format(kbps / 1000f)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Bitrate", color = Muted, fontSize = 12.sp, modifier = Modifier.widthIn(min = 96.dp))
+        Chip("Auto (${mbps(auto)} Mbit/s)", q.bitrateKbps == 0) { state.changeQuality(q.copy(bitrateKbps = 0)) }
+        SmallButton("−") { state.changeQuality(q.copy(bitrateKbps = ((current - 5_000) / 5_000 * 5_000).coerceAtLeast(5_000))) }
+        Text("${mbps(current)} Mbit/s", color = Color.White, fontSize = 13.sp)
+        SmallButton("+") { state.changeQuality(q.copy(bitrateKbps = ((current + 5_000) / 5_000 * 5_000).coerceAtMost(150_000))) }
+    }
+    Text(
+        "Più alto = immagine più bella ma serve una rete più veloce. In VPN fuori casa conviene abbassarlo.",
+        color = Muted, fontSize = 11.sp,
+    )
+
+    ChoiceRow(
+        "Mouse al PC",
+        listOf(
+            "Mai" to RemotePcs.MOUSE_NEVER,
+            "A schermo intero" to RemotePcs.MOUSE_FULLSCREEN,
+            "Sempre" to RemotePcs.MOUSE_ALWAYS,
+        ),
+        state.mouseMode,
+    ) { state.changeMouseMode(it) }
+    Text(
+        "Mouse al PC (relativo) = come un mouse collegato a lui, per i giochi in prima persona: il nostro " +
+            "cursore resta fermo. Durante il gioco Ctrl+Alt+Shift+M lo attiva o lo toglie.",
+        color = Muted, fontSize = 11.sp,
+    )
+}
+
+@Composable
+private fun ChoiceRow(label: String, options: List<Pair<String, Int>>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, color = Muted, fontSize = 12.sp, modifier = Modifier.widthIn(min = 96.dp))
+        options.forEach { (text, value) -> Chip(text, value == selected) { onSelect(value) } }
+    }
+}
+
+@Composable
+private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(13.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(if (selected) Fdc.accentFill else Color(0xFF2F333C))
+            .hoverClickable(shape = shape, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -735,11 +1017,11 @@ private fun Field(hint: String, text: String, selection: Pair<Int, Int>?, onClic
 private fun StreamView(state: RemoteStreamState) {
     DisposableEffect(state) { onDispose { state.padGone() } }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-      // Il PC manda 16:9: l'immagine sta in un riquadro 16:9 (bande nere ai lati), così non si
-      // deforma e le coordinate del mouse corrispondono a quelle del PC.
+      // L'immagine sta in un riquadro con le proporzioni della risoluzione chiesta (bande nere ai
+      // lati), così non si deforma e le coordinate del mouse corrispondono a quelle del PC.
       Box(
           Modifier
-              .aspectRatio(16f / 9f)
+              .aspectRatio(state.videoWidth.toFloat() / state.videoHeight.coerceAtLeast(1))
               .onGloballyPositioned { state.imageBounds = it.boundsInRoot() },
       ) {
         AndroidView(
@@ -779,7 +1061,10 @@ private fun StreamView(state: RemoteStreamState) {
                             val c = e.changes.firstOrNull() ?: continue
                             val w = size.width.toFloat().coerceAtLeast(1f)
                             val h = size.height.toFloat().coerceAtLeast(1f)
-                            state.pointer((c.position.x / w).coerceIn(0f, 1f), (c.position.y / h).coerceIn(0f, 1f))
+                            // Col mouse catturato la posizione non conta (vanno gli spostamenti).
+                            if (!state.relativeActive) {
+                                state.pointer((c.position.x / w).coerceIn(0f, 1f), (c.position.y / h).coerceIn(0f, 1f))
+                            }
                             when (e.type) {
                                 PointerEventType.Scroll -> state.scroll(-c.scrollDelta.x, -c.scrollDelta.y)
                                 PointerEventType.Press, PointerEventType.Release, PointerEventType.Move -> {
@@ -803,6 +1088,24 @@ private fun StreamView(state: RemoteStreamState) {
                 },
         )
       }
+        // Mouse appena catturato: per qualche secondo, come si libera.
+        if (state.lockHint && state.state == RemoteStreamApi.STATE_STREAMING) {
+            LaunchedEffect(Unit) {
+                kotlinx.coroutines.delay(3_500)
+                state.lockHint = false
+            }
+            Text(
+                "Mouse al PC · Ctrl+Alt+Shift+M per liberarlo · Ctrl+Alt+Invio esce dallo schermo intero",
+                color = Color(0xFFE6E8EC),
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 18.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xCC202228))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
         if (state.state != RemoteStreamApi.STATE_STREAMING) {
             Column(
                 Modifier

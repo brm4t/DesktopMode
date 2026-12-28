@@ -240,6 +240,8 @@ class ExternalMouse(private val cursor: CursorController) : InputManager.InputDe
             dragging = false
         }
         if (released and MotionEvent.BUTTON_SECONDARY != 0) cursor.secondaryClick()
+        if (pressed and MotionEvent.BUTTON_TERTIARY != 0) cursor.middleButtonHandler?.invoke(true)
+        if (released and MotionEvent.BUTTON_TERTIARY != 0) cursor.middleButtonHandler?.invoke(false)
         if (released and MotionEvent.BUTTON_BACK != 0) DesktopSession.backFromPhone()
         return true
     }
