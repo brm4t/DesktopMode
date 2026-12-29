@@ -1173,6 +1173,10 @@ private fun StreamTopBar(
     // Dove sta davvero la barra (pixel della plancia) e se il cursore ci è sopra.
     var barBounds by androidx.compose.runtime.remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
     var cursorOnBar by androidx.compose.runtime.remember { mutableStateOf(false) }
+    // Cursore sopra la barra secondo Compose (i passaggi del nostro cursore arrivano come hover):
+    // stesse coordinate dei clic, mentre il confronto coi bordi può sbagliare di qualche pixel (sul
+    // display simulato la ✕ in fondo cadeva fuori e la barra spariva appena ci si arrivava).
+    var hoverOnBar by androidx.compose.runtime.remember { mutableStateOf(false) }
     val shown = hoverShown || (phone && (state.phoneBar || !state.fullscreen))
     fun hide() {
         hoverShown = false
@@ -1206,8 +1210,10 @@ private fun StreamTopBar(
             // centrale dell'immagine e passando sulla ✕ in fondo spariva.
             val open = hoverShown || (phone && (state.phoneBar || !state.fullscreen))
             val bar = barBounds?.takeIf { open }
-            val onBar = bar != null && p.y >= b.top && p.y <= bar.bottom + marginPx &&
-                p.x >= bar.left - marginPx && p.x <= bar.right + marginPx
+            val onBar = bar != null && (
+                hoverOnBar || p.y >= b.top && p.y <= bar.bottom + marginPx &&
+                    p.x >= bar.left - marginPx && p.x <= bar.right + marginPx
+                )
             when {
                 onBar -> 1
                 y <= edgePx && fromCenter <= b.width / 6f -> 0 // terzo centrale
@@ -1228,7 +1234,11 @@ private fun StreamTopBar(
         }
     }
     // Sopra l'immagine il nostro cursore è nascosto: con la barra fuori deve vedersi.
-    LaunchedEffect(shown) { state.exitCircleShown = shown }
+    LaunchedEffect(shown) {
+        state.exitCircleShown = shown
+        // Barra tolta mentre il cursore c'era sopra: l'uscita non arriva.
+        if (!shown) hoverOnBar = false
+    }
     androidx.compose.animation.AnimatedVisibility(
         visible = shown,
         modifier = modifier.padding(top = 14.dp),
@@ -1238,6 +1248,18 @@ private fun StreamTopBar(
         Row(
             Modifier
                 .onGloballyPositioned { barBounds = it.boundsInRoot() }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            // Initial: lo si vede anche sopra chip e ✕, che consumano gli eventi.
+                            when (awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).type) {
+                                PointerEventType.Enter -> hoverOnBar = true
+                                PointerEventType.Exit -> hoverOnBar = false
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
                 .clip(RoundedCornerShape(26.dp))
                 .background(Color(0xCC202228))
                 .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(26.dp))
