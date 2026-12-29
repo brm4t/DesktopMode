@@ -1151,8 +1151,8 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController, 
  * Col mouse al PC il nostro cursore è fermo: restano le scorciatoie.
  *
  * Nel desktop sul telefono ([phone]): a schermo intero compare con la tacca in basso (insieme alla
- * barra delle app) o con tre dita in su, e resta qualche secondo; in finestra c'è sempre, con
- * «⛶ Schermo intero» (sul telefono senza tastiera non ci sarebbe altro modo di tornarci).
+ * barra delle app) o con tre dita in su, e resta qualche secondo; in finestra c'è sempre.
+ * In finestra la barra ha «⛶ Schermo intero» anche sui monitor: per tornarci senza tastiera.
  * [hoverReveal] = compare anche col cursore sul bordo (monitor, e touchpad del telefono).
  */
 @Composable
@@ -1264,8 +1264,8 @@ private fun StreamTopBar(
                 hide()
                 state.quitOnPc()
             }
-            // Sul telefono in finestra: senza tastiera è l'unico modo di tornare a schermo intero.
-            if (phone && !state.fullscreen) {
+            // In finestra: per tornare a schermo intero senza tastiera (sul telefono è l'unico modo).
+            if (!state.fullscreen) {
                 Chip("⛶ Schermo intero", selected = false) {
                     hide()
                     state.fullscreen = true
