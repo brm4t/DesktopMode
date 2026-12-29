@@ -1289,7 +1289,7 @@ private fun StreamTopBar(
             }
             // In finestra: per tornare a schermo intero senza tastiera (sul telefono è l'unico modo).
             if (!state.fullscreen) {
-                Chip("⛶ Schermo intero", selected = false) {
+                IconChip(it.brm4t.desktopmode.ui.FdcIcons.Fullscreen, "Schermo intero") {
                     hide()
                     state.fullscreen = true
                 }
