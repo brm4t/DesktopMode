@@ -80,6 +80,19 @@ interface PointerLockTarget : RemotePointer {
     fun button(button: Int, down: Boolean)
 }
 
+/**
+ * Zona della plancia che vuole i tasti veri del mouse (l'immagine del PC in Sunflower): lì il tasto
+ * destro non diventa una pressione lunga e lo scorrimento non diventa un trascinamento col sinistro,
+ * che al PC arriverebbero come tali.
+ */
+interface MouseButtonsTarget {
+    /** Il punto [p] (coordinate dello schermo del cursore) è sulla zona. */
+    fun accepts(p: Offset): Boolean
+    fun rightClick()
+    /** Rotella in scatti (anche frazioni); segno come trascinando col dito: dy < 0 = il contenuto sale. */
+    fun wheel(dx: Float, dy: Float)
+}
+
 /** Chi fornisce il puntatore remoto attivo (null = niente, si comanda lo schermo esterno). */
 object RemotePointers {
     @Volatile
@@ -319,9 +332,21 @@ class CursorController(
         handler.postDelayed({ updatePressed(false) }, 120)
     }
 
+    /**
+     * Zone che vogliono i tasti veri del mouse (Sunflower). Le aggiunge e toglie la finestra; si
+     * guardano solo dal thread principale.
+     */
+    val mouseTargets = CopyOnWriteArraySet<MouseButtonsTarget>()
+
+    private fun mouseTargetHere(): MouseButtonsTarget? = mouseTargets.firstOrNull { it.accepts(position) }
+
+    /** Zona che riceve lo scorrimento in corso come rotella (null = trascinamento come sempre). */
+    private var wheelTarget: MouseButtonsTarget? = null
+
     /** "Tasto destro": simulato come pressione prolungata. */
     fun secondaryClick() {
         remote?.let { it.rightClick(); return }
+        mouseTargetHere()?.let { it.rightClick(); noteActivity(); return }
         backend?.longPress(position)
         updatePressed(true)
         handler.postDelayed({ updatePressed(false) }, ViewConfiguration.getLongPressTimeout() + 150L)
@@ -381,6 +406,8 @@ class CursorController(
     fun beginScroll() {
         remoteScroll = Offset.Zero
         if (remote != null) return
+        wheelTarget = mouseTargetHere()
+        if (wheelTarget != null) return
         scrollPos = position
         wheelScroll = backend?.supportsWheel == true
         if (!wheelScroll) backend?.beginDrag(scrollPos)
@@ -398,6 +425,13 @@ class CursorController(
             return
         }
         val s = scrollSpeed * DisplaySettings.scrollSpeed
+        wheelTarget?.let {
+            // Rotella a frazioni di scatto (scorrimento fluido); uno scatto ogni [WHEEL_NOTCH_PX]: con la
+            // rotella vera del mouse (60 px per scatto × 1,5) torna uno scatto per scatto.
+            val d = delta * s / WHEEL_NOTCH_PX
+            it.wheel(d.x, d.y)
+            return
+        }
         if (wheelScroll && backend?.wheel(position, delta * s) == true) return
         scrollPos = clamp(scrollPos + delta * s)
         backend?.dragTo(scrollPos)
@@ -406,6 +440,10 @@ class CursorController(
     fun endScroll() {
         if (remote != null) {
             remoteScroll = Offset.Zero
+            return
+        }
+        if (wheelTarget != null) {
+            wheelTarget = null
             return
         }
         if (wheelScroll) wheelScroll = false else backend?.endDrag()
@@ -453,6 +491,8 @@ class CursorController(
         const val BASE_POINTER_SPEED = 1.8f
         const val BASE_SCROLL_SPEED = 1.5f
         const val REMOTE_SCROLL_STEP = 20f
+        /** Pixel di scorrimento (già per la velocità) per uno scatto di rotella verso [MouseButtonsTarget]. */
+        const val WHEEL_NOTCH_PX = 90f
     }
 
     private fun clamp(p: Offset) = Offset(

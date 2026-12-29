@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -981,6 +982,12 @@ class RemoteStreamState(context: Context) {
         if (started) runCatching { service?.pointerMove(x, y) }
     }
 
+    /** Puntatore nel punto [p] di un'immagine grande [w] × [h] pixel (col mouse catturato non conta). */
+    fun pointerAt(p: androidx.compose.ui.geometry.Offset, w: Float, h: Float) {
+        if (relativeActive) return
+        pointer((p.x / w.coerceAtLeast(1f)).coerceIn(0f, 1f), (p.y / h.coerceAtLeast(1f)).coerceIn(0f, 1f))
+    }
+
     fun button(button: Int, down: Boolean) {
         if (started) runCatching { service?.pointerButton(button, down) }
     }
@@ -1164,14 +1171,36 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController, 
             true
         }
         cursor.middleButtonHandler = handler
+        // Tasto destro e rotella del nostro cursore (due dita sul touchpad, mouse vero col mouse assoluto):
+        // sopra l'immagine vanno al PC come tali. Prima il destro arrivava come pressione lunga del
+        // sinistro e lo scorrimento come trascinamento col sinistro.
+        val buttons = object : it.brm4t.desktopmode.desktop.MouseButtonsTarget {
+            override fun accepts(p: androidx.compose.ui.geometry.Offset): Boolean {
+                val b = state.imageBounds ?: return false
+                return state.state == RemoteStreamApi.STATE_STREAMING && !state.exitCircleShown &&
+                    controller.remotePadTarget() === state &&
+                    (windowDisplay == null || onPhone || cursor.displayId == windowDisplay) && b.contains(p)
+            }
+
+            override fun rightClick() {
+                state.imageBounds?.let { b -> state.pointerAt(cursor.position - b.topLeft, b.width, b.height) }
+                state.button(RemoteStreamApi.BUTTON_RIGHT, true)
+                state.button(RemoteStreamApi.BUTTON_RIGHT, false)
+            }
+
+            override fun wheel(dx: Float, dy: Float) = state.scroll(dx, dy)
+        }
+        cursor.mouseTargets += buttons
         onDispose {
             if (cursor.middleButtonHandler === handler) cursor.middleButtonHandler = null
+            cursor.mouseTargets -= buttons
             state.setRelativeActive(false)
         }
     }
     if (state.connected) {
         Box(Modifier.fillMaxSize()) {
-            StreamView(state)
+            // Nel desktop sul telefono in modo Tocco le dita toccano l'immagine: due dita = destro e rotella.
+            StreamView(state, fingers = onPhone && !controller.phoneTouchpad)
             // Cursore sul bordo alto dell'immagine: monitor del PC e, a schermo intero, ✕ per uscire.
             // Sul telefono anche dalla tacca in basso (schermo intero) e sempre in finestra.
             if (state.state == RemoteStreamApi.STATE_STREAMING) {
@@ -1718,8 +1747,98 @@ private fun StreamVideo(state: RemoteStreamState, surfaceView: Boolean) {
     )
 }
 
+/** Due dita entro questo tempo dal primo = gesto a due dita: il sinistro del primo dito aspetta tanto. */
+private const val SECOND_FINGER_MS = 80L
+
+/** Due dita appoggiate e alzate entro questo tempo, quasi ferme = tasto destro. */
+private const val TWO_FINGER_TAP_MS = 400L
+
+/**
+ * Dita sull'immagine (modo Tocco del desktop sul telefono). Un dito = mouse sinistro nel punto toccato,
+ * come prima, ma premuto dopo [SECOND_FINGER_MS] (o al primo movimento, o all'alzata): se nel frattempo
+ * arriva il secondo dito è un gesto a due dita e al PC non va nessun clic sinistro. Due dita ferme =
+ * tasto destro dove si è appoggiato il primo; due dita che scorrono = rotella, come sul touchpad.
+ */
+private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.fingerLoop(state: RemoteStreamState) {
+    val slop = viewConfiguration.touchSlop
+    // Uno scatto di rotella ogni 40 dp di dito (tre righe circa, come uno scatto vero).
+    val notch = 40.dp.toPx()
+    awaitEachGesture {
+        val w = size.width.toFloat()
+        val h = size.height.toFloat()
+        // Senza dita: il nostro cursore mosso dal modo Mouse dei controller passa sopra l'immagine
+        // (eventi di passaggio), e il puntatore del PC lo segue come prima.
+        var hover = awaitPointerEvent()
+        while (hover.changes.none { it.pressed }) {
+            hover.changes.firstOrNull()?.let { state.pointerAt(it.position, w, h) }
+            hover = awaitPointerEvent()
+        }
+        val first = hover.changes.first { it.pressed }
+        state.pointerAt(first.position, w, h)
+        hover.changes.forEach { it.consume() }
+        val start = first.uptimeMillis
+        var twoFingers = hover.changes.count { it.pressed } >= 2
+        var pending = !twoFingers
+        var left = false
+        var scrolling = false
+        var travelled = 0f
+        var end = start
+        fun pressLeft() {
+            pending = false
+            left = true
+            state.relativeSuspended = false
+            state.button(RemoteStreamApi.BUTTON_LEFT, true)
+        }
+        while (true) {
+            // Tempo che manca dall'ultimo evento visto (gli eventi hanno l'ora dell'appoggio).
+            val wait = (start + SECOND_FINGER_MS - end).coerceAtLeast(1L)
+            val e = if (pending) withTimeoutOrNull(wait) { awaitPointerEvent() } else awaitPointerEvent()
+            if (e == null) {
+                // Tempo scaduto con un dito solo: è un clic (o una pressione tenuta) col sinistro.
+                if (pending) pressLeft()
+                continue
+            }
+            val pressed = e.changes.filter { it.pressed }
+            e.changes.firstOrNull()?.let { end = it.uptimeMillis }
+            if (pressed.size >= 2 && pending) {
+                pending = false
+                twoFingers = true
+            }
+            val moving = pressed.filter { it.previousPressed }
+            if (moving.isNotEmpty()) {
+                var sum = androidx.compose.ui.geometry.Offset.Zero
+                moving.forEach { sum += it.position - it.previousPosition }
+                val d = sum / moving.size.toFloat()
+                travelled += kotlin.math.abs(d.x) + kotlin.math.abs(d.y)
+                if (twoFingers) {
+                    if (!scrolling && travelled > slop) scrolling = true
+                    // Dita in su = il contenuto sale (rotella in giù), come trascinando la pagina.
+                    if (scrolling) state.scroll(d.x / notch, d.y / notch)
+                } else if (pressed.size == 1) {
+                    if (pending && travelled > slop) pressLeft()
+                    if (!pending) state.pointerAt(pressed[0].position, w, h)
+                }
+            }
+            e.changes.forEach { it.consume() }
+            if (pressed.isEmpty()) break
+        }
+        when {
+            // Tocco rapido col dito solo: clic sinistro adesso.
+            pending -> {
+                state.button(RemoteStreamApi.BUTTON_LEFT, true)
+                state.button(RemoteStreamApi.BUTTON_LEFT, false)
+            }
+            left -> state.button(RemoteStreamApi.BUTTON_LEFT, false)
+            twoFingers && !scrolling && end - start < TWO_FINGER_TAP_MS -> {
+                state.button(RemoteStreamApi.BUTTON_RIGHT, true)
+                state.button(RemoteStreamApi.BUTTON_RIGHT, false)
+            }
+        }
+    }
+}
+
 @Composable
-private fun StreamView(state: RemoteStreamState) {
+private fun StreamView(state: RemoteStreamState, fingers: Boolean = false) {
     DisposableEffect(state) { onDispose { state.padGone() } }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
       // L'immagine sta in un riquadro con le proporzioni della risoluzione chiesta (bande nere ai
@@ -1736,7 +1855,11 @@ private fun StreamView(state: RemoteStreamState) {
         Box(
             Modifier
                 .fillMaxSize()
-                .pointerInput(state) {
+                .pointerInput(state, fingers) {
+                    if (fingers) {
+                        fingerLoop(state)
+                        return@pointerInput
+                    }
                     var primary = false
                     var secondary = false
                     awaitPointerEventScope {
