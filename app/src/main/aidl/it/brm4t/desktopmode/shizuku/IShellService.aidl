@@ -25,4 +25,7 @@ interface IShellService {
      * l'audio torna a seguire il dispositivo collegato. Ritorna "0" se è andata, altrimenti l'errore.
      */
     String resetMediaRouting() = 5;
+
+    /** Fissa l'altoparlante del telefono come uscita dei contenuti multimediali. "0" = fatto. */
+    String setMediaSpeaker() = 6;
 }

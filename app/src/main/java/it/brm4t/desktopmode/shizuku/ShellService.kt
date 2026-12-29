@@ -128,16 +128,44 @@ class ShellService() : IShellService.Stub() {
      * in poi musica e video restano sul telefono anche con TV o monitor HDMI collegati, finché
      * qualcuno non la toglie. Serve MODIFY_AUDIO_ROUTING, che la shell ha (un'app normale no).
      */
-    override fun resetMediaRouting(): String = try {
+    override fun resetMediaRouting(): String = audioCall {
+        // Per nome e numero di argomenti: la firma esatta cambia tra le versioni di Android.
+        val remove = it.javaClass.methods.first { m ->
+            m.name == "removePreferredDevicesForStrategy" && m.parameterTypes.size == 1
+        }
+        remove.invoke(it, mediaStrategyId())
+    }
+
+    /**
+     * Il contrario di [resetMediaRouting]: fissa l'altoparlante, come fa il selettore di sistema.
+     * Il selettore però su HyperOS cerca le TV wireless appena si apre e fa cadere il Miracast:
+     * da qui si arriva allo stesso risultato senza aprirlo.
+     */
+    override fun setMediaSpeaker(): String = audioCall {
+        // AudioDeviceAttributes(ROLE_OUTPUT = 2, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER = 2, "")
+        val speaker = Class.forName("android.media.AudioDeviceAttributes")
+            .getConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, String::class.java)
+            .newInstance(2, 2, "")
+        val methods = it.javaClass.methods
+        // Android 12+: lista di dispositivi; Android 11: uno solo.
+        val many = methods.firstOrNull { m ->
+            m.name == "setPreferredDevicesForStrategy" && m.parameterTypes.size == 2
+        }
+        if (many != null) {
+            many.invoke(it, mediaStrategyId(), listOf(speaker))
+        } else {
+            methods.first { m -> m.name == "setPreferredDeviceForStrategy" && m.parameterTypes.size == 2 }
+                .invoke(it, mediaStrategyId(), speaker)
+        }
+    }
+
+    /** Chiama [block] con IAudioService; ritorna il risultato ("0" = AudioSystem.SUCCESS) o l'errore. */
+    private inline fun audioCall(block: (Any) -> Any?): String = try {
         val binder = Class.forName("android.os.ServiceManager")
             .getMethod("getService", String::class.java).invoke(null, "audio") as IBinder
         val audio = Class.forName("android.media.IAudioService\$Stub")
             .getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
-        // Per nome e numero di argomenti: la firma esatta cambia tra le versioni di Android.
-        val remove = audio.javaClass.methods.first {
-            it.name == "removePreferredDevicesForStrategy" && it.parameterTypes.size == 1
-        }
-        remove.invoke(audio, mediaStrategyId())?.toString() ?: "0"
+        block(audio)?.toString() ?: "0"
     } catch (e: Throwable) {
         val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
         "${cause.javaClass.simpleName}: ${cause.message}"

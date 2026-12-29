@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import it.brm4t.desktopmode.desktop.AudioOutput
+import it.brm4t.desktopmode.desktop.EnergyRecorder
 import it.brm4t.desktopmode.kde.KdeConnect
 import it.brm4t.desktopmode.shizuku.ShizukuShell
 import kotlinx.coroutines.launch
@@ -51,8 +52,8 @@ private const val SEND_EVERY_MS = 80L
  * Finestra del tasto 🎧 della barra multimediale.
  * - Col PC collegato con KDE Connect: le sue uscite audio, per ognuna volume e muto; un tocco sul
  *   nome sposta l'audio del PC su quell'uscita.
- * - Sempre: il selettore di Android per le uscite del telefono e "Uscita automatica", che toglie
- *   l'uscita fissata dal selettore di sistema (con Shizuku, vedi [AudioOutput.resetAutomatic]).
+ * - Sempre: il selettore di Android per le uscite del telefono e, con Shizuku, "Altoparlante del
+ *   telefono" / "Uscita automatica" (vedi [AudioOutput.forceSpeaker] e [AudioOutput.resetAutomatic]).
  */
 @Composable
 internal fun AudioDialog(onDismiss: () -> Unit) {
@@ -61,9 +62,32 @@ internal fun AudioDialog(onDismiss: () -> Unit) {
     val pc = KdeConnect.connected
     // Aperta la finestra: elenco fresco (cuffie collegate al PC nel frattempo...).
     LaunchedEffect(pc) { if (pc != null) KdeConnect.refreshPcSinks() }
-    // Esito dell'ultimo "Uscita automatica" (resta scritto sotto la voce).
-    var resetResult by remember { mutableStateOf<String?>(null) }
-    var resetting by remember { mutableStateOf(false) }
+    // Il selettore di sistema su HyperOS cerca le TV wireless appena si apre e fa cadere il Miracast.
+    val miracast = remember {
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.getDisplays(android.hardware.display.DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            ?.any(EnergyRecorder::isMiracast) == true
+    }
+    // Esito dell'ultima scelta con Shizuku (resta scritto sotto la voce toccata).
+    var result by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val shizuku = ShizukuShell.ready
+    fun run(key: String, done: String, action: suspend () -> AudioOutput.Outcome) {
+        busy = true
+        scope.launch {
+            result = key to when (val o = action()) {
+                AudioOutput.Outcome.Done -> done
+                AudioOutput.Outcome.NoShizuku -> "Serve Shizuku"
+                is AudioOutput.Outcome.Failed -> "Non riuscito: ${o.error}"
+            }
+            busy = false
+        }
+    }
+    fun subtitle(key: String, idle: String): String = when {
+        !shizuku -> "Serve Shizuku"
+        result?.first == key -> result!!.second
+        else -> idle
+    }
     Dialog(onDismissRequest = onDismiss) {
         DialogGlass()
         Column(
@@ -82,38 +106,33 @@ internal fun AudioDialog(onDismiss: () -> Unit) {
             } else {
                 Text("Audio", color = Color.White, fontSize = 17.sp)
             }
-            // Uscite del telefono (altoparlante, cuffie, monitor): il selettore di Android.
+            // Con Shizuku, senza aprire il selettore di sistema: altoparlante fisso...
             ActionRow(
+                icon = FdcIcons.VolumeUp,
+                title = "Altoparlante del telefono",
+                subtitle = subtitle("speaker", "L'audio resta sul telefono anche con TV o monitor"),
+                enabled = shizuku && !busy,
+                onClick = { run("speaker", "Fatto: l'audio esce dal telefono") { AudioOutput.forceSpeaker() } },
+            )
+            // ...o di nuovo automatico (segue TV, monitor, cuffie collegati).
+            ActionRow(
+                icon = FdcIcons.Cast,
+                title = "Uscita automatica",
+                subtitle = subtitle("auto", "L'audio va alla TV, al monitor o alle cuffie collegati"),
+                enabled = shizuku && !busy,
+                onClick = {
+                    run("auto", "Fatto: l'audio segue di nuovo il dispositivo collegato") { AudioOutput.resetAutomatic() }
+                },
+            )
+            // Selettore di Android (cuffie Bluetooth...): col Miracast lo chiude, lo si dice prima.
+            ActionRow(
+                icon = FdcIcons.Headphones,
                 title = "Uscite del telefono",
-                subtitle = null,
+                subtitle = if (miracast) "Chiude il collegamento alla TV" else null,
                 enabled = true,
                 onClick = {
                     onDismiss()
                     AudioOutput.showPicker(context)
-                },
-            )
-            // Se nel selettore si è scelto l'altoparlante, Android ci resta anche con TV/monitor:
-            // questa voce lo rimette in automatico. Serve Shizuku.
-            val shizuku = ShizukuShell.ready
-            ActionRow(
-                title = "Uscita automatica",
-                subtitle = when {
-                    resetting -> "Un attimo…"
-                    resetResult != null -> resetResult
-                    !shizuku -> "Serve Shizuku"
-                    else -> "Se l'audio resta sul telefono con TV o monitor collegati"
-                },
-                enabled = shizuku && !resetting,
-                onClick = {
-                    resetting = true
-                    scope.launch {
-                        resetResult = when (AudioOutput.resetAutomatic()) {
-                            true -> "Fatto: l'audio segue di nuovo il dispositivo collegato"
-                            false -> "Non riuscito"
-                            null -> "Serve Shizuku"
-                        }
-                        resetting = false
-                    }
                 },
             )
         }
@@ -121,7 +140,13 @@ internal fun AudioDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ActionRow(title: String, subtitle: String?, enabled: Boolean, onClick: () -> Unit) {
+private fun ActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(phoneColor(RowBg))
             .clickable(enabled = enabled, onClick = onClick)
@@ -129,7 +154,7 @@ private fun ActionRow(title: String, subtitle: String?, enabled: Boolean, onClic
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(FdcIcons.Headphones, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
+        Icon(icon, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
         Column {
             Text(title, color = if (enabled) Color.White else Muted, fontSize = 14.sp)
             if (subtitle != null) Text(subtitle, color = Muted, fontSize = 11.sp)

@@ -204,16 +204,22 @@ object ShizukuShell {
     }
 
     /** Vedi [ShellService.resetMediaRouting]: "0" = fatto, null senza Shizuku. */
-    suspend fun resetMediaRouting(): String? = withContext(Dispatchers.IO) {
-        val s = service ?: return@withContext null
-        try {
-            s.resetMediaRouting()
-        } catch (e: Exception) {
-            Log.w(TAG, "resetMediaRouting", e)
-            onRemoteError()
-            null
+    suspend fun resetMediaRouting(): String? = audioCall("resetMediaRouting") { it.resetMediaRouting() }
+
+    /** Vedi [ShellService.setMediaSpeaker]: "0" = fatto, null senza Shizuku. */
+    suspend fun setMediaSpeaker(): String? = audioCall("setMediaSpeaker") { it.setMediaSpeaker() }
+
+    private suspend fun audioCall(name: String, call: (IShellService) -> String): String? =
+        withContext(Dispatchers.IO) {
+            val s = service ?: return@withContext null
+            try {
+                call(s)
+            } catch (e: Exception) {
+                Log.w(TAG, name, e)
+                onRemoteError()
+                null
+            }
         }
-    }
 
     private fun onRemoteError() {
         main.post {
@@ -244,5 +250,5 @@ object ShizukuShell {
 
     private const val TAG = "ShizukuShell"
     private const val REQUEST_CODE = 7301
-    private const val SERVICE_VERSION = 5
+    private const val SERVICE_VERSION = 6
 }

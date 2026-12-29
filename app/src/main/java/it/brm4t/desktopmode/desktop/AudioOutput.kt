@@ -41,13 +41,26 @@ object AudioOutput {
      * Riporta l'audio multimediale in automatico (segue TV, monitor, cuffie collegati) togliendo
      * l'uscita fissata dal selettore di sistema: se lì si è scelto "altoparlante" con l'hub
      * collegato, Android continua a usarlo anche con la TV. Solo con Shizuku (permesso di sistema).
-     * true = fatto, false = non riuscito, null = Shizuku non disponibile.
      */
-    suspend fun resetAutomatic(): Boolean? {
-        val out = ShizukuShell.resetMediaRouting() ?: return null
-        Log.i("FDC-Audio", "resetMediaRouting -> $out")
-        // AudioSystem.SUCCESS = 0.
-        return out.trim() == "0"
+    suspend fun resetAutomatic(): Outcome = outcome(ShizukuShell.resetMediaRouting())
+
+    /**
+     * Fissa l'altoparlante del telefono (il contrario di [resetAutomatic]) senza aprire il selettore
+     * di sistema, che su HyperOS cerca le TV wireless e fa cadere il Miracast. Solo con Shizuku.
+     */
+    suspend fun forceSpeaker(): Outcome = outcome(ShizukuShell.setMediaSpeaker())
+
+    sealed interface Outcome {
+        data object Done : Outcome
+        data object NoShizuku : Outcome
+        data class Failed(val error: String) : Outcome
+    }
+
+    // AudioSystem.SUCCESS = 0; altrimenti codice di errore o eccezione (scritta nella finestra).
+    private fun outcome(out: String?): Outcome = when {
+        out == null -> Outcome.NoShizuku
+        out.trim() == "0" -> Outcome.Done
+        else -> Outcome.Failed(out.trim()).also { Log.w(TAG, "Uscita audio: $out") }
     }
 
     private fun start(context: Context, intent: Intent): Boolean = runCatching {

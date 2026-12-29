@@ -408,6 +408,9 @@ object EnergyRecorder {
      * di altre app sono FLAG_PRIVATE; lo schermo simulato delle opzioni sviluppatore si riconosce dal nome
      * ([isOverlayDisplay]); quello che resta (pubblico, senza EDID) è Miracast.
      */
+    /** true = lo schermo [d] è una TV/monitor in Miracast (usato anche dalla finestra audio). */
+    fun isMiracast(d: Display): Boolean = castTag(d) == "cast:miracast"
+
     private fun castTag(d: Display): String? {
         if (it.brm4t.desktopmode.web.WebShare.isWebDisplay(d)) return null // c'è già l'etichetta "web"
         if (it.brm4t.desktopmode.car.CarDisplay.isCarDisplay(d)) return "cast:auto"
