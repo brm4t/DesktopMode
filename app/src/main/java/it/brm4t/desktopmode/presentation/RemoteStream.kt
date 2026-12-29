@@ -73,7 +73,7 @@ private const val TAG = "FDC-Remote"
 /** Senza plancia che mostri la finestra per questo tempo, Sunflower si scollega dal PC. */
 private const val NO_SURFACE_MS = 10_000L
 
-/** «Chiudi sul PC»: se il plugin non conferma entro questo tempo si torna comunque alla scelta del PC. */
+/** «Scollega» (chiude anche sul PC): se il plugin non conferma entro questo tempo si torna comunque alla scelta del PC. */
 private const val QUIT_TIMEOUT_MS = 25_000L
 
 /**
@@ -1087,13 +1087,13 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
                     state.retry()
                 }
             }
-            // Scollega dal PC e torna alla scelta del PC.
-            Chip("⏏ Scollega", selected = false) {
+            // Sospendi: chiude lo streaming ma lascia l'app aperta sul PC (si riprende ricollegandosi).
+            Chip("⏸ Sospendi", selected = false) {
                 shown = false
                 state.backToChooser()
             }
-            // Scollega e chiude l'app sul PC (con Apollo sparisce anche lo schermo virtuale).
-            Chip("✖ Chiudi sul PC", selected = false) {
+            // Scollega: chiude anche l'app sul PC (con Apollo sparisce anche lo schermo virtuale).
+            Chip("✖ Scollega", selected = false) {
                 shown = false
                 state.quitOnPc()
             }
