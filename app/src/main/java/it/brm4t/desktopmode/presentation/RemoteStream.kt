@@ -575,11 +575,26 @@ class RemoteStreamState(context: Context) {
         RemotePcs.setVirtualDisplay(appContext, host, virtualDisplay)
     }
 
-    /** App scelta dall'elenco: la ricorda per questo PC e la avvia. */
-    fun chooseApp(title: String) {
+    /** App segnata nell'elenco (non ancora salvata né avviata): all'inizio quella ricordata. */
+    var pickedApp by mutableStateOf<String?>(null)
+
+    /** «Salva»: ricorda l'app segnata per questo PC e torna alla scelta del PC. */
+    fun savePickedApp() {
+        val title = pickedApp ?: return
+        rememberApp(title)
+        backToChooser()
+    }
+
+    /** «Avvia»: ricorda l'app segnata per questo PC e la avvia. */
+    fun launchPickedApp() {
+        val title = pickedApp ?: return
+        rememberApp(title)
+        restart(title, RemoteStreamApi.CONFLICT_ASK)
+    }
+
+    private fun rememberApp(title: String) {
         RemotePcs.setApp(appContext, host, title)
         savedApps[host.orEmpty()] = title
-        restart(title, RemoteStreamApi.CONFLICT_ASK)
     }
 
     /** Sul PC è aperta un'altra app: [quit] = chiuderla e avviare la nostra, altrimenti riprenderla. */
@@ -638,6 +653,7 @@ class RemoteStreamState(context: Context) {
         videoFps = q.fps
         videoBitrate = if (q.bitrateKbps > 0) q.bitrateKbps else RemotePcs.autoBitrate(size.width, size.height, q.fps)
         appTitle = app
+        pickedApp = RemotePcs.app(appContext, address)
         conflictMode = conflict
         virtualDisplay = RemotePcs.virtualDisplay(appContext, address)
         apps = null
@@ -666,9 +682,6 @@ class RemoteStreamState(context: Context) {
     // --- Collegamento al plugin
 
     private var host: String? = null
-
-    /** Indirizzo del PC di questo collegamento (null = automatico). */
-    val currentHost: String? get() = host
     private var service: IRemoteStream? = null
     private var bound = false
     private var surface: Surface? = null
@@ -1190,28 +1203,60 @@ private fun AppButton(state: RemoteStreamState, address: String?, name: String) 
 }
 
 /**
- * Scelta dell'app del PC (elenco arrivato dal plugin) e dello schermo virtuale di Apollo: l'app
- * scelta resta ricordata per questo PC e le volte dopo parte diretta.
+ * Scelta dell'app del PC (elenco arrivato dal plugin) e dello schermo virtuale di Apollo. Il clic
+ * segna l'app; sotto «Salva» la ricorda per questo PC (le volte dopo parte diretta) e «Avvia»
+ * la ricorda e la apre subito. Tutto allineato a sinistra, sotto la lista.
  */
 @Composable
 private fun AppPicker(state: RemoteStreamState, apps: List<String>) {
-    Text("Cosa avvio su ${state.pcName.ifEmpty { "il PC" }}?", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-    val current = state.savedApp(state.currentHost)
-    Column(
-        Modifier.widthIn(min = 260.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        apps.forEach { title ->
-            val label = if (title == state.runningApp) "$title · aperta sul PC" else title
-            SmallButton(label, accent = title == current) { state.chooseApp(title) }
+    Column(Modifier.widthIn(min = 260.dp, max = 380.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Cosa avvio su ${state.pcName.ifEmpty { "il PC" }}?", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Column(
+            Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            apps.forEach { title ->
+                val label = if (title == state.runningApp) "$title · aperta sul PC" else title
+                SmallButton(label, accent = title == state.pickedApp) { state.pickedApp = title }
+            }
+        }
+        // Un po' staccato dalla lista: è un'impostazione del PC, non un'app.
+        SmallCheck("Forza display virtuale (Apollo)", state.virtualDisplay, Modifier.padding(top = 10.dp)) { state.toggleVirtualDisplay() }
+        Text(
+            "Apollo crea un monitor della risoluzione scelta e trasmette quello. Sunshine lo ignora.",
+            color = Muted, fontSize = 10.sp,
+        )
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SmallButton("Annulla") { state.backToChooser() }
+            if (state.pickedApp != null) {
+                SmallButton("Salva") { state.savePickedApp() }
+                SmallButton("Avvia", accent = true) { state.launchPickedApp() }
+            }
         }
     }
-    Chip("🖥 Schermo virtuale (Apollo)", state.virtualDisplay) { state.toggleVirtualDisplay() }
-    Text(
-        "Con lo schermo virtuale Apollo crea un monitor della risoluzione scelta e trasmette quello. " +
-            "Sunshine non lo sa fare e lo ignora.",
-        color = Muted, fontSize = 11.sp, modifier = Modifier.widthIn(max = 380.dp),
-    )
+}
+
+/** Casella piccola con testo (impostazione sì/no). */
+@Composable
+private fun SmallCheck(label: String, checked: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(6.dp)
+    Row(
+        modifier.clip(shape).hoverClickable(shape = shape, onClick = onClick).padding(vertical = 4.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(14.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(if (checked) Fdc.accentFill else Color.Transparent)
+                .border(1.dp, if (checked) Fdc.accent else Muted, RoundedCornerShape(3.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (checked) Text("✓", color = Color.White, fontSize = 10.sp)
+        }
+        Text(label, color = Color(0xFFE6E8EC), fontSize = 12.sp)
+    }
 }
 
 /** Qualità (risoluzione, fotogrammi, bitrate) e mouse relativo: salvate, valgono dal prossimo collegamento. */
@@ -1482,7 +1527,6 @@ private fun StreamView(state: RemoteStreamState) {
                 val apps = state.apps
                 if (state.appTitle == null && apps != null && state.state == RemoteStreamApi.STATE_IDLE) {
                     AppPicker(state, apps)
-                    SmallButton("Annulla") { state.backToChooser() }
                     return@Column
                 }
                 Text(state.message.ifBlank { "In attesa del plugin…" }, color = Color(0xFFE6E8EC), fontSize = 15.sp)
