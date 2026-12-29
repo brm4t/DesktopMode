@@ -70,4 +70,11 @@ interface IRemoteStream {
 
     /** Controller [controller] scollegato (o non più al PC): il PC lo toglie e rilascia i suoi tasti. */
     oneway void gamepadRemoved(int controller, int activeMask);
+
+    /**
+     * Risorse usate dal plugin, contatori che crescono (RemoteStreamApi.USAGE_*): pid del suo
+     * processo, CPU del processo in ms, byte ricevuti e inviati dal suo uid. Per Attività → Consumi
+     * del desktop, che non può leggerli da sé (altro uid).
+     */
+    long[] usage();
 }

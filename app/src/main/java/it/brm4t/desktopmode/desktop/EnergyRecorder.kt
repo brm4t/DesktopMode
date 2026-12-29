@@ -211,6 +211,7 @@ object EnergyRecorder {
         val b = base ?: return
         val c = withContext(Dispatchers.IO) { readCounters(ctx) }
         val dur = ((now - minuteStartElapsed) / 1000).toInt()
+        val plug = EnergyStats.pluginDelta(b.plugin, c.plugin)
         val row = EnergyRow(
             startMs = minuteStartWall,
             durSec = dur,
@@ -219,14 +220,16 @@ object EnergyRecorder {
             charging = b.charging || c.charging || b.chargeUah <= 0 || c.chargeUah <= 0,
             level = c.level,
             tempTenths = c.tempTenths,
-            cpuAppMs = (c.cpuAppMs - b.cpuAppMs).coerceAtLeast(0),
+            // Col plugin di Sunflower anche la sua CPU e la sua rete (dal 30/12/2026): sono consumi nostri
+            // anche se stanno su un altro uid, e prima la rete del video risultava zero.
+            cpuAppMs = (c.cpuAppMs - b.cpuAppMs).coerceAtLeast(0) + plug[0],
             cpuWebMs = c.web.entries.sumOf { (name, ms) ->
                 // Un processo di Gecko ripartito ricomincia da zero.
                 val d = ms - (b.web[name] ?: 0)
                 if (d < 0) ms else d
             },
-            rxBytes = (c.rx - b.rx).coerceAtLeast(0),
-            txBytes = (c.tx - b.tx).coerceAtLeast(0),
+            rxBytes = (c.rx - b.rx).coerceAtLeast(0) + plug[1],
+            txBytes = (c.tx - b.tx).coerceAtLeast(0) + plug[2],
             // Senza le etichette a 0 s (tratti di meno di un secondo alla chiusura anticipata del minuto).
             tags = tagSec.filterValues { it > 0 }.mapValues { it.value.coerceAtMost(dur) },
             brightness = if (brightCount > 0) (brightSum / brightCount).toInt() else -1,
@@ -369,7 +372,15 @@ object EnergyRecorder {
             // solo se la plancia si vede da qualche parte (browser web o plancia sul telefono).
             val keys: List<String?> = screens.map { it.key }.ifEmpty { if (web || resumed > 0) listOf(null) else emptyList() }
             keys.forEach { k ->
-                tags += "app:" + EnergyRow.cleanTag(pc.topWindowOn(k)?.appId ?: "desktop")
+                val w = pc.topWindowOn(k)
+                // Sunflower col video: finestra (TextureView, ricomposta a ogni fotogramma) e schermo intero
+                // (SurfaceView) consumano molto diverso, quindi due voci. Senza video resta "Sunflower".
+                val stream = (w?.state as? it.brm4t.desktopmode.presentation.RemoteStreamState)?.videoOnSurfaceView
+                tags += when (stream) {
+                    true -> EnergyStats.SUNFLOWER_FULL
+                    false -> EnergyStats.SUNFLOWER_WINDOW
+                    null -> "app:" + EnergyRow.cleanTag(w?.appId ?: "desktop")
+                }
             }
         }
         // Stato del telefono: SEMPRE un'etichetta per minuto (dal 27/12/2026). Prima, con un monitor e il
@@ -461,6 +472,8 @@ object EnergyRecorder {
         val web: Map<String, Long>,
         val rx: Long,
         val tx: Long,
+        /** Contatori del plugin di Sunflower (RemoteStreamApi.USAGE_*), se collegato. */
+        val plugin: LongArray?,
     )
 
     private fun readCounters(ctx: Context): Counters {
@@ -483,6 +496,7 @@ object EnergyRecorder {
             web = geckoCpu(ctx),
             rx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0),
             tx = TrafficStats.getUidTxBytes(uid).coerceAtLeast(0),
+            plugin = it.brm4t.desktopmode.presentation.RemoteStream.usage(),
         )
     }
 

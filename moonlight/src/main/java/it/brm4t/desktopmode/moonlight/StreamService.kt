@@ -49,6 +49,18 @@ class StreamService : Service() {
     private val binder = object : IRemoteStream.Stub() {
         override fun apiVersion(): Int = RemoteStreamApi.VERSION
 
+        // Per i Consumi del desktop: la rete del video e la CPU del plugin stanno sul nostro uid,
+        // che il desktop non può leggere. Il video lo decodifica il sistema (mediaserver): non è qui.
+        override fun usage(): LongArray {
+            val uid = android.os.Process.myUid()
+            return longArrayOf(
+                android.os.Process.myPid().toLong(),
+                android.os.Process.getElapsedCpuTime(),
+                android.net.TrafficStats.getUidRxBytes(uid).coerceAtLeast(0),
+                android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0),
+            )
+        }
+
         override fun start(options: Bundle?, surface: Surface?, width: Int, height: Int, cb: IRemoteStreamCallback?) {
             if (surface == null) return
             val o = options ?: Bundle()

@@ -1,5 +1,6 @@
 package it.brm4t.desktopmode.desktop
 
+import it.brm4t.desktopmode.remote.api.RemoteStreamApi
 import kotlin.math.max
 
 /*
@@ -124,6 +125,30 @@ internal object EnergyStats {
 
     /** Etichetta di riferimento delle app in primo piano: le altre app si confrontano con il desktop vuoto. */
     const val REFERENCE_TAG = "app:desktop"
+
+    /**
+     * Sunflower col video in finestra (TextureView) e a schermo intero (SurfaceView), dal 30/12/2026.
+     * Senza video (scelta del PC, sospeso), e nelle righe di prima, resta l'etichetta normale dell'app.
+     */
+    const val SUNFLOWER_WINDOW = "app:" + it.brm4t.desktopmode.presentation.APP_REMOTE_GAME + ":finestra"
+    const val SUNFLOWER_FULL = "app:" + it.brm4t.desktopmode.presentation.APP_REMOTE_GAME + ":intero"
+
+    /**
+     * CPU (ms), byte ricevuti e inviati dal plugin di Sunflower in un minuto, dai suoi contatori a inizio
+     * [b] e fine [c] (RemoteStreamApi.USAGE_*). Se a un capo il plugin non era collegato il minuto non si
+     * sa: zero. Processo del plugin ripartito (pid diverso): la sua CPU ricomincia da zero, vale tutta
+     * quella di [c]; la rete è dell'uid e non riparte.
+     */
+    fun pluginDelta(b: LongArray?, c: LongArray?): LongArray {
+        if (b == null || c == null) return LongArray(3)
+        val sameProcess = b[RemoteStreamApi.USAGE_PID] == c[RemoteStreamApi.USAGE_PID]
+        val cpu = if (sameProcess) c[RemoteStreamApi.USAGE_CPU_MS] - b[RemoteStreamApi.USAGE_CPU_MS] else c[RemoteStreamApi.USAGE_CPU_MS]
+        return longArrayOf(
+            cpu.coerceAtLeast(0),
+            (c[RemoteStreamApi.USAGE_RX_BYTES] - b[RemoteStreamApi.USAGE_RX_BYTES]).coerceAtLeast(0),
+            (c[RemoteStreamApi.USAGE_TX_BYTES] - b[RemoteStreamApi.USAGE_TX_BYTES]).coerceAtLeast(0),
+        )
+    }
 
     /** Voce del consumo basale nella ripartizione ([EnergyModels]): non è un'etichetta registrata. */
     const val BASE_TAG = "base"
@@ -277,6 +302,8 @@ internal object EnergyStats {
         tag == "ai:loaded" -> "AI locale in memoria"
         tag == "party" -> "Gioco di gruppo (Festa)"
         tag == REFERENCE_TAG -> "Desktop senza finestre"
+        tag == SUNFLOWER_WINDOW -> "Sunflower in finestra"
+        tag == SUNFLOWER_FULL -> "Sunflower a schermo intero"
         tag.startsWith("app:") -> appLabel(tag.removePrefix("app:"))
         else -> tag
     }

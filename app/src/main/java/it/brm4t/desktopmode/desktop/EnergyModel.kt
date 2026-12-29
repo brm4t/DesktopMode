@@ -282,6 +282,8 @@ internal object EnergyModels {
         for (t in r.tags.keys) {
             val w = when {
                 t == "web" -> 3.0
+                // Il video dal PC (decine di Mbit/s, contato dal plugin dal 30/12/2026).
+                t == EnergyStats.SUNFLOWER_WINDOW || t == EnergyStats.SUNFLOWER_FULL -> 3.0
                 t.startsWith("app:") && isWebApp(t.removePrefix("app:")) -> 2.0
                 t == "kde" || t == "party" -> 1.0
                 t.startsWith("app:") -> 0.5

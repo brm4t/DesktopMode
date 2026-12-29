@@ -4,7 +4,13 @@ package it.brm4t.desktopmode.remote.api
 /** Costanti comuni a desktop e plugin di streaming. */
 object RemoteStreamApi {
     /** Versione del contratto: si alza quando cambia IRemoteStream (il desktop controlla apiVersion()). */
-    const val VERSION = 7
+    const val VERSION = 8
+
+    /** Posizioni nell'array di IRemoteStream.usage(). */
+    const val USAGE_PID = 0
+    const val USAGE_CPU_MS = 1
+    const val USAGE_RX_BYTES = 2
+    const val USAGE_TX_BYTES = 3
 
     /** Controller al massimo (giocatori 1..4). */
     const val MAX_PADS = 4

@@ -94,6 +94,24 @@ object RemoteStream {
         runCatching { context.packageManager.queryIntentServices(bindIntent(), 0).isNotEmpty() }.getOrDefault(false)
 
     internal fun intent(): Intent = bindIntent()
+
+    /**
+     * Plugin collegato adesso (l'ultima finestra che l'ha agganciato; il servizio è uno solo per
+     * tutte). Lo legge [usage] dal thread dei Consumi, per questo è volatile.
+     */
+    @Volatile
+    private var live: IRemoteStream? = null
+
+    internal fun attached(s: IRemoteStream) { live = s }
+
+    internal fun detached(s: IRemoteStream?) { if (s != null && live === s) live = null }
+
+    /**
+     * Contatori del plugin (RemoteStreamApi.USAGE_*) per Attività → Consumi: la rete del video e la CPU
+     * stanno sul suo uid, che noi non possiamo leggere. null = nessun plugin collegato (o non risponde).
+     * Chiamata sincrona al suo processo: non dal thread principale.
+     */
+    fun usage(): LongArray? = live?.let { s -> runCatching { s.usage() }.getOrNull()?.takeIf { it.size >= 4 } }
 }
 
 /** PC salvato: nome a scelta e indirizzo. Lo stesso PC può esserci più volte (in casa e in VPN). */
@@ -338,6 +356,14 @@ class RemoteStreamState(context: Context) {
     var fullscreen by mutableStateOf(true)
 
     val immersive: Boolean get() = connected && fullscreen
+
+    /**
+     * Per Attività → Consumi: il video arriva e su quale vista. true = SurfaceView (schermo intero),
+     * false = TextureView (finestra), null = niente video (scelta del PC, collegamento, sospeso).
+     * Dal thread principale.
+     */
+    val videoOnSurfaceView: Boolean?
+        get() = if (state == RemoteStreamApi.STATE_STREAMING && surface != null) surfaceOwner is SurfaceHolder else null
 
     /** Cerchio ✕ per uscire dallo schermo intero visibile: sopra l'immagine il nostro cursore torna. */
     var exitCircleShown = false
@@ -807,6 +833,7 @@ class RemoteStreamState(context: Context) {
                 return
             }
             service = s
+            RemoteStream.attached(s)
             message = "Plugin collegato"
             startIfReady()
         }
@@ -815,6 +842,7 @@ class RemoteStreamState(context: Context) {
             // Il processo del plugin è morto (chiuso dal sistema o crashato): Android lo riavvia da solo
             // finché siamo collegati, e onServiceConnected ricomincia.
             Log.w(TAG, "Plugin disconnesso")
+            RemoteStream.detached(service)
             service = null
             started = false
             state = RemoteStreamApi.STATE_ERROR
@@ -937,6 +965,7 @@ class RemoteStreamState(context: Context) {
         if (!keepSurface) releaseSurface()
         if (bound) runCatching { appContext.unbindService(connection) }
         bound = false
+        RemoteStream.detached(service)
         service = null
     }
 

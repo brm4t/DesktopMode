@@ -27,6 +27,25 @@ class EnergyStatsTest {
         assertEquals(noTags, EnergyRow.decode(noTags.encode()))
         val lit = r.copy(brightness = 176)
         assertEquals(lit, EnergyRow.decode(lit.encode()))
+        // Le etichette di Sunflower (con i due punti) passano dal file intatte.
+        val sun = r.copy(tags = mapOf(EnergyStats.SUNFLOWER_FULL to 60, EnergyStats.SUNFLOWER_WINDOW to 1))
+        assertEquals(sun, EnergyRow.decode(sun.encode()))
+    }
+
+    @Test
+    fun pluginDiSunflower() {
+        // pid, CPU ms, ricevuti, inviati
+        val b = longArrayOf(100, 5_000, 1_000_000, 50_000)
+        assertEquals(listOf(2_000L, 9_000_000L, 20_000L),
+            EnergyStats.pluginDelta(b, longArrayOf(100, 7_000, 10_000_000, 70_000)).toList())
+        // Plugin ripartito: la CPU riparte da zero, la rete (dell'uid) no.
+        assertEquals(listOf(300L, 1_000L, 0L),
+            EnergyStats.pluginDelta(b, longArrayOf(200, 300, 1_001_000, 50_000)).toList())
+        // Collegato a un solo capo del minuto: non si sa, zero.
+        assertEquals(listOf(0L, 0L, 0L), EnergyStats.pluginDelta(null, b).toList())
+        assertEquals(listOf(0L, 0L, 0L), EnergyStats.pluginDelta(b, null).toList())
+        assertEquals("Sunflower a schermo intero", EnergyStats.label(EnergyStats.SUNFLOWER_FULL) { it })
+        assertEquals("Sunflower in finestra", EnergyStats.label(EnergyStats.SUNFLOWER_WINDOW) { it })
     }
 
     @Test
