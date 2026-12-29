@@ -13,6 +13,8 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +42,7 @@ import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.PointerLockTarget
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -291,8 +294,9 @@ private class LanPcFinder(context: Context) {
 
 /**
  * Finestra "Sunflower" (gioco dal PC). Prima la scelta del PC (salvati, trovati in rete, ricerca automatica),
- * poi il collegamento al servizio del plugin, a cui passa la Surface della TextureView: il plugin
- * ci disegna dentro direttamente (decodifica video nel suo processo, niente copie). Tutto sul
+ * poi il collegamento al servizio del plugin, a cui passa la Surface della vista del video: il plugin
+ * ci disegna dentro direttamente (decodifica video nel suo processo, niente copie). A schermo intero
+ * la vista è una SurfaceView (vedi [StreamVideo]), in finestra una TextureView. Tutto sul
  * thread principale tranne le notizie del plugin, che arrivano su un thread binder.
  */
 class RemoteStreamState(context: Context) {
@@ -732,6 +736,13 @@ class RemoteStreamState(context: Context) {
     private var service: IRemoteStream? = null
     private var bound = false
     private var surface: Surface? = null
+
+    /**
+     * Chi ha dato [surface]: la SurfaceTexture della TextureView (la Surface l'abbiamo creata noi e
+     * va rilasciata) o l'holder della SurfaceView (la Surface è sua). Serve anche a ignorare la
+     * sparizione di una vista già sostituita, al passaggio tra schermo intero e finestra.
+     */
+    private var surfaceOwner: Any? = null
     private var surfaceW = 0
     private var surfaceH = 0
     private var started = false
@@ -847,15 +858,20 @@ class RemoteStreamState(context: Context) {
         }
     }
 
-    fun surfaceReady(s: Surface, width: Int, height: Int) {
+    fun surfaceReady(s: Surface, width: Int, height: Int, owner: Any) {
         main.removeCallbacks(noSurfaceTimeout)
+        // La vista nuova può arrivare prima che la vecchia dica di essersene andata: si passa
+        // direttamente alla nuova (il plugin cambia Surface senza ricollegarsi).
+        if (surfaceOwner != null && surfaceOwner !== owner) releaseSurface()
         surface = s
+        surfaceOwner = owner
         surfaceW = width
         surfaceH = height
         startIfReady()
     }
 
-    fun surfaceResized(width: Int, height: Int) {
+    fun surfaceResized(width: Int, height: Int, owner: Any) {
+        if (owner !== surfaceOwner) return
         surfaceW = width
         surfaceH = height
         if (started) startIfReady()
@@ -868,14 +884,21 @@ class RemoteStreamState(context: Context) {
      * e nessuna plancia che mostri la finestra) si sospende (come «Sospendi») e, se entro un
      * minuto dalla sparizione non ci si ricollega, il plugin chiude anche l'app sul PC («Scollega»).
      */
-    fun surfaceGone() {
+    fun surfaceGone(owner: Any) {
+        // Vista già sostituita da un'altra (schermo intero ↔ finestra): il video è già sulla nuova.
+        if (owner !== surfaceOwner) return
         setRelativeActive(false)
         if (started) runCatching { service?.surfaceDetached() }
         padGone()
-        surface?.release()
-        surface = null
+        releaseSurface()
         main.removeCallbacks(noSurfaceTimeout)
         if (connected) main.postDelayed(noSurfaceTimeout, NO_SURFACE_MS)
+    }
+
+    private fun releaseSurface() {
+        if (surfaceOwner is SurfaceTexture) surface?.release()
+        surface = null
+        surfaceOwner = null
     }
 
     private val noSurfaceTimeout = Runnable {
@@ -894,10 +917,7 @@ class RemoteStreamState(context: Context) {
         padGone()
         if (started) runCatching { service?.stop() }
         started = false
-        if (!keepSurface) {
-            surface?.release()
-            surface = null
-        }
+        if (!keepSurface) releaseSurface()
         if (bound) runCatching { appContext.unbindService(connection) }
         bound = false
         service = null
@@ -1555,6 +1575,61 @@ private fun Field(hint: String, text: String, selection: Pair<Int, Int>?, onClic
     }
 }
 
+/**
+ * Dove il plugin disegna il video.
+ *
+ * A schermo intero una SurfaceView: è un livello a parte che lo schermo sovrappone da solo (con
+ * l'hardware, quando può), e la nostra finestra non va ridisegnata a ogni fotogramma. Consuma
+ * molto meno. Sta sotto la finestra, nel suo "buco": barra, tacca, cursore e menu, disegnati da noi,
+ * restano sopra. Non segue però trasparenze, angoli arrotondati e animazioni della finestra, per
+ * questo in finestra resta la TextureView, che si comporta come una vista qualsiasi.
+ */
+@Composable
+private fun StreamVideo(state: RemoteStreamState, surfaceView: Boolean) {
+    AndroidView(
+        factory = { ctx ->
+            if (surfaceView) {
+                SurfaceView(ctx).apply {
+                    holder.addCallback(object : SurfaceHolder.Callback {
+                        override fun surfaceCreated(h: SurfaceHolder) {
+                            val frame = h.surfaceFrame
+                            state.surfaceReady(h.surface, frame.width(), frame.height(), h)
+                        }
+
+                        override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {
+                            state.surfaceResized(width, height, h)
+                        }
+
+                        // surfaceDetached() del plugin è sincrona: al ritorno il decoder non usa più
+                        // questa Surface, che il sistema sta per distruggere.
+                        override fun surfaceDestroyed(h: SurfaceHolder) = state.surfaceGone(h)
+                    })
+                }
+            } else {
+                TextureView(ctx).apply {
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                            state.surfaceReady(Surface(st), width, height, st)
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                            state.surfaceResized(width, height, st)
+                        }
+
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                            state.surfaceGone(st)
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                    }
+                }
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
 @Composable
 private fun StreamView(state: RemoteStreamState) {
     DisposableEffect(state) { onDispose { state.padGone() } }
@@ -1566,29 +1641,8 @@ private fun StreamView(state: RemoteStreamState) {
               .aspectRatio(state.videoWidth.toFloat() / state.videoHeight.coerceAtLeast(1))
               .onGloballyPositioned { state.imageBounds = it.boundsInRoot() },
       ) {
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                            state.surfaceReady(Surface(st), width, height)
-                        }
-
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                            state.surfaceResized(width, height)
-                        }
-
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            state.surfaceGone()
-                            return true
-                        }
-
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+        // Vista nuova a ogni passaggio schermo intero ↔ finestra: il plugin cambia Surface al volo.
+        key(state.immersive) { StreamVideo(state, surfaceView = state.immersive) }
         // Mouse sopra l'immagine: posizione in 0..1 e tasti, al plugin. Sopra la TextureView perché
         // gli eventi del nostro cursore arrivano come tocchi e passaggi del mouse sulla plancia.
         Box(
