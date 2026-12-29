@@ -186,18 +186,32 @@ class NvHttp(
     fun launchOrResume(
         appId: Int, resume: Boolean, width: Int, height: Int, fps: Int,
         riKey: ByteArray, riKeyId: Int, surroundInfo: Int, extraQuery: String,
+        virtualDisplay: Boolean = false,
     ): String? {
         val q = "${common()}&rikey=${hex(riKey)}&rikeyid=$riKeyId&surroundAudioInfo=$surroundInfo$extraQuery"
         val xml = if (resume) {
             getHttps("/resume?$q")
         } else {
             getHttps("/launch?$q&appid=$appId&mode=${width}x${height}x$fps&additionalStates=1&sops=0" +
-                "&localAudioPlayMode=0&remoteControllersBitmap=0&gcmap=0&gcpersist=0")
+                "&localAudioPlayMode=0&remoteControllersBitmap=0&gcmap=0&gcpersist=0" +
+                // Apollo (fork di Sunshine) crea uno schermo virtuale grande come "mode": stesso
+                // parametro del suo client Artemis. Sunshine non lo conosce e lo ignora.
+                if (virtualDisplay) "&virtualDisplay=1" else "")
         }
         checkStatus(xml)
         val ok = if (resume) Xml.tag(xml, "resume") else Xml.tag(xml, "gamesession")
         if (ok == null || ok == "0") throw StreamError(if (resume) "Il PC non riprende la sessione" else "Il PC non ha avviato il desktop")
         return Xml.tag(xml, "sessionUrl0")
+    }
+
+    /**
+     * Chiude l'app aperta sul PC (come "Quit app" di Moonlight): con Apollo sparisce anche il suo
+     * schermo virtuale. Il PC risponde quando ha finito, anche dopo qualche secondo.
+     */
+    fun quitApp() {
+        val xml = getHttps("/cancel?${common()}", readTimeoutMs = 20_000)
+        checkStatus(xml)
+        if (Xml.tag(xml, "cancel") == "0") throw StreamError("Il PC non ha chiuso la sessione")
     }
 
     // --- Trasporto

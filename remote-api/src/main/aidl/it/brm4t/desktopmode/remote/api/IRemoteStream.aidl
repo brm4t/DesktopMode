@@ -32,6 +32,12 @@ interface IRemoteStream {
     /** Chiude la connessione e lascia la Surface. */
     void stop();
 
+    /**
+     * Chiude la sessione anche sul PC (l'app avviata e, con Apollo, il suo schermo virtuale): a
+     * lavoro finito arriva onState(STATE_CLOSED). Dopo si chiama comunque stop().
+     */
+    oneway void quitApp();
+
     /** Puntatore in posizione assoluta: 0..1 sulla larghezza e sull'altezza dell'immagine. */
     oneway void pointerMove(float x, float y);
 

@@ -11,4 +11,10 @@ oneway interface IRemoteStreamCallback {
      * alta frequenza, 0..65535. 0 e 0 = ferma. Resta così finché non arriva il valore successivo.
      */
     void onRumble(int controller, int lowFreq, int highFreq);
+
+    /**
+     * App che il PC sa avviare ([titles], nell'ordine del PC) e quella già aperta sul PC
+     * ([running], vuoto = nessuna). Arriva a ogni collegamento, prima dell'avvio.
+     */
+    void onApps(in String[] titles, String running);
 }

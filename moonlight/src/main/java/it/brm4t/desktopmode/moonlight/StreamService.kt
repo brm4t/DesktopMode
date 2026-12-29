@@ -42,6 +42,13 @@ class StreamService : Service() {
                 height = o.getInt(RemoteStreamApi.OPT_HEIGHT, 1080).coerceIn(360, 4320),
                 fps = o.getInt(RemoteStreamApi.OPT_FPS, 60).coerceIn(30, 240),
                 bitrateKbps = o.getInt(RemoteStreamApi.OPT_BITRATE_KBPS, 20_000).coerceIn(1_000, 300_000),
+                appTitle = o.getString(RemoteStreamApi.OPT_APP),
+                virtualDisplay = o.getBoolean(RemoteStreamApi.OPT_VIRTUAL_DISPLAY, false),
+                onConflict = o.getInt(RemoteStreamApi.OPT_ON_CONFLICT, RemoteStreamApi.CONFLICT_ASK),
+                onApps = { titles, running ->
+                    val c = synchronized(lock) { callback }
+                    if (c != null) runCatching { c.onApps(titles, running) }
+                },
                 onRumble = { controller, low, high ->
                     val c = synchronized(lock) { callback }
                     if (c != null) runCatching { c.onRumble(controller, low, high) }
@@ -69,6 +76,16 @@ class StreamService : Service() {
 
         override fun stop() {
             stopStream()
+        }
+
+        override fun quitApp() {
+            val s = synchronized(lock) { session }
+            if (s != null) {
+                s.quitOnPc()
+            } else {
+                val c = synchronized(lock) { callback }
+                if (c != null) runCatching { c.onState(RemoteStreamApi.STATE_CLOSED, "Non collegato al PC: niente da chiudere") }
+            }
         }
 
         override fun pointerMove(x: Float, y: Float) {
@@ -136,7 +153,7 @@ class StreamService : Service() {
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sunflower", NotificationManager.IMPORTANCE_LOW))
             val n = Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_plugin)
+                .setSmallIcon(R.drawable.ic_notify_sunflower)
                 .setContentTitle("Sunflower")
                 .setContentText("Collegato al desktop")
                 .setOngoing(true)

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -71,6 +72,9 @@ private const val TAG = "FDC-Remote"
 
 /** Senza plancia che mostri la finestra per questo tempo, Sunflower si scollega dal PC. */
 private const val NO_SURFACE_MS = 10_000L
+
+/** «Chiudi sul PC»: se il plugin non conferma entro questo tempo si torna comunque alla scelta del PC. */
+private const val QUIT_TIMEOUT_MS = 25_000L
 
 /**
  * Plugin di streaming (APK separato, es. "Desktop – Moonlight", licenza GPL a parte): qui solo la
@@ -124,6 +128,20 @@ object RemotePcs {
 
     fun setPcMonitor(context: Context, address: String?, n: Int) {
         prefs(context).edit().putInt("monitor_${address.orEmpty()}", n).apply()
+    }
+
+    /** App del PC scelta per l'indirizzo [address] (titolo, es. "Desktop"), null = mai scelta. */
+    fun app(context: Context, address: String?): String? = prefs(context).getString("app_${address.orEmpty()}", null)
+
+    fun setApp(context: Context, address: String?, title: String) {
+        prefs(context).edit().putString("app_${address.orEmpty()}", title).apply()
+    }
+
+    /** Schermo virtuale chiesto al PC (Apollo) per l'indirizzo [address]. */
+    fun virtualDisplay(context: Context, address: String?): Boolean = prefs(context).getBoolean("vd_${address.orEmpty()}", false)
+
+    fun setVirtualDisplay(context: Context, address: String?, on: Boolean) {
+        prefs(context).edit().putBoolean("vd_${address.orEmpty()}", on).apply()
     }
 
     /** Pad del telefono come giocatore a parte (true) o insieme ai controller fisici come giocatore 1. */
@@ -384,10 +402,15 @@ class RemoteStreamState(context: Context) {
         RemotePcs.setPcMonitor(appContext, host, n)
     }
 
-    /** Al primo video di ogni collegamento: di nuovo il monitor del PC usato l'ultima volta. */
+    /**
+     * Al primo video di ogni collegamento: di nuovo il monitor del PC usato l'ultima volta. Non con
+     * lo schermo virtuale: Apollo trasmette già quello, e il tasto del monitor ricordato (scelto
+     * magari con Sunshine) lo riportava su un monitor vero, come se non l'avesse creato.
+     */
     private fun restorePcMonitor() {
         if (monitorRestored) return
         monitorRestored = true
+        if (virtualDisplay) return
         val n = RemotePcs.pcMonitor(appContext, host)
         if (n > 0) selectPcMonitor(n)
     }
@@ -522,8 +545,83 @@ class RemoteStreamState(context: Context) {
         RemotePcs.save(appContext, saved.toList())
     }
 
-    /** Collega al PC [address] (null = il plugin lo cerca da solo, o usa l'indirizzo scritto nel plugin). */
-    fun connect(address: String?, name: String) {
+    // --- App del PC (Desktop, Steam Big Picture…) e schermo virtuale di Apollo
+
+    /** App da avviare in questo collegamento, null = si mostra la scelta (elenco dal plugin). */
+    var appTitle by mutableStateOf<String?>(null)
+        private set
+
+    /** App che il PC sa avviare (null = non ancora arrivate) e quella già aperta sul PC ("" = nessuna). */
+    var apps by mutableStateOf<List<String>?>(null)
+        private set
+    var runningApp by mutableStateOf("")
+        private set
+
+    /** Schermo virtuale chiesto al PC per questo PC (solo Apollo lo crea). */
+    var virtualDisplay by mutableStateOf(false)
+        private set
+
+    /** Cosa fare se sul PC è aperta un'altra app (RemoteStreamApi.CONFLICT_*). */
+    private var conflictMode = RemoteStreamApi.CONFLICT_ASK
+
+    /** App scelte per indirizzo (per le etichette nella scelta del PC). */
+    private val savedApps = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    fun savedApp(address: String?): String? =
+        savedApps[address.orEmpty()] ?: RemotePcs.app(appContext, address)?.also { savedApps[address.orEmpty()] = it }
+
+    fun toggleVirtualDisplay() {
+        virtualDisplay = !virtualDisplay
+        RemotePcs.setVirtualDisplay(appContext, host, virtualDisplay)
+    }
+
+    /** App scelta dall'elenco: la ricorda per questo PC e la avvia. */
+    fun chooseApp(title: String) {
+        RemotePcs.setApp(appContext, host, title)
+        savedApps[host.orEmpty()] = title
+        restart(title, RemoteStreamApi.CONFLICT_ASK)
+    }
+
+    /** Sul PC è aperta un'altra app: [quit] = chiuderla e avviare la nostra, altrimenti riprenderla. */
+    fun resolveConflict(quit: Boolean) =
+        restart(appTitle, if (quit) RemoteStreamApi.CONFLICT_QUIT else RemoteStreamApi.CONFLICT_RESUME)
+
+    private fun restart(app: String?, conflict: Int) {
+        val address = host
+        val name = pcName
+        disconnect(keepSurface = true)
+        start(address, name, app, conflict)
+    }
+
+    /**
+     * Chiude la sessione anche sul PC (l'app e, con Apollo, lo schermo virtuale), poi torna alla
+     * scelta del PC. Se il plugin non risponde entro [QUIT_TIMEOUT_MS] si torna lo stesso.
+     */
+    fun quitOnPc() {
+        if (!started) {
+            backToChooser()
+            return
+        }
+        setRelativeActive(false)
+        padGone()
+        state = RemoteStreamApi.STATE_CONNECTING
+        message = "Chiudo la sessione sul PC…"
+        runCatching { service?.quitApp() }.onFailure { backToChooser(); return }
+        main.removeCallbacks(quitTimeout)
+        main.postDelayed(quitTimeout, QUIT_TIMEOUT_MS)
+    }
+
+    private val quitTimeout = Runnable { if (connected) backToChooser() }
+
+    /**
+     * Collega al PC [address] (null = il plugin lo cerca da solo, o usa l'indirizzo scritto nel plugin)
+     * con l'app ricordata per lui; [pickApp] o nessuna app ricordata = prima la scelta dell'app.
+     */
+    fun connect(address: String?, name: String, pickApp: Boolean = false) =
+        start(address, name, if (pickApp) null else RemotePcs.app(appContext, address), RemoteStreamApi.CONFLICT_ASK)
+
+    private fun start(address: String?, name: String, app: String?, conflict: Int) {
+        main.removeCallbacks(quitTimeout)
         RemotePcs.setLast(appContext, address)
         finder.stop()
         host = address
@@ -539,6 +637,11 @@ class RemoteStreamState(context: Context) {
         videoHeight = size.height
         videoFps = q.fps
         videoBitrate = if (q.bitrateKbps > 0) q.bitrateKbps else RemotePcs.autoBitrate(size.width, size.height, q.fps)
+        appTitle = app
+        conflictMode = conflict
+        virtualDisplay = RemotePcs.virtualDisplay(appContext, address)
+        apps = null
+        runningApp = ""
         state = RemoteStreamApi.STATE_IDLE
         message = "Collegamento al plugin…"
         bind()
@@ -546,6 +649,7 @@ class RemoteStreamState(context: Context) {
 
     /** Torna alla scelta del PC (dall'errore). */
     fun backToChooser() {
+        main.removeCallbacks(quitTimeout)
         disconnect()
         connected = false
         state = RemoteStreamApi.STATE_IDLE
@@ -557,16 +661,14 @@ class RemoteStreamState(context: Context) {
      * Stesso PC, da capo. La Surface resta: la TextureView non cambia e non ne darebbe un'altra
      * (prima la si buttava e il plugin, ricollegato, restava fermo su «Plugin collegato»).
      */
-    fun retry() {
-        val address = host
-        val name = pcName
-        disconnect(keepSurface = true)
-        connect(address, name)
-    }
+    fun retry() = restart(appTitle, RemoteStreamApi.CONFLICT_ASK)
 
     // --- Collegamento al plugin
 
     private var host: String? = null
+
+    /** Indirizzo del PC di questo collegamento (null = automatico). */
+    val currentHost: String? get() = host
     private var service: IRemoteStream? = null
     private var bound = false
     private var surface: Surface? = null
@@ -578,6 +680,17 @@ class RemoteStreamState(context: Context) {
         override fun onState(state: Int, message: String?) {
             main.post {
                 if (!connected) return@post
+                if (state == RemoteStreamApi.STATE_CLOSED) {
+                    // Sessione chiusa sul PC: alla scelta del PC (se non è riuscita, si dice perché).
+                    if (message.isNullOrEmpty()) {
+                        backToChooser()
+                    } else {
+                        main.removeCallbacks(quitTimeout)
+                        this@RemoteStreamState.state = RemoteStreamApi.STATE_ERROR
+                        this@RemoteStreamState.message = message
+                    }
+                    return@post
+                }
                 this@RemoteStreamState.state = state
                 this@RemoteStreamState.message = message.orEmpty()
                 if (state == RemoteStreamApi.STATE_STREAMING) restorePcMonitor()
@@ -586,6 +699,14 @@ class RemoteStreamState(context: Context) {
 
         override fun onRumble(controller: Int, lowFreq: Int, highFreq: Int) {
             main.post { if (connected) pads.rumble(controller, lowFreq, highFreq) }
+        }
+
+        override fun onApps(titles: Array<String>?, running: String?) {
+            main.post {
+                if (!connected) return@post
+                apps = titles?.toList().orEmpty()
+                runningApp = running.orEmpty()
+            }
         }
     }
 
@@ -653,6 +774,9 @@ class RemoteStreamState(context: Context) {
                     putInt(RemoteStreamApi.OPT_HEIGHT, videoHeight)
                     putInt(RemoteStreamApi.OPT_FPS, videoFps)
                     putInt(RemoteStreamApi.OPT_BITRATE_KBPS, videoBitrate)
+                    appTitle?.let { putString(RemoteStreamApi.OPT_APP, it) }
+                    putBoolean(RemoteStreamApi.OPT_VIRTUAL_DISPLAY, virtualDisplay)
+                    putInt(RemoteStreamApi.OPT_ON_CONFLICT, conflictMode)
                 }
                 s.start(options, surf, surfaceW, surfaceH, callback)
                 started = true
@@ -942,7 +1066,8 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Monitor del PC", color = Muted, fontSize = 12.sp)
-            for (n in 1..2) Chip("🖥 $n", state.pcMonitor == n) { state.selectPcMonitor(n) }
+            // Con lo schermo virtuale di Apollo i monitor sono uno in più (il virtuale è di solito l'ultimo).
+            for (n in 1..(if (state.virtualDisplay) 3 else 2)) Chip("🖥 $n", state.pcMonitor == n) { state.selectPcMonitor(n) }
             state.betterSize?.let { s ->
                 Chip("↻ Ricollega a ${s.width}×${s.height}", selected = true) {
                     shown = false
@@ -953,6 +1078,11 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
             Chip("⏏ Scollega", selected = false) {
                 shown = false
                 state.backToChooser()
+            }
+            // Scollega e chiude l'app sul PC (con Apollo sparisce anche lo schermo virtuale).
+            Chip("✖ Chiudi sul PC", selected = false) {
+                shown = false
+                state.quitOnPc()
             }
             if (state.fullscreen) {
                 val shape = androidx.compose.foundation.shape.CircleShape
@@ -988,7 +1118,8 @@ private fun PcChooser(state: RemoteStreamState, controller: PresentationControll
         ) {
             Text("A quale PC ti colleghi?", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "Il PC deve avere Sunshine acceso. La prima volta chiede un PIN da scrivere in Sunshine. " +
+                "Il PC deve avere Sunshine o Apollo acceso. La prima volta chiede un PIN da scrivere nella sua pagina web. " +
+                    "Il pulsante ▸ accanto al PC sceglie cosa avviare (Desktop, Steam…). " +
                     "Durante il gioco F11 o Ctrl+Alt+Invio entrano ed escono dallo schermo intero (o il cerchio ✕ in alto).",
                 color = Muted, fontSize = 12.sp,
             )
@@ -997,6 +1128,7 @@ private fun PcChooser(state: RemoteStreamState, controller: PresentationControll
             if (state.saved.isEmpty()) Text("Nessuno: aggiungine uno qui sotto o salva uno di quelli trovati.", color = Muted, fontSize = 12.sp)
             state.saved.forEach { pc ->
                 PcRow(pc.name, pc.address, last = state.lastChoice == pc.address, onClick = { state.connect(pc.address, pc.name) }) {
+                    AppButton(state, pc.address, pc.name)
                     SmallButton("✕") { state.removePc(pc) }
                 }
             }
@@ -1005,12 +1137,13 @@ private fun PcChooser(state: RemoteStreamState, controller: PresentationControll
             val newOnes = state.found.filter { f -> state.saved.none { it.address == f.address } }
             if (newOnes.isEmpty()) {
                 Text(
-                    if (state.searching) "Cerco i PC con Sunshine…" else "Nessun altro PC trovato. In VPN la ricerca non funziona: aggiungi l'indirizzo a mano.",
+                    if (state.searching) "Cerco i PC con Sunshine o Apollo…" else "Nessun altro PC trovato. In VPN la ricerca non funziona: aggiungi l'indirizzo a mano.",
                     color = Muted, fontSize = 12.sp,
                 )
             }
             newOnes.forEach { pc ->
                 PcRow(pc.name, pc.address, last = state.lastChoice == pc.address, onClick = { state.connect(pc.address, pc.name) }) {
+                    AppButton(state, pc.address, pc.name)
                     SmallButton("Salva") { state.keep(pc) }
                 }
             }
@@ -1020,6 +1153,7 @@ private fun PcChooser(state: RemoteStreamState, controller: PresentationControll
                 last = state.lastChoice == "",
                 onClick = { state.connect(null, "") },
             ) {
+                AppButton(state, null, "")
                 if (!state.searching) SmallButton("Cerca di nuovo") { state.searchAgain() }
             }
 
@@ -1047,6 +1181,37 @@ private fun PcChooser(state: RemoteStreamState, controller: PresentationControll
             SettingsRows(state)
         }
     }
+}
+
+/** App ricordata per il PC [address] (▸ Desktop): apre la scelta dell'app. */
+@Composable
+private fun AppButton(state: RemoteStreamState, address: String?, name: String) {
+    SmallButton("▸ ${state.savedApp(address) ?: "Scegli app"}") { state.connect(address, name, pickApp = true) }
+}
+
+/**
+ * Scelta dell'app del PC (elenco arrivato dal plugin) e dello schermo virtuale di Apollo: l'app
+ * scelta resta ricordata per questo PC e le volte dopo parte diretta.
+ */
+@Composable
+private fun AppPicker(state: RemoteStreamState, apps: List<String>) {
+    Text("Cosa avvio su ${state.pcName.ifEmpty { "il PC" }}?", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    val current = state.savedApp(state.currentHost)
+    Column(
+        Modifier.widthIn(min = 260.dp).heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        apps.forEach { title ->
+            val label = if (title == state.runningApp) "$title · aperta sul PC" else title
+            SmallButton(label, accent = title == current) { state.chooseApp(title) }
+        }
+    }
+    Chip("🖥 Schermo virtuale (Apollo)", state.virtualDisplay) { state.toggleVirtualDisplay() }
+    Text(
+        "Con lo schermo virtuale Apollo crea un monitor della risoluzione scelta e trasmette quello. " +
+            "Sunshine non lo sa fare e lo ignora.",
+        color = Muted, fontSize = 11.sp, modifier = Modifier.widthIn(max = 380.dp),
+    )
 }
 
 /** Qualità (risoluzione, fotogrammi, bitrate) e mouse relativo: salvate, valgono dal prossimo collegamento. */
@@ -1314,8 +1479,22 @@ private fun StreamView(state: RemoteStreamState) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val apps = state.apps
+                if (state.appTitle == null && apps != null && state.state == RemoteStreamApi.STATE_IDLE) {
+                    AppPicker(state, apps)
+                    SmallButton("Annulla") { state.backToChooser() }
+                    return@Column
+                }
                 Text(state.message.ifBlank { "In attesa del plugin…" }, color = Color(0xFFE6E8EC), fontSize = 15.sp)
-                if (state.state == RemoteStreamApi.STATE_ERROR) {
+                if (state.state == RemoteStreamApi.STATE_CONFLICT) {
+                    // Sul PC è aperta un'altra app: chiuderla (e avviare la nostra) o riprenderla.
+                    val running = state.runningApp.ifEmpty { "l'app aperta" }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallButton("Chiudi «$running» e avvia «${state.appTitle}»", accent = true) { state.resolveConflict(quit = true) }
+                        SmallButton("Riprendi «$running»") { state.resolveConflict(quit = false) }
+                        SmallButton("Annulla") { state.backToChooser() }
+                    }
+                } else if (state.state == RemoteStreamApi.STATE_ERROR) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SmallButton("Riprova", accent = true) { state.retry() }
                         SmallButton("Scegli un altro PC") { state.backToChooser() }

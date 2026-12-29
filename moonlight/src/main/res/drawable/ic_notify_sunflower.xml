@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona della notifica di Sunflower: la barra di stato usa solo la trasparenza (tutto bianco),
+     quindi l'icona colorata ic_plugin diventava un quadrato/cerchio pieno. Qui solo la sagoma del
+     girasole: petali di ic_plugin e centro a anello (forato con evenOdd). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M15.65,10.95Q18.81,9.52 22,12Q18.81,14.48 15.65,13.05zM15.57,13.3Q18.96,14 20.09,17.88Q16.05,18.01 14.34,14.99zM14.12,15.15Q16.46,17.71 15.09,21.51Q11.75,19.24 12.13,15.8zM11.87,15.8Q12.25,19.24 8.91,21.51Q7.54,17.71 9.88,15.15zM9.66,14.99Q7.95,18.01 3.91,17.88Q5.04,14 8.43,13.3zM8.35,13.05Q5.19,14.48 2,12Q5.19,9.52 8.35,10.95zM8.43,10.7Q5.04,10 3.91,6.12Q7.95,5.99 9.66,9.01zM9.88,8.85Q7.54,6.29 8.91,2.49Q12.25,4.76 11.87,8.2zM12.13,8.2Q11.75,4.76 15.09,2.49Q16.46,6.29 14.12,8.85zM14.34,9.01Q16.05,5.99 20.09,6.12Q18.96,10 15.57,10.7z" />
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M7.4,12a4.6,4.6 0 1 0 9.2,0a4.6,4.6 0 1 0 -9.2,0zM10,12a2,2 0 1 0 4,0a2,2 0 1 0 -4,0z" />
+</vector>

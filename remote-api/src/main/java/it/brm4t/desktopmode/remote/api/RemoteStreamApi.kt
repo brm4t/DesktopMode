@@ -4,7 +4,7 @@ package it.brm4t.desktopmode.remote.api
 /** Costanti comuni a desktop e plugin di streaming. */
 object RemoteStreamApi {
     /** Versione del contratto: si alza quando cambia IRemoteStream (il desktop controlla apiVersion()). */
-    const val VERSION = 5
+    const val VERSION = 6
 
     /** Controller al massimo (giocatori 1..4). */
     const val MAX_PADS = 4
@@ -26,6 +26,15 @@ object RemoteStreamApi {
     const val STATE_STREAMING = 2
     const val STATE_ERROR = 3
 
+    /**
+     * Sul PC è aperta un'altra app (non quella chiesta) e [OPT_ON_CONFLICT] = [CONFLICT_ASK]: il
+     * plugin si ferma e il desktop chiede se chiuderla o riprenderla (il titolo è in onApps).
+     */
+    const val STATE_CONFLICT = 4
+
+    /** Dopo quitApp: la sessione sul PC è chiusa (messaggio vuoto) o non si è riusciti (messaggio). */
+    const val STATE_CLOSED = 5
+
     const val BUTTON_LEFT = 1
     const val BUTTON_MIDDLE = 2
     const val BUTTON_RIGHT = 3
@@ -38,6 +47,23 @@ object RemoteStreamApi {
     const val OPT_HEIGHT = "height"
     const val OPT_FPS = "fps"
     const val OPT_BITRATE_KBPS = "bitrate"
+
+    /**
+     * App del PC da avviare (titolo, es. "Desktop", "Steam Big Picture"). Assente = il plugin si
+     * collega, associa se serve, manda l'elenco con onApps e si ferma senza avviare niente.
+     */
+    const val OPT_APP = "app"
+
+    /** Chiede al PC uno schermo virtuale della risoluzione scelta (lo fa Apollo; Sunshine lo ignora). */
+    const val OPT_VIRTUAL_DISPLAY = "virtualDisplay"
+
+    /** Se sul PC è aperta un'altra app: CONFLICT_ASK (default), CONFLICT_QUIT, CONFLICT_RESUME. */
+    const val OPT_ON_CONFLICT = "onConflict"
+    const val CONFLICT_ASK = 0
+    /** Chiude l'app aperta sul PC e avvia quella chiesta. */
+    const val CONFLICT_QUIT = 1
+    /** Riprende l'app già aperta sul PC. */
+    const val CONFLICT_RESUME = 2
 
     // Tasti del controller per IRemoteStream.gamepad (stessi valori del protocollo GameStream).
     const val PAD_UP = 0x0001

@@ -16,8 +16,9 @@ private const val TAG = "FDC-Moonlight"
 
 /**
  * Una sessione di gioco dal PC: trova il PC (indirizzo scritto a mano, ricerca in rete o
- * l'ultimo usato), lo associa col PIN se serve, avvia (o riprende) il desktop su Sunshine e
- * collega moonlight-common-c al decoder video e all'audio. [report] = stato per il desktop.
+ * l'ultimo usato), lo associa col PIN se serve, avvia (o riprende) l'app scelta su Sunshine o
+ * Apollo e collega moonlight-common-c al decoder video e all'audio. [report] = stato per il desktop.
+ * Senza [appTitle] si ferma dopo aver mandato l'elenco delle app ([onApps]): il desktop lo mostra.
  *
  * Tutto il lavoro lungo va su un unico thread condiviso da tutte le sessioni: moonlight-common-c
  * ha uno stato globale, quindi la chiusura di una sessione finisce sempre prima che parta la
@@ -32,6 +33,14 @@ class MoonlightSession(
     private val height: Int,
     private val fps: Int,
     private val bitrateKbps: Int,
+    /** App del PC da avviare (titolo), null = solo l'elenco delle app. */
+    private val appTitle: String?,
+    /** Schermo virtuale chiesto ad Apollo. */
+    private val virtualDisplay: Boolean,
+    /** Altra app già aperta sul PC: RemoteStreamApi.CONFLICT_*. */
+    private val onConflict: Int,
+    /** Elenco delle app del PC e quella aperta (titolo, vuoto = nessuna). */
+    private val onApps: (titles: Array<String>, running: String) -> Unit,
     /** Vibrazione chiesta dal PC per un controller (al desktop, che sa quale pad fisico far vibrare). */
     private val onRumble: (controller: Int, lowFreq: Int, highFreq: Int) -> Unit,
     private val report: (state: Int, message: String) -> Unit,
@@ -65,12 +74,12 @@ class MoonlightSession(
         val host = hostOption?.takeIf { it.isNotBlank() }
             ?: Hosts.manual(context)
             ?: run {
-                report(RemoteStreamApi.STATE_CONNECTING, "Cerco il PC con Sunshine in rete…")
+                report(RemoteStreamApi.STATE_CONNECTING, "Cerco il PC con Sunshine o Apollo in rete…")
                 Discovery.findFirst(context)
             }
             ?: prefs.getString(Hosts.LAST, null)
             ?: throw StreamError(
-                "Nessun PC con Sunshine trovato in rete. Aggiungilo con «+ Aggiungi» nella scelta del PC, o scrivilo nell'app «Sunflower» sul telefono.",
+                "Nessun PC con Sunshine o Apollo trovato in rete. Aggiungilo con «+ Aggiungi» nella scelta del PC, o scrivilo nell'app «Sunflower» sul telefono.",
             )
         if (stopped) return
         Log.i(TAG, "PC: $host")
@@ -89,7 +98,7 @@ class MoonlightSession(
             val pin = NvHttp.newPin()
             report(
                 RemoteStreamApi.STATE_CONNECTING,
-                "Associa il telefono: sul PC apri Sunshine (https://localhost:47990) → PIN, scrivi  $pin  e un nome",
+                "Associa il telefono: sul PC apri Sunshine o Apollo (https://localhost:47990) → PIN, scrivi  $pin  e un nome",
             )
             val cert = nv.pair(pin)
             Hosts.saveServerCert(context, pcId, cert)
@@ -101,17 +110,45 @@ class MoonlightSession(
         if (stopped) return
 
         val apps = nv.appList()
-        val app = apps.firstOrNull { it.title.equals("Desktop", ignoreCase = true) }
-            ?: apps.firstOrNull()
-            ?: throw StreamError("Sunshine non ha app da avviare: aggiungi «Desktop» nella sua pagina Applications")
+        if (apps.isEmpty()) throw StreamError("Il PC non ha app da avviare: aggiungi «Desktop» nella pagina Applications di Sunshine o Apollo")
+        val running = apps.firstOrNull { it.id == info.currentGame }
+        onApps(apps.map { it.title }.toTypedArray(), running?.title.orEmpty())
+        if (appTitle == null) {
+            // Solo l'elenco: la scelta la fa il desktop, che poi ricollega con l'app.
+            report(RemoteStreamApi.STATE_IDLE, "")
+            return
+        }
+        // L'app scelta (se sul PC è stata rinominata o tolta: Desktop, poi la prima).
+        val app = apps.firstOrNull { it.title == appTitle }
+            ?: apps.firstOrNull { it.title.equals("Desktop", ignoreCase = true) }
+            ?: apps.first()
+        var resume = info.currentGame != 0
+        if (resume && info.currentGame != app.id) {
+            when (onConflict) {
+                RemoteStreamApi.CONFLICT_RESUME -> Unit // riprende quella aperta
+                RemoteStreamApi.CONFLICT_QUIT -> {
+                    report(RemoteStreamApi.STATE_CONNECTING, "Chiudo «${running?.title ?: "l'app aperta"}» sul PC…")
+                    nv.quitApp()
+                    resume = false
+                }
+                else -> {
+                    report(RemoteStreamApi.STATE_CONFLICT, "Sul PC è aperto «${running?.title ?: "un'altra app"}»")
+                    return
+                }
+            }
+        }
+        if (stopped) return
         val riKey = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val riKeyId = SecureRandom().nextInt()
-        val resume = info.currentGame != 0
-        report(RemoteStreamApi.STATE_CONNECTING, if (resume) "Riprendo la sessione su ${info.hostname}…" else "Avvio «${app.title}» su ${info.hostname}…")
+        report(
+            RemoteStreamApi.STATE_CONNECTING,
+            if (resume) "Riprendo «${running?.title ?: "la sessione"}» su ${info.hostname}…" else "Avvio «${app.title}» su ${info.hostname}…",
+        )
+        Log.i(TAG, "App «${app.title}», ripresa=$resume, schermo virtuale=$virtualDisplay")
         val rtsp = nv.launchOrResume(
             appId = app.id, resume = resume, width = width, height = height, fps = fps,
             riKey = riKey, riKeyId = riKeyId, surroundInfo = MoonBridge.SURROUND_INFO_STEREO,
-            extraQuery = MoonBridge.nativeLaunchQueryParameters(),
+            extraQuery = MoonBridge.nativeLaunchQueryParameters(), virtualDisplay = virtualDisplay,
         )
         if (stopped) return
 
@@ -143,6 +180,29 @@ class MoonlightSession(
         http?.cancel()
         if (connecting) runCatching { MoonBridge.nativeInterruptConnection() }
         WORKER.execute { stopConnection() }
+    }
+
+    /**
+     * Chiude lo streaming e l'app sul PC (/cancel), poi STATE_CLOSED. La richiesta usa la [NvHttp]
+     * di questa sessione, tolta da [http]: lo stop() che arriva subito dopo dal desktop non la
+     * deve interrompere.
+     */
+    fun quitOnPc() {
+        stopped = true
+        val nv = http
+        http = null
+        if (connecting) runCatching { MoonBridge.nativeInterruptConnection() }
+        WORKER.execute {
+            stopConnection()
+            val error = when {
+                nv?.serverCert == null -> "Non collegato al PC: niente da chiudere"
+                else -> runCatching { nv.quitApp() }.exceptionOrNull()?.let {
+                    Log.w(TAG, "Chiusura sul PC non riuscita", it)
+                    "Chiusura sul PC non riuscita: ${it.message}"
+                }
+            }
+            report(RemoteStreamApi.STATE_CLOSED, error.orEmpty())
+        }
     }
 
     private fun stopConnection() {
@@ -265,7 +325,7 @@ class MoonlightSession(
         val name = MoonBridge.nativeStageName(stage)
         Log.w(TAG, "Fase $name non riuscita: $error")
         lastError = "Collegamento non riuscito nella fase «$name» (errore $error). " +
-            "Controlla che il firewall del PC lasci passare Sunshine (TCP 47984-48010, UDP 47998-48010)."
+            "Controlla che il firewall del PC lasci passare Sunshine o Apollo (TCP 47984-48010, UDP 47998-48010)."
     }
 
     override fun connectionStarted() {
