@@ -10,7 +10,9 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import android.view.Surface
 import it.brm4t.desktopmode.remote.api.IRemoteStream
@@ -28,6 +30,19 @@ class StreamService : Service() {
     private val lock = Any()
     private var session: MoonlightSession? = null
     private var callback: IRemoteStreamCallback? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /** Sessione sospesa senza plancia: se non arriva un nuovo start() la si chiude sul PC. */
+    private var orphan: MoonlightSession? = null
+
+    /** Chiusure sul PC in corso (il servizio resta vivo finché non finiscono). */
+    private var quitting = 0
+
+    private val quitOrphan = Runnable {
+        val s = synchronized(lock) { orphan.also { orphan = null } } ?: return@Runnable
+        Log.i(TAG, "Nessuna plancia da un minuto: chiudo l'app sul PC")
+        quitOnPc(s)
+    }
 
     private val binder = object : IRemoteStream.Stub() {
         override fun apiVersion(): Int = RemoteStreamApi.VERSION
@@ -61,7 +76,10 @@ class StreamService : Service() {
                 session?.stop()
                 callback = cb
                 session = s
+                // Si ricollega: la sessione sospesa sul PC si riprende, niente chiusura.
+                orphan = null
             }
+            main.removeCallbacks(quitOrphan)
             goForeground()
             s.start()
         }
@@ -78,10 +96,28 @@ class StreamService : Service() {
             stopStream()
         }
 
+        override fun pause(quitAfterMs: Long) {
+            val s = synchronized(lock) {
+                session.also {
+                    session = null
+                    callback = null
+                }
+            } ?: return finishIfIdle()
+            val launched = s.launched
+            s.stop()
+            if (!launched) return finishIfIdle()
+            synchronized(lock) { orphan = s }
+            main.removeCallbacks(quitOrphan)
+            main.postDelayed(quitOrphan, quitAfterMs.coerceIn(0, 10 * 60_000L))
+            notifyText("In pausa: se non torni chiudo l'app sul PC")
+        }
+
         override fun quitApp() {
-            val s = synchronized(lock) { session }
+            // La sessione esce da [session] (lo stop() e l'unbind che seguono non la toccano) ma
+            // il callback resta: STATE_CLOSED deve arrivare al desktop.
+            val s = synchronized(lock) { session.also { session = null } }
             if (s != null) {
-                s.quitOnPc()
+                quitOnPc(s)
             } else {
                 val c = synchronized(lock) { callback }
                 if (c != null) runCatching { c.onState(RemoteStreamApi.STATE_CLOSED, "Non collegato al PC: niente da chiudere") }
@@ -122,9 +158,38 @@ class StreamService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = binder
 
+    /**
+     * Nessun desktop collegato. Se c'è ancora una sessione il desktop non ha chiamato né stop()
+     * né suspend(): è morto (app uccisa), quindi si chiude tutto anche sul PC. Una sessione
+     * sospesa invece aspetta il suo minuto.
+     */
     override fun onUnbind(intent: Intent?): Boolean {
-        stopStream()
+        val s = synchronized(lock) {
+            session.also {
+                session = null
+                callback = null
+            }
+        }
+        if (s != null && s.launched) {
+            Log.i(TAG, "Desktop sparito durante lo streaming: chiudo l'app sul PC")
+            quitOnPc(s)
+        } else {
+            s?.stop()
+            finishIfIdle()
+        }
         return false
+    }
+
+    /** Chiude [s] sul PC tenendo vivo il servizio fino alla risposta. */
+    private fun quitOnPc(s: MoonlightSession) {
+        synchronized(lock) { quitting++ }
+        notifyText("Chiudo l'app sul PC…")
+        s.quitOnPc {
+            main.post {
+                synchronized(lock) { quitting-- }
+                finishIfIdle()
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -138,9 +203,28 @@ class StreamService : Service() {
             session = null
             callback = null
         }
+        finishIfIdle()
+    }
+
+    /** Niente sessione, niente sospesa da chiudere, niente chiusura in corso: il servizio finisce. */
+    private fun finishIfIdle() {
+        val idle = synchronized(lock) { session == null && orphan == null && quitting == 0 }
+        if (!idle) return
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
+
+    private fun notifyText(text: String) {
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text)) }
+    }
+
+    private fun notification(text: String): Notification =
+        Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify_sunflower)
+            .setContentTitle("Sunflower")
+            .setContentText(text)
+            .setOngoing(true)
+            .build()
 
     /**
      * Servizio in primo piano mentre si gioca. Il servizio è solo "collegato": prima lo si avvia
@@ -152,13 +236,7 @@ class StreamService : Service() {
             startService(Intent(this, StreamService::class.java))
             val nm = getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sunflower", NotificationManager.IMPORTANCE_LOW))
-            val n = Notification.Builder(this, CHANNEL)
-                .setSmallIcon(R.drawable.ic_notify_sunflower)
-                .setContentTitle("Sunflower")
-                .setContentText("Collegato al desktop")
-                .setOngoing(true)
-                .build()
-            startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            startForeground(NOTIFICATION_ID, notification("Collegato al desktop"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         }.onFailure { Log.w(TAG, "Servizio in primo piano non concesso: ${it.javaClass.simpleName}") }
     }
 

@@ -73,6 +73,9 @@ private const val TAG = "FDC-Remote"
 /** Senza plancia che mostri la finestra per questo tempo, Sunflower si scollega dal PC. */
 private const val NO_SURFACE_MS = 10_000L
 
+/** Senza plancia per questo tempo il plugin chiude anche l'app sul PC («Scollega»). */
+private const val NO_SURFACE_QUIT_MS = 60_000L
+
 /** «Scollega» (chiude anche sul PC): se il plugin non conferma entro questo tempo si torna comunque alla scelta del PC. */
 private const val QUIT_TIMEOUT_MS = 25_000L
 
@@ -818,7 +821,8 @@ class RemoteStreamState(context: Context) {
      * La TextureView se ne va (finestra spostata sull'altro monitor, ridotta a icona): il
      * collegamento resta aperto (audio compreso) e il video riparte sulla Surface nuova, senza
      * ricollegarsi al PC. Se però la Surface non torna entro [NO_SURFACE_MS] (monitor scollegati
-     * e nessuna plancia che mostri la finestra) ci si scollega: prima restava collegato all'infinito.
+     * e nessuna plancia che mostri la finestra) si sospende (come «Sospendi») e, se entro un
+     * minuto dalla sparizione non ci si ricollega, il plugin chiude anche l'app sul PC («Scollega»).
      */
     fun surfaceGone() {
         setRelativeActive(false)
@@ -832,7 +836,10 @@ class RemoteStreamState(context: Context) {
 
     private val noSurfaceTimeout = Runnable {
         if (connected && surface == null) {
-            Log.i(TAG, "Nessuna plancia da ${NO_SURFACE_MS / 1000} s: scollego")
+            Log.i(TAG, "Nessuna plancia da ${NO_SURFACE_MS / 1000} s: sospendo")
+            if (started) runCatching { service?.pause(NO_SURFACE_QUIT_MS - NO_SURFACE_MS) }
+            // Già fermato dal pause(): il disconnect di backToChooser non deve chiamare stop().
+            started = false
             backToChooser()
         }
     }

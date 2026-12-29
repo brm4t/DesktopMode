@@ -187,7 +187,7 @@ class MoonlightSession(
      * di questa sessione, tolta da [http]: lo stop() che arriva subito dopo dal desktop non la
      * deve interrompere.
      */
-    fun quitOnPc() {
+    fun quitOnPc(onDone: () -> Unit = {}) {
         stopped = true
         val nv = http
         http = null
@@ -202,8 +202,16 @@ class MoonlightSession(
                 }
             }
             report(RemoteStreamApi.STATE_CLOSED, error.orEmpty())
+            onDone()
         }
     }
+
+    /**
+     * Lo streaming è partito (quindi l'app sul PC l'abbiamo avviata o ripresa noi): solo allora
+     * ha senso chiuderla sul PC da soli. Nella scelta dell'app o nella domanda «Chiudi e avvia» no:
+     * si chiuderebbe un gioco aperto sul PC che non abbiamo mai toccato.
+     */
+    val launched: Boolean get() = started && !stopped
 
     private fun stopConnection() {
         if (started) {

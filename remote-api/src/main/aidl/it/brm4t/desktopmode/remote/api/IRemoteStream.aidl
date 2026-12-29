@@ -38,6 +38,13 @@ interface IRemoteStream {
      */
     oneway void quitApp();
 
+    /**
+     * Come stop() (l'app resta aperta sul PC), ma se entro [quitAfterMs] non arriva un nuovo
+     * start() il plugin la chiude anche sul PC. Per la finestra rimasta senza plancia.
+     * Se invece il desktop muore (app uccisa) il plugin la chiude subito.
+     */
+    void pause(long quitAfterMs);
+
     /** Puntatore in posizione assoluta: 0..1 sulla larghezza e sull'altezza dell'immagine. */
     oneway void pointerMove(float x, float y);
 
