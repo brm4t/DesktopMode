@@ -124,7 +124,8 @@ class DesktopShellOverlay(
                         onBell = {
                             setPanels(drawer = false, notifications = !DesktopSession.notificationsOpen)
                         },
-                        nowPlayingMini = DesktopSession.nowPlaying?.let { np ->
+                        // Tolto dalla barra con la sua ✕: solo nelle notifiche.
+                        nowPlayingMini = DesktopSession.nowPlaying?.takeIf { !DesktopSession.miniPlayerHidden }?.let { np ->
                             { NowPlayingMini(np, DesktopSession.notificationControl) }
                         },
                         notificationPanel = { modifier ->

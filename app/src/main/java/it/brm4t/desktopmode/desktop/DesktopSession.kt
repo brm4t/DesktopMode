@@ -224,7 +224,38 @@ object DesktopSession {
         prefs?.edit()?.putString(KEY_RECENT_FILES, recentFiles.joinToString("\n") { "${it.time}\t${it.path}" })?.apply()
     }
 
+    // --- Barra delle app: player nascosto, barra nascosta sul telefono ---
+
+    /**
+     * Mini player tolto dalla barra (✕ sul player, tutte le plance): la musica resta nel pannello
+     * notifiche, dove «Mostra nella barra» lo rimette. Salvato.
+     */
+    var miniPlayerHidden by mutableStateOf(false)
+        private set
+
+    fun changeMiniPlayerHidden(hidden: Boolean) {
+        miniPlayerHidden = hidden
+        prefs?.edit()?.putBoolean(KEY_MINI_PLAYER_HIDDEN, hidden)?.apply()
+    }
+
+    /**
+     * Desktop sul telefono: barra delle app nascosta anche fuori dallo schermo intero (tasto ▾);
+     * resta la tacca in basso per farla uscire qualche secondo. Salvato.
+     */
+    var phoneTaskbarHidden by mutableStateOf(false)
+        private set
+
+    fun changePhoneTaskbarHidden(hidden: Boolean) {
+        phoneTaskbarHidden = hidden
+        prefs?.edit()?.putBoolean(KEY_PHONE_TASKBAR_HIDDEN, hidden)?.apply()
+    }
+
+    private const val KEY_MINI_PLAYER_HIDDEN = "mini_player_hidden"
+    private const val KEY_PHONE_TASKBAR_HIDDEN = "phone_taskbar_hidden"
+
     private fun loadStartPrefs(p: SharedPreferences) {
+        miniPlayerHidden = p.getBoolean(KEY_MINI_PLAYER_HIDDEN, false)
+        phoneTaskbarHidden = p.getBoolean(KEY_PHONE_TASKBAR_HIDDEN, false)
         startPins = p.getString(KEY_START_PINS, null)?.split('\n')?.filter { it.isNotBlank() }
         recentFiles = p.getString(KEY_RECENT_FILES, "").orEmpty().split('\n').mapNotNull { line ->
             val tab = line.indexOf('\t')

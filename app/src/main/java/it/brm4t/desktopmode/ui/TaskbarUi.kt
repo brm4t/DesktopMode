@@ -148,7 +148,14 @@ fun DesktopShell(
      * interne hanno anche i visualizzatori (Foto, Lettore, PDF...) che nel menu non ci sono.
      */
     windowApps: List<AppInfo> = apps,
+    /** Nome di una finestra nel menu delle finestre (null = nome dell'app). */
+    windowLabel: ((OpenWindow) -> String)? = null,
+    /** Chiude una finestra dal menu delle finestre (null = niente ✕). */
+    onCloseWindow: ((OpenWindow) -> Unit)? = null,
 ) {
+    // Menu delle finestre (tasto «▤ N» quando i pulsanti non ci stanno, es. telefono in verticale).
+    var windowsMenuOpen by remember { mutableStateOf(false) }
+    if (windowsMenuOpen && (drawerOpen || notificationsOpen || openWindows.isEmpty())) windowsMenuOpen = false
     // Finestra sotto il cursore nella taskbar (con il centro del pulsante, in px) e anteprima dopo un attimo.
     var hovered by remember { mutableStateOf<Pair<OpenWindow, Float>?>(null) }
     var previewShown by remember { mutableStateOf(false) }
@@ -267,8 +274,35 @@ fun DesktopShell(
                 )
             }
         }
+        if (windowsMenuOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { windowsMenuOpen = false },
+                    ),
+            )
+            WindowsMenu(
+                windows = openWindows,
+                apps = windowApps,
+                active = activeWindow ?: openWindows.firstOrNull(),
+                label = windowLabel,
+                onSwitch = { w ->
+                    windowsMenuOpen = false
+                    closePreview()
+                    onSwitch(w)
+                },
+                onClose = onCloseWindow,
+                modifier = Modifier
+                    .align(if (DisplaySettings.taskbarCentered) Alignment.BottomCenter else Alignment.BottomStart)
+                    .padding(start = 8.dp, end = 8.dp, bottom = (TASKBAR_HEIGHT_DP + 8).dp),
+            )
+        }
         AnimatedVisibility(
-            visible = taskbarVisible || drawerOpen || notificationsOpen,
+            // Col menu delle finestre aperto la barra resta (anche se nel frattempo si nasconderebbe).
+            visible = taskbarVisible || drawerOpen || notificationsOpen || windowsMenuOpen,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
@@ -293,6 +327,8 @@ fun DesktopShell(
                 nowPlayingMini = nowPlayingMini,
                 trayExtras = trayExtras,
                 modifier = Modifier,
+                windowsMenuOpen = windowsMenuOpen,
+                onWindowsMenu = { windowsMenuOpen = !windowsMenuOpen },
             )
         }
         val preview = hovered
@@ -355,16 +391,29 @@ private fun Taskbar(
     trayExtras: (@Composable () -> Unit)?,
     modifier: Modifier,
     onHoverWindow: ((Pair<OpenWindow, Float>?) -> Unit)? = null,
+    windowsMenuOpen: Boolean = false,
+    onWindowsMenu: (() -> Unit)? = null,
 ) {
     val windows: @Composable () -> Unit = {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            openWindows.forEach { w ->
-                val app = apps.firstOrNull { it.packageName == w.packageName }
-                RunningAppButton(app, w, isActive = w == activeWindow, onClick = { onSwitch(w) }, onHover = onHoverWindow)
+        // Pulsanti larghi 40 dp con 2 dp fra l'uno e l'altro: se non ci stanno tutti, al loro posto
+        // il tasto «▤ N» col menu delle finestre (prima scorrevano e con il telefono in verticale
+        // se ne vedevano uno o due).
+        androidx.compose.foundation.layout.BoxWithConstraints {
+            val n = openWindows.size
+            val needed = (40 * n + 2 * (n - 1).coerceAtLeast(0)).dp
+            if (onWindowsMenu != null && n > 1 && maxWidth < needed) {
+                WindowsMenuButton(n, active = windowsMenuOpen, onClick = onWindowsMenu)
+            } else {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    openWindows.forEach { w ->
+                        val app = apps.firstOrNull { it.packageName == w.packageName }
+                        RunningAppButton(app, w, isActive = w == activeWindow, onClick = { onSwitch(w) }, onHover = onHoverWindow)
+                    }
+                }
             }
         }
     }
@@ -506,6 +555,87 @@ private fun HomeButton(active: Boolean, onClick: () -> Unit) {
             val r = cell * 0.28f
             for (i in 0..2) for (j in 0..2) {
                 drawCircle(Color.White, r, Offset(cell * (i + 0.5f), cell * (j + 0.5f)))
+            }
+        }
+    }
+}
+
+/** Tasto «▤ N» al posto dei pulsanti delle finestre quando non ci stanno. */
+@Composable
+private fun WindowsMenuButton(count: Int, active: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .height(32.dp)
+            .hoverClickable(
+                shape = RoundedCornerShape(7.dp),
+                rest = if (active) Fdc.accent.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.10f),
+                hover = if (active) Fdc.accent.copy(alpha = 0.38f) else Fdc.Hover,
+                onClick = onClick,
+            )
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Text("▤", color = Color.White, fontSize = 13.sp)
+        Text("$count", color = Color.White, fontSize = 12.sp)
+    }
+}
+
+/** Menu piccolo stile Start con le finestre aperte: tocco = in primo piano, ✕ = chiudi. */
+@Composable
+private fun WindowsMenu(
+    windows: List<OpenWindow>,
+    apps: List<AppInfo>,
+    active: OpenWindow?,
+    label: ((OpenWindow) -> String)?,
+    onSwitch: (OpenWindow) -> Unit,
+    onClose: ((OpenWindow) -> Unit)?,
+    modifier: Modifier,
+) {
+    Column(
+        modifier
+            .width(240.dp)
+            .heightIn(max = 420.dp)
+            .glassPanel(RoundedCornerShape(12.dp), DrawerColor)
+            // Assorbe i clic sul menu (non devono chiuderlo).
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = {})
+            .padding(8.dp),
+    ) {
+        Text("Finestre aperte", color = Color(0xFF9AA0AA), fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp, bottom = 4.dp))
+        LazyColumn {
+            items(windows) { w ->
+                val app = apps.firstOrNull { it.packageName == w.packageName }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .hoverClickable(
+                            shape = RoundedCornerShape(8.dp),
+                            rest = if (w == active) Color.White.copy(alpha = 0.10f) else Color.Transparent,
+                        ) { onSwitch(w) }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (app != null) AppIcon(app, 20.dp, contentDescription = null) else Spacer(Modifier.size(20.dp))
+                    Text(
+                        label?.invoke(w) ?: app?.label ?: w.title,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onClose != null) {
+                        Box(
+                            Modifier
+                                .size(24.dp)
+                                .hoverClickable(shape = CircleShape) { onClose(w) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("✕", color = Color(0xFF9AA0AA), fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         }
     }

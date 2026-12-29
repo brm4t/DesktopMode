@@ -941,6 +941,11 @@ class RemoteStreamState(context: Context) {
 
         override fun mouseButton(button: Int, down: Boolean) = padMouseButton(button, down)
         override fun mouseMove(d: androidx.compose.ui.geometry.Offset) = cursor.moveBy(d)
+        override fun nextPcMonitor() = stepPcMonitor(forward = true)
+        override fun toggleFullscreen() {
+            fullscreen = !fullscreen
+            padHint = if (fullscreen) "Schermo intero" else "In finestra · Start sul controller per lo schermo intero"
+        }
         override fun mouseScroll(dx: Float, dy: Float) = this@RemoteStreamState.scroll(dx, dy)
 
         override fun pcKey(code: Int, down: Boolean) {

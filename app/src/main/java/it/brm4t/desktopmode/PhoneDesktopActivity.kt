@@ -12,7 +12,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -298,32 +299,44 @@ class PhoneDesktopActivity : ComponentActivity() {
         updateCursorBounds()
     }
 
-    /** Pulsanti nella barra: modalità tocco/touchpad e ritorno al launcher. */
+    /**
+     * Tastini nella barra (solo icona, tenuti premuti dicono cosa fanno): modalità tocco/touchpad,
+     * ▾ nasconde la barra anche fuori dallo schermo intero (▴ la rimette fissa), ritorno al launcher.
+     */
     @Composable
     private fun TrayButtons() {
+        val barHidden = DesktopSession.phoneTaskbarHidden
         Row {
-            TrayPill(if (touchpadMode) "🖱 Touchpad" else "✋ Tocco", highlighted = touchpadMode) {
+            TrayTiny(if (touchpadMode) "🖱" else "✋", if (touchpadMode) "Touchpad (tocca per Tocco)" else "Tocco (tocca per Touchpad)", highlighted = touchpadMode) {
                 touchpadMode = !touchpadMode
                 controller?.phoneTouchpad = touchpadMode
             }
-            Box(Modifier.padding(start = 6.dp)) {
-                TrayPill("⌂ Launcher", highlighted = false) { leave() }
+            Box(Modifier.padding(start = 4.dp)) {
+                TrayTiny(if (barHidden) "▴" else "▾", if (barHidden) "Barra sempre visibile" else "Nascondi la barra (torna dalla tacca in basso)", highlighted = barHidden) {
+                    DesktopSession.changePhoneTaskbarHidden(!barHidden)
+                }
+            }
+            Box(Modifier.padding(start = 4.dp)) {
+                TrayTiny("⌂", "Torna al launcher", highlighted = false) { leave() }
             }
         }
     }
 
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     @Composable
-    private fun TrayPill(label: String, highlighted: Boolean, onClick: () -> Unit) {
+    private fun TrayTiny(icon: String, description: String, highlighted: Boolean, onClick: () -> Unit) {
         Box(
             Modifier
-                .height(28.dp)
-                .clip(RoundedCornerShape(9.dp))
+                .size(24.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .background(if (highlighted) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color.White.copy(alpha = 0.1f))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp),
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { android.widget.Toast.makeText(this, description, android.widget.Toast.LENGTH_SHORT).show() },
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label, color = Color.White, fontSize = 11.sp)
+            Text(icon, color = Color.White, fontSize = 12.sp)
         }
     }
 

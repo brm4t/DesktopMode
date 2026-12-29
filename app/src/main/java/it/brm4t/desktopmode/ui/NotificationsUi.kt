@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.data.AppInfo
 import it.brm4t.desktopmode.desktop.DesktopNotification
+import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.NotificationAction
 import it.brm4t.desktopmode.desktop.NotificationControl
 import it.brm4t.desktopmode.desktop.NowPlaying
@@ -111,6 +112,18 @@ fun NowPlayingMini(np: NowPlaying, control: NotificationControl?) {
         MediaButton(26.dp, onClick = { control?.previous() }) { SkipIcon(forward = false, Modifier.size(11.dp)) }
         MediaButton(26.dp, onClick = { control?.playPause() }) { PlayPauseIcon(np.isPlaying, Modifier.size(12.dp)) }
         MediaButton(26.dp, onClick = { control?.next() }) { SkipIcon(forward = true, Modifier.size(11.dp)) }
+        // ✕ minuscola: toglie il player dalla barra (resta nel pannello notifiche, che lo rimette).
+        Box(
+            Modifier
+                .padding(start = 2.dp, end = 2.dp)
+                .size(16.dp)
+                .hoverClickable(shape = CircleShape, rest = Color.White.copy(alpha = 0.12f)) {
+                    DesktopSession.changeMiniPlayerHidden(true)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("✕", color = Color(0xFFDDDDDD), fontSize = 8.sp, lineHeight = 8.sp)
+        }
     }
 }
 
@@ -224,6 +237,19 @@ private fun NowPlayingCard(np: NowPlaying, control: NotificationControl?) {
                     PlayPauseIcon(np.isPlaying, Modifier.size(15.dp))
                 }
                 MediaButton(34.dp, onClick = { control?.next() }) { SkipIcon(true, Modifier.size(14.dp)) }
+            }
+            // Player tolto dalla barra con la sua ✕: da qui torna.
+            if (DesktopSession.miniPlayerHidden) {
+                Box(
+                    Modifier
+                        .padding(top = 4.dp)
+                        .hoverClickable(shape = RoundedCornerShape(12.dp), rest = Fdc.accentFill) {
+                            DesktopSession.changeMiniPlayerHidden(false)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text("Mostra nella barra", color = Color.White, fontSize = 11.sp)
+                }
             }
         }
     }

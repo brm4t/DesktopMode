@@ -159,7 +159,9 @@ fun PresentationDesktop(
             val screenH = constraints.maxHeight
             // Le finestre usano tutto lo schermo: la barra si nasconde e, quando c'è, sta sopra.
             // Con la barra sempre visibile le finestre ingrandite si fermano sopra di lei.
-            val barLocked = ScreenLayout.taskbarLocked && taskbarHere
+            // Desktop sul telefono con la barra nascosta (tasto ▾): le finestre prendono tutta l'altezza.
+            val phoneBarHidden = touchMode && DesktopSession.phoneTaskbarHidden
+            val barLocked = ScreenLayout.taskbarLocked && taskbarHere && !phoneBarHidden
             val area = IntSize(constraints.maxWidth, if (barLocked) (screenH - barPx).coerceAtLeast(1) else screenH)
             // Schermo intero (video, Lettore, Curva): la barra si nasconde anche se è "sempre visibile",
             // quindi la finestra prende tutta l'altezza (prima restava la fascia vuota della barra).
@@ -430,8 +432,11 @@ fun PresentationDesktop(
             val panelsOpen = controller.panelsOpenOn(screenKey)
             val drawerHere = controller.drawerOpen && controller.panelHere(screenKey)
             val notificationsHere = controller.notificationsOpen && controller.panelHere(screenKey)
-            LaunchedEffect(immersive, touchMode) {
-                if (immersive) {
+            // Barra che si nasconde da sola: schermo intero o, sul telefono, barra nascosta col tasto ▾
+            // (esce dalla tacca in basso per qualche secondo, come nei video).
+            val autoHide = immersive || phoneBarHidden
+            LaunchedEffect(immersive, touchMode, phoneBarHidden) {
+                if (autoHide) {
                     taskbarVisible = false
                     cursorOverBar = false
                 } else if (touchMode) {
@@ -451,8 +456,8 @@ fun PresentationDesktop(
                     cursorOverBar = over
                 }
             }
-            LaunchedEffect(barLocked, immersive) {
-                if (barLocked && !immersive) taskbarVisible = true
+            LaunchedEffect(barLocked, autoHide) {
+                if (barLocked && !autoHide) taskbarVisible = true
             }
             LaunchedEffect(screenH, touchMode, immersive, noEdgeReveal) {
                 if (touchMode || noEdgeReveal) return@LaunchedEffect
@@ -463,10 +468,10 @@ fun PresentationDesktop(
                         taskbarVisible = true
                     }
             }
-            LaunchedEffect(cursorOverBar, panelsOpen, taskbarVisible, touchMode, immersive, barLocked) {
-                val hideDelay = if (immersive) 3_000L else 1_000L
-                if (barLocked && !immersive) return@LaunchedEffect
-                if (taskbarVisible && !cursorOverBar && !panelsOpen && (!touchMode || immersive)) {
+            LaunchedEffect(cursorOverBar, panelsOpen, taskbarVisible, touchMode, autoHide, barLocked) {
+                val hideDelay = if (autoHide) 3_000L else 1_000L
+                if (barLocked && !autoHide) return@LaunchedEffect
+                if (taskbarVisible && !cursorOverBar && !panelsOpen && (!touchMode || autoHide)) {
                     delay(hideDelay)
                     taskbarVisible = false
                 }
@@ -496,7 +501,8 @@ fun PresentationDesktop(
                 notificationsOpen = notificationsHere,
                 notificationCount = DesktopSession.notifications.size + FireWebNotifications.items.size,
                 onBell = { controller.toggleNotifications(screenKey) },
-                nowPlayingMini = DesktopSession.nowPlaying?.let { np ->
+                // Tolto dalla barra con la sua ✕: solo nelle notifiche.
+                nowPlayingMini = DesktopSession.nowPlaying?.takeIf { !DesktopSession.miniPlayerHidden }?.let { np ->
                     { NowPlayingMini(np, DesktopSession.notificationControl) }
                 },
                 notificationPanel = { modifier ->
@@ -548,14 +554,22 @@ fun PresentationDesktop(
                 windowPreview = if (touchMode) null else { entry, closePreview ->
                     WindowPreviewCard(controller, entry, onClosed = closePreview)
                 },
+                // Menu delle finestre (quando i pulsanti non ci stanno): titolo della finestra e ✕.
+                windowLabel = { entry ->
+                    val w = controller.windows.firstOrNull { it.id.toString() == entry.title }
+                    w?.title?.takeIf { it.isNotBlank() } ?: controller.taskbarApps.firstOrNull { it.packageName == entry.packageName }?.label.orEmpty()
+                },
+                onCloseWindow = { entry ->
+                    controller.windows.firstOrNull { it.id.toString() == entry.title }?.let { controller.close(it) }
+                },
             )
 
             // In "Lancia su telefono" durante un video a schermo intero: tacca discreta in basso per far riapparire la barra.
             // Con Sunflower fa comparire anche la sua barra in alto (monitor del PC, Sospendi, Scollega, ✕).
-            if (touchMode && immersive && !taskbarVisible && !panelsOpen) {
+            if (touchMode && autoHide && !taskbarVisible && !panelsOpen) {
                 fun reveal() {
                     taskbarVisible = true
-                    (top.state as? RemoteStreamState)?.phoneBar = true
+                    (top?.state as? RemoteStreamState)?.phoneBar = true
                 }
                 Box(
                     Modifier

@@ -73,6 +73,9 @@ internal interface PadSink {
     fun mouseScroll(dx: Float, dy: Float)
     /** Modo Mouse: levetta destra, spostamento in pixel del cursore della plancia della finestra. */
     fun mouseMove(d: Offset)
+    /** Modo Mouse: LB = monitor del PC successivo, Start premuto e rilasciato = schermo intero sì/no. */
+    fun nextPcMonitor()
+    fun toggleFullscreen()
     fun pcKey(code: Int, down: Boolean)
     fun hint(text: String)
 }
@@ -296,6 +299,8 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
             src.startTask = null
             val tap = src.startDown && !src.startLong
             src.startDown = false
+            // Modo Mouse: Start breve entra/esce dallo schermo intero (al PC non serve).
+            if (tap && src.mouse) sink.toggleFullscreen()
             if (tap && !src.mouse) {
                 src.pad.buttons = src.pad.buttons or RemoteStreamApi.PAD_START
                 push(src.slot)
@@ -313,7 +318,7 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
         push(src.slot)
         if (src.key == PHONE) phoneMouse = src.mouse
         sink.hint(
-            if (src.mouse) "Controller in modo Mouse: levetta destra = cursore, A = clic · Start tenuto per tornare al Gioco"
+            if (src.mouse) "Controller in modo Mouse: levetta destra = cursore, A = clic, LB = monitor del PC, Start = schermo intero · Start tenuto per tornare al Gioco"
             else "Controller in modo Gioco · Start tenuto per il modo Mouse",
         )
     }
@@ -390,6 +395,7 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_R2 -> sink.mouseButton(RemoteStreamApi.BUTTON_LEFT, down)
             KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_R1 -> sink.mouseButton(RemoteStreamApi.BUTTON_RIGHT, down)
             KeyEvent.KEYCODE_BUTTON_X -> sink.mouseButton(RemoteStreamApi.BUTTON_MIDDLE, down)
+            KeyEvent.KEYCODE_BUTTON_L1 -> if (down) sink.nextPcMonitor()
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> sink.pcKey(code, down)
             KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> sink.pcKey(KeyEvent.KEYCODE_ESCAPE, down)
@@ -593,11 +599,11 @@ fun RemoteStreamPad(state: RemoteStreamState, onClose: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().height(46.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             key(if (mouse) "LT" else "LT", KeyEvent.KEYCODE_BUTTON_L2, gray, Modifier.weight(1f), 12f)
-            key("LB", KeyEvent.KEYCODE_BUTTON_L1, gray, Modifier.weight(1f), 12f)
+            key(if (mouse) "LB\nMonitor" else "LB", KeyEvent.KEYCODE_BUTTON_L1, gray, Modifier.weight(1f), 12f)
             Spacer(Modifier.weight(0.2f))
             key(if (mouse) "View\nEsc" else "View", KeyEvent.KEYCODE_BUTTON_SELECT, gray, Modifier.weight(0.8f), 11f)
             key("Guida", KeyEvent.KEYCODE_BUTTON_MODE, gray, Modifier.weight(0.8f), 11f)
-            key("Menu", KeyEvent.KEYCODE_BUTTON_START, gray, Modifier.weight(0.8f), 11f)
+            key(if (mouse) "Menu\n⛶" else "Menu", KeyEvent.KEYCODE_BUTTON_START, gray, Modifier.weight(0.8f), 11f)
             Spacer(Modifier.weight(0.2f))
             key(if (mouse) "RB\nClic dx" else "RB", KeyEvent.KEYCODE_BUTTON_R1, gray, Modifier.weight(1f), 12f)
             key(if (mouse) "RT\nClic" else "RT", KeyEvent.KEYCODE_BUTTON_R2, gray, Modifier.weight(1f), 12f)
