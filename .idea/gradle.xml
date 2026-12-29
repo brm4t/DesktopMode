@@ -11,6 +11,8 @@
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/app" />
             <option value="$PROJECT_DIR$/gyro" />
+            <option value="$PROJECT_DIR$/moonlight" />
+            <option value="$PROJECT_DIR$/remote-api" />
             <option value="$PROJECT_DIR$/wear" />
           </set>
         </option>

@@ -2,5 +2,9 @@
 <project version="4">
   <component name="VcsDirectoryMappings">
     <mapping directory="$PROJECT_DIR$" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/moonlight/src/main/cpp/mbedtls" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/moonlight/src/main/cpp/moonlight-common-c" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/moonlight/src/main/cpp/moonlight-common-c/enet" vcs="Git" />
+    <mapping directory="$PROJECT_DIR$/moonlight/src/main/cpp/moonlight-common-c/nanors" vcs="Git" />
   </component>
 </project>
