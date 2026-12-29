@@ -46,14 +46,14 @@ private const val SELECT_HOLD_MS = 900L
  * - croce direzionale = frecce (al browser; altrove scorre)
  * - A / RT = clic sinistro (tenuto + levetta = trascina), RB = clic destro
  * - X = play/pausa, Y = tastiera, B = Indietro
- * - Start = menu app, Select = mostra il desktop
+ * - Start e Select = menu Start (Select come in Sunflower, dove Start serve al gioco del PC)
  * - LB = sposta la finestra in primo piano sull'altro monitor (solo con due monitor)
  *
  * Gli eventi arrivano alla finestra con il focus (focus sink del trackpad o pannello tastiera).
  *
  * Con un gioco interno in primo piano (Tondino, Curva) i comandi vanno al gioco ([InternalGame]):
  * levette e croce come movimento, A/X/Y/LB/RB/LT/RT come pulsanti del gioco, Start = pausa,
- * B = Indietro (il gioco decide: pausa, chiude un menu… poi riduce), Select = desktop.
+ * B = Indietro (il gioco decide: pausa, chiude un menu… poi riduce), Select = menu Start.
  *
  * Con FireBrowser in "modalità gioco" ([BrowserGamePad]): se la pagina usa il controller
  * (Gamepad API) gli eventi passano a Gecko così come sono; altrimenti diventano tasti
@@ -132,7 +132,7 @@ class GamepadInput(
             KeyEvent.KEYCODE_BUTTON_Y -> if (up) host?.openKeyboard()
             KeyEvent.KEYCODE_BUTTON_B -> if (up) back()
             KeyEvent.KEYCODE_BUTTON_START -> if (up) host?.toggleWindows()
-            KeyEvent.KEYCODE_BUTTON_SELECT -> if (up) host?.home()
+            KeyEvent.KEYCODE_BUTTON_SELECT -> if (up) startMenu()
             // Croce/stick premuti e altri tasti "centrali" del pad: non devono fare altro.
             KeyEvent.KEYCODE_DPAD_CENTER -> Unit
             else -> return false
@@ -230,6 +230,12 @@ class GamepadInput(
             lastTick = SystemClock.uptimeMillis()
             handler.postDelayed(tick, TICK_MS)
         }
+    }
+
+    /** Select: menu Start, come Ctrl+Esc (esce anche dallo schermo intero, es. Remote Desktop). */
+    private fun startMenu() {
+        (host as? PresentationController)?.exitFullscreen()
+        host?.toggleWindows()
     }
 
     /** Esc: all'app in primo piano (pagina web, gioco); se nessuna lo usa, Indietro. */
@@ -460,7 +466,7 @@ class GamepadInput(
             KeyEvent.KEYCODE_DPAD_RIGHT -> g.keyRight = down
             KeyEvent.KEYCODE_BUTTON_START -> if (first) g.togglePause()
             KeyEvent.KEYCODE_BUTTON_B -> if (up) back()
-            KeyEvent.KEYCODE_BUTTON_SELECT -> if (up) host?.home()
+            KeyEvent.KEYCODE_BUTTON_SELECT -> if (up) startMenu()
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR -> Unit
             else -> return false
         }

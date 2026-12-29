@@ -30,7 +30,7 @@ import it.brm4t.desktopmode.desktop.DesktopSession
  * Pad Xbox sul telefono per navigare il desktop (fuori dai giochi): fa esattamente quello che fa
  * il controller vero collegato al telefono, perché passa per la stessa logica (GamepadInput).
  * Levetta destra = cursore, sinistra = scorrimento, A/RT = clic (tenuto + levetta = trascina),
- * RB = clic destro, B = Indietro, X = play/pausa, Y = tastiera, Menu = finestre, View = Home,
+ * RB = clic destro, B = Indietro, X = play/pausa, Y = tastiera, Menu = finestre, View = menu Start,
  * LB = finestra sull'altro schermo, croce = frecce; Esc sempre in alto.
  */
 @Composable
@@ -60,7 +60,7 @@ fun NavPad(onClose: () -> Unit) {
             GamePadButton("LT\nEsc", gray, Modifier.weight(1f), fontSize = 12f) { g.escape() }
             key("LB\nSposta", KeyEvent.KEYCODE_BUTTON_L1, gray, Modifier.weight(1f), 12f)
             Spacer(Modifier.weight(0.3f))
-            key("View\nHome", KeyEvent.KEYCODE_BUTTON_SELECT, gray, Modifier.weight(0.8f), 11f)
+            key("View\nStart", KeyEvent.KEYCODE_BUTTON_SELECT, gray, Modifier.weight(0.8f), 11f)
             key("Menu\nFinestre", KeyEvent.KEYCODE_BUTTON_START, gray, Modifier.weight(0.8f), 11f)
             Spacer(Modifier.weight(0.3f))
             key("RB\nClic dx", KeyEvent.KEYCODE_BUTTON_R1, gray, Modifier.weight(1f), 12f)

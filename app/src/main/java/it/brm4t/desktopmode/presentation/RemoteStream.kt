@@ -978,7 +978,12 @@ class RemoteStreamState(context: Context) {
         override fun hint(text: String) {
             padHint = text
         }
+
+        override fun startMenu() = openStartMenu()
     })
+
+    /** Apre/chiude il menu Start della plancia che mostra la finestra. Lo mette la finestra. */
+    var openStartMenu: () -> Unit = {}
 
     /** Tasti del modo Mouse premuti col nostro cursore (fuori dall'immagine): il rilascio va lì. */
     private val localPadButtons = HashSet<Int>()
@@ -1053,6 +1058,8 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController, 
     val state = window.state as RemoteStreamState
     // Il cursore di questa plancia (sul telefono non è quello dei monitor): lo muove il modo Mouse dei controller.
     SideEffect { state.cursor = cursor }
+    // View del controller: il menu Start sullo schermo della finestra (come sulla plancia).
+    SideEffect { state.openStartMenu = { controller.toggleWindows(controller.screenOf(window)) } }
     SideEffect { window.title = if (state.connected && state.pcName.isNotEmpty()) "Sunflower – ${state.pcName}" else "Sunflower" }
     // Monitor della finestra (per la qualità "come il monitor"): dimensione vera, non quella in dp.
     val view = androidx.compose.ui.platform.LocalView.current
