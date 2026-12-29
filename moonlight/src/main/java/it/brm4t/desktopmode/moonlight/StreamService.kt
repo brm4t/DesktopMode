@@ -6,9 +6,11 @@ package it.brm4t.desktopmode.moonlight
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -160,7 +162,7 @@ class StreamService : Service() {
 
     /**
      * Nessun desktop collegato. Se c'è ancora una sessione il desktop non ha chiamato né stop()
-     * né suspend(): è morto (app uccisa), quindi si chiude tutto anche sul PC. Una sessione
+     * né pause(): è morto (app uccisa), quindi si chiude tutto anche sul PC. Una sessione
      * sospesa invece aspetta il suo minuto.
      */
     override fun onUnbind(intent: Intent?): Boolean {
@@ -183,7 +185,7 @@ class StreamService : Service() {
     /** Chiude [s] sul PC tenendo vivo il servizio fino alla risposta. */
     private fun quitOnPc(s: MoonlightSession) {
         synchronized(lock) { quitting++ }
-        notifyText("Chiudo l'app sul PC…")
+        notifyText("Chiudo l'app sul PC…", disconnectButton = false)
         s.quitOnPc {
             main.post {
                 synchronized(lock) { quitting-- }
@@ -214,17 +216,54 @@ class StreamService : Service() {
         stopSelf()
     }
 
-    private fun notifyText(text: String) {
-        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text)) }
+    private fun notifyText(text: String, disconnectButton: Boolean = true) {
+        runCatching {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(text, disconnectButton))
+        }
     }
 
-    private fun notification(text: String): Notification =
-        Notification.Builder(this, CHANNEL)
+    /** Notifica del servizio, col tasto «Scollega» (come quello nella barra di Sunflower). */
+    private fun notification(text: String, disconnectButton: Boolean = true): Notification {
+        val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify_sunflower)
             .setContentTitle("Sunflower")
             .setContentText(text)
             .setOngoing(true)
-            .build()
+        if (disconnectButton) {
+            val pi = PendingIntent.getService(
+                this, 0, Intent(this, StreamService::class.java).setAction(ACTION_DISCONNECT),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            b.addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_notify_sunflower), "Scollega", pi).build())
+        }
+        return b.build()
+    }
+
+    /**
+     * «Scollega» dalla notifica: come quello della barra, chiude lo streaming e l'app sul PC (anche
+     * quella in pausa senza plancia). Il desktop lo sa da STATE_CLOSED e torna alla scelta del PC.
+     * Se lo streaming non era ancora partito sul PC non si chiude niente: solo il collegamento.
+     */
+    private fun disconnectFromNotification() {
+        val (s, o) = synchronized(lock) {
+            (session to orphan).also {
+                session = null
+                orphan = null
+            }
+        }
+        main.removeCallbacks(quitOrphan)
+        o?.let { quitOnPc(it) }
+        when {
+            s == null -> Unit
+            s.launched -> quitOnPc(s)
+            else -> {
+                s.stop()
+                val c = synchronized(lock) { callback }
+                if (c != null) runCatching { c.onState(RemoteStreamApi.STATE_CLOSED, "") }
+            }
+        }
+        finishIfIdle()
+    }
 
     /**
      * Servizio in primo piano mentre si gioca. Il servizio è solo "collegato": prima lo si avvia
@@ -240,9 +279,13 @@ class StreamService : Service() {
         }.onFailure { Log.w(TAG, "Servizio in primo piano non concesso: ${it.javaClass.simpleName}") }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_DISCONNECT) disconnectFromNotification()
+        return START_NOT_STICKY
+    }
 
     private companion object {
+        const val ACTION_DISCONNECT = "it.brm4t.desktopmode.moonlight.DISCONNECT"
         const val CHANNEL = "stream"
         const val NOTIFICATION_ID = 1
     }
