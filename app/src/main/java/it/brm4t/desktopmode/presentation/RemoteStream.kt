@@ -298,6 +298,27 @@ class RemoteStreamState(context: Context) {
     /** Cerchio ✕ per uscire dallo schermo intero visibile: sopra l'immagine il nostro cursore torna. */
     var exitCircleShown = false
 
+    /**
+     * Cursore della plancia che mostra la finestra: quello dei monitor o, nel desktop sul telefono,
+     * quello suo (il modo Mouse dei controller deve muovere quello che si vede). Lo mette la finestra.
+     */
+    var cursor: it.brm4t.desktopmode.desktop.CursorController = DesktopSession.cursor
+
+    /**
+     * Barra in alto chiesta dal desktop sul telefono (tacca in basso a schermo intero, tre dita in
+     * su): lì non c'è il cursore da portare sul bordo. Si toglie da sola dopo qualche secondo.
+     */
+    var phoneBar by mutableStateOf(false)
+
+    /** Monitor del PC dopo/prima di quello attuale (tre dita → / ← sul touchpad del telefono). */
+    fun stepPcMonitor(forward: Boolean) {
+        val count = if (virtualDisplay) 3 else 2
+        val now = pcMonitor.takeIf { it in 1..count } ?: 1
+        val next = if (forward) now % count + 1 else (now + count - 2) % count + 1
+        selectPcMonitor(next)
+        padHint = "Monitor del PC $next"
+    }
+
     // --- Mouse relativo e qualità (scelte salvate, uguali per tutti i PC)
 
     var mouseMode by mutableIntStateOf(RemotePcs.mouseMode(appContext))
@@ -919,6 +940,7 @@ class RemoteStreamState(context: Context) {
         }
 
         override fun mouseButton(button: Int, down: Boolean) = this@RemoteStreamState.button(button, down)
+        override fun mouseMove(d: androidx.compose.ui.geometry.Offset) = cursor.moveBy(d)
         override fun mouseScroll(dx: Float, dy: Float) = this@RemoteStreamState.scroll(dx, dy)
 
         override fun pcKey(code: Int, down: Boolean) {
@@ -970,8 +992,10 @@ private class PcFieldTarget(private val s: RemoteStreamState, private val addres
 
 /** Finestra "Sunflower": scelta del PC, poi l'immagine del plugin con sopra lo stato. */
 @Composable
-fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) {
+fun RemoteStreamApp(window: InternalWindow, controller: PresentationController, cursor: it.brm4t.desktopmode.desktop.CursorController) {
     val state = window.state as RemoteStreamState
+    // Il cursore di questa plancia (sul telefono non è quello dei monitor): lo muove il modo Mouse dei controller.
+    SideEffect { state.cursor = cursor }
     SideEffect { window.title = if (state.connected && state.pcName.isNotEmpty()) "Sunflower – ${state.pcName}" else "Sunflower" }
     // Monitor della finestra (per la qualità "come il monitor"): dimensione vera, non quella in dp.
     val view = androidx.compose.ui.platform.LocalView.current
@@ -981,11 +1005,14 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
     // Mouse catturato (relativo) solo con la finestra in primo piano, collegata, senza menu sopra e
     // col cursore sul suo monitor. Se si libera per uno di questi motivi (Start, altra finestra,
     // cursore sull'altro monitor) non si riprende da solo: col prossimo clic sull'immagine.
+    // Nel desktop sul telefono mai: il suo cursore non cattura (le dita in Tocco, il touchpad e il
+    // modo Mouse dei controller vanno al PC come mouse assoluto, il nostro cursore si nasconde sopra l'immagine).
     val windowDisplay = controller.screens.firstOrNull { it.key == controller.screenOf(window) }?.displayId
-    LaunchedEffect(state, windowDisplay) {
+    val onPhone = cursor !== DesktopSession.cursor
+    LaunchedEffect(state, windowDisplay, onPhone) {
         val cursor = DesktopSession.cursor
         snapshotFlow {
-            val want = state.connected && state.relativeWanted && !state.relativeSuspended
+            val want = !onPhone && state.connected && state.relativeWanted && !state.relativeSuspended
             val ok = controller.remotePadTarget() === state && (windowDisplay == null || cursor.displayId == windowDisplay)
             want to ok
         }.collect { (want, ok) ->
@@ -998,8 +1025,7 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
         }
     }
     // Tasto centrale del mouse vero col mouse assoluto: va al PC se il cursore è sopra l'immagine.
-    DisposableEffect(state) {
-        val cursor = DesktopSession.cursor
+    DisposableEffect(state, cursor) {
         val handler: (Boolean) -> Boolean = handler@{ down ->
             val b = state.imageBounds ?: return@handler false
             val p = cursor.position
@@ -1017,9 +1043,17 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
         Box(Modifier.fillMaxSize()) {
             StreamView(state)
             // Cursore sul bordo alto dell'immagine: monitor del PC e, a schermo intero, ✕ per uscire.
-            if (!controller.touchMode && state.state == RemoteStreamApi.STATE_STREAMING) {
-                val displayId = controller.screens.firstOrNull { it.key == controller.screenOf(window) }?.displayId
-                StreamTopBar(state, displayId, Modifier.align(Alignment.TopCenter))
+            // Sul telefono anche dalla tacca in basso (schermo intero) e sempre in finestra.
+            if (state.state == RemoteStreamApi.STATE_STREAMING) {
+                val displayId = if (onPhone) null else windowDisplay
+                StreamTopBar(
+                    state,
+                    cursor,
+                    displayId,
+                    phone = onPhone,
+                    hoverReveal = !onPhone || controller.phoneTouchpad,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
             }
         }
     } else {
@@ -1031,16 +1065,43 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
  * Barra che scende portando il cursore sul bordo alto dell'immagine (come il cerchio ✕ dei video):
  * monitor del PC (Alt+1, Alt+2 da tastiera) e, a schermo intero, ✕ per tornare in finestra.
  * Col mouse al PC il nostro cursore è fermo: restano le scorciatoie.
+ *
+ * Nel desktop sul telefono ([phone]): a schermo intero compare con la tacca in basso (insieme alla
+ * barra delle app) o con tre dita in su, e resta qualche secondo; in finestra c'è sempre, con
+ * «⛶ Schermo intero» (sul telefono senza tastiera non ci sarebbe altro modo di tornarci).
+ * [hoverReveal] = compare anche col cursore sul bordo (monitor, e touchpad del telefono).
  */
 @Composable
-private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Modifier) {
-    val cursor = DesktopSession.cursor
+private fun StreamTopBar(
+    state: RemoteStreamState,
+    cursor: it.brm4t.desktopmode.desktop.CursorController,
+    displayId: Int?,
+    phone: Boolean,
+    hoverReveal: Boolean,
+    modifier: Modifier,
+) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     val edgePx = with(density) { 6.dp.toPx() }
     // Fin dove la barra resta: poco sotto di lei (è alta circa 66 dp col margine).
     val keepPx = with(density) { 80.dp.toPx() }
-    var shown by androidx.compose.runtime.remember { mutableStateOf(false) }
-    LaunchedEffect(displayId, edgePx, keepPx) {
+    var hoverShown by androidx.compose.runtime.remember { mutableStateOf(false) }
+    val shown = hoverShown || (phone && (state.phoneBar || !state.fullscreen))
+    fun hide() {
+        hoverShown = false
+        state.phoneBar = false
+    }
+    // Chiesta dal telefono: si toglie da sola (con le dita non c'è un "cursore che esce").
+    LaunchedEffect(state.phoneBar) {
+        if (state.phoneBar) {
+            kotlinx.coroutines.delay(5_000)
+            state.phoneBar = false
+        }
+    }
+    LaunchedEffect(displayId, edgePx, keepPx, hoverReveal, cursor) {
+        if (!hoverReveal) {
+            hoverShown = false
+            return@LaunchedEffect
+        }
         // Zona del cursore: 0 = sul bordo alto al centro (fa comparire), 1 = sulla barra (la tiene),
         // 2 = altrove (la toglie subito). Meno sensibile del cerchio dei video: nei giochi e sul
         // desktop del PC il bordo alto si tocca spesso senza volerlo.
@@ -1059,11 +1120,11 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
         }.collectLatest { zone ->
             when (zone) {
                 // Comparsa solo restando sul bordo per più di un secondo (se il cursore esce, si ricomincia).
-                0 -> if (!shown) {
+                0 -> if (!hoverShown) {
                     kotlinx.coroutines.delay(1_100)
-                    shown = true
+                    hoverShown = true
                 }
-                2 -> shown = false
+                2 -> hoverShown = false
                 else -> Unit
             }
         }
@@ -1090,19 +1151,26 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
             for (n in 1..(if (state.virtualDisplay) 3 else 2)) Chip("🖥 $n", state.pcMonitor == n) { state.selectPcMonitor(n) }
             state.betterSize?.let { s ->
                 Chip("↻ Ricollega a ${s.width}×${s.height}", selected = true) {
-                    shown = false
+                    hide()
                     state.retry()
                 }
             }
             // Sospendi: chiude lo streaming ma lascia l'app aperta sul PC (si riprende ricollegandosi).
             Chip("⏸ Sospendi", selected = false) {
-                shown = false
+                hide()
                 state.backToChooser()
             }
             // Scollega: chiude anche l'app sul PC (con Apollo sparisce anche lo schermo virtuale).
             Chip("✖ Scollega", selected = false) {
-                shown = false
+                hide()
                 state.quitOnPc()
+            }
+            // Sul telefono in finestra: senza tastiera è l'unico modo di tornare a schermo intero.
+            if (phone && !state.fullscreen) {
+                Chip("⛶ Schermo intero", selected = false) {
+                    hide()
+                    state.fullscreen = true
+                }
             }
             if (state.fullscreen) {
                 val shape = androidx.compose.foundation.shape.CircleShape
@@ -1113,7 +1181,7 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
                         .clip(shape)
                         .background(Color(0xFF2F333C))
                         .hoverClickable(shape = shape) {
-                            shown = false
+                            hide()
                             state.fullscreen = false
                         },
                     contentAlignment = Alignment.Center,

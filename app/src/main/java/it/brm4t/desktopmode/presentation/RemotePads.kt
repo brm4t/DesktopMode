@@ -71,6 +71,8 @@ internal interface PadSink {
     /** Modo Mouse: tasti del mouse (RemoteStreamApi.BUTTON_*), rotella in scatti (positivo = in alto / a destra), tasti. */
     fun mouseButton(button: Int, down: Boolean)
     fun mouseScroll(dx: Float, dy: Float)
+    /** Modo Mouse: levetta destra, spostamento in pixel del cursore della plancia della finestra. */
+    fun mouseMove(d: Offset)
     fun pcKey(code: Int, down: Boolean)
     fun hint(text: String)
 }
@@ -431,7 +433,7 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
                 if (m.right != Offset.Zero) {
                     // Curva quadratica: precisi da piano, veloci a fondo corsa.
                     val d = Offset(curve(m.right.x), curve(m.right.y)) * (STICK_SPEED * dt)
-                    DesktopSession.cursor.moveBy(d)
+                    sink.mouseMove(d)
                 }
                 if (m.left != Offset.Zero) sink.mouseScroll(curve(m.left.x) * SCROLL_NOTCHES * dt, -curve(m.left.y) * SCROLL_NOTCHES * dt)
             }

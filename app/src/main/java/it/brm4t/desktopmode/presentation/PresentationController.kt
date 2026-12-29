@@ -1323,6 +1323,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
             windows.forEach { (it.state as? FireState)?.applyInputMode() }
         }
 
+    /**
+     * Desktop sul telefono in modalità Touchpad (cursore mosso dal dito): Sunflower mostra la sua
+     * barra in alto anche portando il cursore sul bordo, come sui monitor. Lo mette PhoneDesktopActivity.
+     */
+    var phoneTouchpad by mutableStateOf(false)
+
     /** Riquadro (coordinate della plancia) della barra indirizzi che si sta modificando. */
     var editingUrlBounds: androidx.compose.ui.geometry.Rect? = null
 

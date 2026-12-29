@@ -366,7 +366,7 @@ fun PresentationDesktop(
                                 APP_PDF -> PdfViewerApp(w)
                                 APP_ARCHIVE -> ArchiveApp(w, controller)
                                 APP_REMOTE -> FireBrowserApp(w, controller) { RemotePcBarButtons(w) }
-                                APP_REMOTE_GAME -> RemoteStreamApp(w, controller)
+                                APP_REMOTE_GAME -> RemoteStreamApp(w, controller, cursor)
                                 // Web app: FireBrowser senza schede né barra degli indirizzi.
                                 else -> if (w.state is FireState) FireBrowserApp(w, controller)
                             }
@@ -551,16 +551,21 @@ fun PresentationDesktop(
             )
 
             // In "Lancia su telefono" durante un video a schermo intero: tacca discreta in basso per far riapparire la barra.
+            // Con Sunflower fa comparire anche la sua barra in alto (monitor del PC, Sospendi, Scollega, ✕).
             if (touchMode && immersive && !taskbarVisible && !panelsOpen) {
+                fun reveal() {
+                    taskbarVisible = true
+                    (top.state as? RemoteStreamState)?.phoneBar = true
+                }
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .width(96.dp)
                         .height(22.dp)
-                        .clickable { taskbarVisible = true }
+                        .clickable { reveal() }
                         .pointerInput(Unit) {
                             detectVerticalDragGestures { _, dragAmount ->
-                                if (dragAmount < -4f) taskbarVisible = true
+                                if (dragAmount < -4f) reveal()
                             }
                         },
                     contentAlignment = Alignment.BottomCenter,

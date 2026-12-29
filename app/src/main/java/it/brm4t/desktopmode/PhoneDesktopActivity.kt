@@ -51,6 +51,7 @@ import it.brm4t.desktopmode.presentation.PresentationController
 import it.brm4t.desktopmode.presentation.PresentationDesktop
 import it.brm4t.desktopmode.ui.CursorOverlay
 import it.brm4t.desktopmode.ui.KeyboardPanel
+import it.brm4t.desktopmode.ui.ThreeFingerSwipe
 import it.brm4t.desktopmode.ui.theme.DesktopModeTheme
 import it.brm4t.desktopmode.ui.trackpadGestures
 import kotlinx.coroutines.launch
@@ -101,7 +102,10 @@ class PhoneDesktopActivity : ComponentActivity() {
         widgets = WidgetController(this)
         // Stessa plancia (finestre, schede del browser) della Presentazione sui monitor: resta in memoria
         // uscendo da qui, si salva da sola (anche se Android chiude l'app) e trasmettendo la si ritrova.
-        val controller = DesktopSession.obtainPresentation(this).apply { touchMode = true }
+        val controller = DesktopSession.obtainPresentation(this).apply {
+            touchMode = true
+            phoneTouchpad = touchpadMode
+        }
         this.controller = controller
         DesktopSession.registerPhoneDesktop(this)
         DesktopSession.phoneDesktopWanted = true
@@ -161,8 +165,24 @@ class PhoneDesktopActivity : ComponentActivity() {
                     }
 
                     Box(Modifier.fillMaxSize()) {
-                        if (touchpadMode) Box(Modifier.fillMaxSize().trackpadGestures(cursor))
-                        if (touchpadMode || padCursor) CursorOverlay(cursor)
+                        // Sunflower in onda: tre dita ← / → = monitor del PC, ↓ = esce dallo schermo intero,
+                        // ↑ = barra in alto (in finestra: torna a schermo intero). Fuori da Sunflower niente gesti.
+                        val stream = controller.remotePadTarget()
+                        if (touchpadMode) {
+                            Box(
+                                Modifier.fillMaxSize().trackpadGestures(
+                                    cursor,
+                                    onThreeFingerSwipe = stream?.let { s -> { dir -> streamSwipe(s, dir) } },
+                                ),
+                            )
+                        }
+                        // Sopra l'immagine del PC (e da fermo sopra i video) il nostro cursore sparisce come
+                        // sui monitor: il PC disegna già il suo. Con un menu aperto sopra resta.
+                        if (touchpadMode || padCursor) {
+                            CursorOverlay(cursor) { p ->
+                                !controller.panelsOpenOn(null) && controller.hidesCursorAt(null, p, cursor.idle)
+                            }
+                        }
                         keyboardTarget?.let { target ->
                             Box(
                                 Modifier
@@ -221,6 +241,15 @@ class PhoneDesktopActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun streamSwipe(s: it.brm4t.desktopmode.presentation.RemoteStreamState, dir: ThreeFingerSwipe) {
+        when (dir) {
+            ThreeFingerSwipe.LEFT -> s.stepPcMonitor(forward = false)
+            ThreeFingerSwipe.RIGHT -> s.stepPcMonitor(forward = true)
+            ThreeFingerSwipe.DOWN -> s.fullscreen = false
+            ThreeFingerSwipe.UP -> if (s.fullscreen) s.phoneBar = true else s.fullscreen = true
+        }
+    }
+
     /** Controller usato fuori da un gioco: si mostra il cursore che sta muovendo. */
     private fun notePad() {
         if (controller?.activeGame == null && !padCursor) padCursor = true
@@ -275,6 +304,7 @@ class PhoneDesktopActivity : ComponentActivity() {
         Row {
             TrayPill(if (touchpadMode) "🖱 Touchpad" else "✋ Tocco", highlighted = touchpadMode) {
                 touchpadMode = !touchpadMode
+                controller?.phoneTouchpad = touchpadMode
             }
             Box(Modifier.padding(start = 6.dp)) {
                 TrayPill("⌂ Launcher", highlighted = false) { leave() }
@@ -322,6 +352,7 @@ class PhoneDesktopActivity : ComponentActivity() {
         DesktopSession.savePresentation()
         // Se la plancia passa sul monitor, lì si usa col cursore e la tastiera del telefono.
         controller?.touchMode = false
+        controller?.phoneTouchpad = false
         controller = null
         super.onDestroy()
         DesktopSession.unregisterPhoneDesktop(this)
