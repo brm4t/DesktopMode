@@ -168,26 +168,49 @@ object RemotePcs {
 
     // --- Qualità, uguale per tutti i PC
 
-    /** [height] = 720/1080/1440, 0 = come il monitor; [bitrateKbps] 0 = automatico. */
-    data class Quality(val height: Int, val fps: Int, val bitrateKbps: Int)
+    /**
+     * [height] = 720/1080/1440, 0 = come il monitor; [bitrateKbps] 0 = automatico; [monitorShape] = le
+     * altezze fisse col formato del monitor (es. 20:9 del telefono con lo schermo virtuale di Apollo)
+     * invece del 16:9: la nativa del telefono (2K) pesa su rete, decodifica e batteria.
+     */
+    data class Quality(val height: Int, val fps: Int, val bitrateKbps: Int, val monitorShape: Boolean = false)
 
     fun quality(context: Context): Quality = prefs(context).let {
-        Quality(it.getInt("q_height", 1080), it.getInt("q_fps", 60), it.getInt("q_bitrate", 0))
+        Quality(it.getInt("q_height", 1080), it.getInt("q_fps", 60), it.getInt("q_bitrate", 0), it.getBoolean("q_shape", false))
     }
 
     fun setQuality(context: Context, q: Quality) {
-        prefs(context).edit().putInt("q_height", q.height).putInt("q_fps", q.fps).putInt("q_bitrate", q.bitrateKbps).apply()
+        prefs(context).edit().putInt("q_height", q.height).putInt("q_fps", q.fps).putInt("q_bitrate", q.bitrateKbps)
+            .putBoolean("q_shape", q.monitorShape).apply()
     }
 
-    /** Risoluzione chiesta al PC: quella scelta in 16:9, o quella del monitor ([monitor] null = 1080p). */
-    fun size(q: Quality, monitor: android.util.Size?): android.util.Size = when (q.height) {
-        720 -> android.util.Size(1280, 720)
-        1440 -> android.util.Size(2560, 1440)
-        0 -> monitor?.takeIf { it.width >= 640 && it.height >= 360 }?.let {
-            // Orizzontale e pari (i codec video lavorano a blocchi).
-            android.util.Size(maxOf(it.width, it.height) and -2, minOf(it.width, it.height) and -2)
-        } ?: android.util.Size(1920, 1080)
-        else -> android.util.Size(1920, 1080)
+    /** Il monitor in orizzontale, null se manca o è troppo piccolo per fidarsi. */
+    private fun landscape(monitor: android.util.Size?): android.util.Size? =
+        monitor?.takeIf { it.width >= 640 && it.height >= 360 }?.let {
+            android.util.Size(maxOf(it.width, it.height), minOf(it.width, it.height))
+        }
+
+    /** Formato del monitor da mostrare ("20:9", "16:9"), null senza monitor. */
+    fun aspectLabel(monitor: android.util.Size?): String? = landscape(monitor)?.let {
+        val r = it.width * 9.0 / it.height
+        val rounded = Math.round(r * 10) / 10.0
+        if (rounded % 1.0 == 0.0) "${rounded.toInt()}:9" else "%.1f:9".format(rounded)
+    }
+
+    /**
+     * Risoluzione chiesta al PC: quella scelta in 16:9 (o nel formato del monitor con [Quality.monitorShape]),
+     * o quella del monitor ([monitor] null = 1080p). Sempre pari: i codec video lavorano a blocchi.
+     */
+    fun size(q: Quality, monitor: android.util.Size?): android.util.Size {
+        val m = landscape(monitor)
+        if (q.height == 0) return m?.let { android.util.Size(it.width and -2, it.height and -2) } ?: android.util.Size(1920, 1080)
+        val h = if (q.height == 720 || q.height == 1440) q.height else 1080
+        if (q.monitorShape && m != null) {
+            // Mai più grande della nativa: un 1440 "allargato" su un telefono 1080 sarebbe solo spreco.
+            if (h >= m.height) return android.util.Size(m.width and -2, m.height and -2)
+            return android.util.Size((Math.round(h.toDouble() * m.width / m.height).toInt()) and -2, h)
+        }
+        return android.util.Size(h * 16 / 9, h)
     }
 
     /**
@@ -377,7 +400,7 @@ class RemoteStreamState(context: Context) {
      */
     val betterSize: android.util.Size?
         get() {
-            if (!connected || quality.height != 0) return null
+            if (!connected || (quality.height != 0 && !quality.monitorShape)) return null
             val s = RemotePcs.size(quality, monitorSize)
             return s.takeIf { it.width != videoWidth || it.height != videoHeight }
         }
@@ -1398,6 +1421,13 @@ private fun SettingsRows(state: RemoteStreamState) {
         ),
         q.height,
     ) { state.changeQuality(q.copy(height = it)) }
+    // Le altezze fisse anche nel formato del monitor (es. 1080 di altezza a 20:9 sul telefono).
+    val aspect = RemotePcs.aspectLabel(monitor)
+    if (q.height != 0 && aspect != null && aspect != "16:9") {
+        ChoiceRow("Formato", listOf("16:9" to 0, "Come il monitor ($aspect)" to 1), if (q.monitorShape) 1 else 0) {
+            state.changeQuality(q.copy(monitorShape = it == 1))
+        }
+    }
     ChoiceRow("Fotogrammi", listOf("30" to 30, "60" to 60, "120" to 120), q.fps) { state.changeQuality(q.copy(fps = it)) }
 
     // Bitrate: automatico (in base a risoluzione e fotogrammi) o scelto a passi di 5 Mbit/s.
