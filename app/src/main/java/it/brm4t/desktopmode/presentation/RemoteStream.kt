@@ -69,6 +69,9 @@ import org.json.JSONObject
 
 private const val TAG = "FDC-Remote"
 
+/** Senza plancia che mostri la finestra per questo tempo, Sunflower si scollega dal PC. */
+private const val NO_SURFACE_MS = 10_000L
+
 /**
  * Plugin di streaming (APK separato, es. "Desktop – Moonlight", licenza GPL a parte): qui solo la
  * ricerca del plugin. Il contratto è in :remote-api (IRemoteStream), lo stato in [RemoteStreamState].
@@ -658,6 +661,7 @@ class RemoteStreamState(context: Context) {
     }
 
     fun surfaceReady(s: Surface, width: Int, height: Int) {
+        main.removeCallbacks(noSurfaceTimeout)
         surface = s
         surfaceW = width
         surfaceH = height
@@ -670,11 +674,11 @@ class RemoteStreamState(context: Context) {
         if (started) startIfReady()
     }
 
-    /** La TextureView se ne va (finestra ridotta, spostata su un altro schermo): il plugin smette di disegnare. */
     /**
      * La TextureView se ne va (finestra spostata sull'altro monitor, ridotta a icona): il
      * collegamento resta aperto (audio compreso) e il video riparte sulla Surface nuova, senza
-     * ricollegarsi al PC.
+     * ricollegarsi al PC. Se però la Surface non torna entro [NO_SURFACE_MS] (monitor scollegati
+     * e nessuna plancia che mostri la finestra) ci si scollega: prima restava collegato all'infinito.
      */
     fun surfaceGone() {
         setRelativeActive(false)
@@ -682,9 +686,19 @@ class RemoteStreamState(context: Context) {
         padGone()
         surface?.release()
         surface = null
+        main.removeCallbacks(noSurfaceTimeout)
+        if (connected) main.postDelayed(noSurfaceTimeout, NO_SURFACE_MS)
+    }
+
+    private val noSurfaceTimeout = Runnable {
+        if (connected && surface == null) {
+            Log.i(TAG, "Nessuna plancia da ${NO_SURFACE_MS / 1000} s: scollego")
+            backToChooser()
+        }
     }
 
     private fun disconnect() {
+        main.removeCallbacks(noSurfaceTimeout)
         setRelativeActive(false)
         padGone()
         if (started) runCatching { service?.stop() }
@@ -929,6 +943,11 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
                     shown = false
                     state.retry()
                 }
+            }
+            // Scollega dal PC e torna alla scelta del PC.
+            Chip("⏏ Scollega", selected = false) {
+                shown = false
+                state.backToChooser()
             }
             if (state.fullscreen) {
                 val shape = androidx.compose.foundation.shape.CircleShape
