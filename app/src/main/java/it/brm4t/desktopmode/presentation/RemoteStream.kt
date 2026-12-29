@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.PointerLockTarget
 import androidx.compose.runtime.SideEffect
@@ -897,17 +898,34 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
     val cursor = DesktopSession.cursor
     val density = androidx.compose.ui.platform.LocalDensity.current
     val edgePx = with(density) { 6.dp.toPx() }
-    val zonePx = with(density) { 110.dp.toPx() }
+    // Fin dove la barra resta: poco sotto di lei (è alta circa 66 dp col margine).
+    val keepPx = with(density) { 80.dp.toPx() }
     var shown by androidx.compose.runtime.remember { mutableStateOf(false) }
-    LaunchedEffect(displayId, edgePx, zonePx) {
+    LaunchedEffect(displayId, edgePx, keepPx) {
+        // Zona del cursore: 0 = sul bordo alto al centro (fa comparire), 1 = sulla barra (la tiene),
+        // 2 = altrove (la toglie subito). Meno sensibile del cerchio dei video: nei giochi e sul
+        // desktop del PC il bordo alto si tocca spesso senza volerlo.
         snapshotFlow {
+            val b = state.imageBounds
             val here = displayId == null || cursor.displayId == displayId
-            if (here && !state.relativeActive) cursor.position.y - (state.imageBounds?.top ?: 0f) else Float.MAX_VALUE
-        }.collect { y ->
-            shown = when {
-                y <= edgePx -> true
-                y > zonePx -> false
-                else -> shown
+            if (!here || state.relativeActive || b == null) return@snapshotFlow 2
+            val p = cursor.position
+            val y = p.y - b.top
+            val fromCenter = kotlin.math.abs(p.x - b.center.x)
+            when {
+                y <= edgePx && fromCenter <= b.width / 6f -> 0 // terzo centrale
+                y <= keepPx && fromCenter <= b.width / 4f -> 1 // metà centrale
+                else -> 2
+            }
+        }.collectLatest { zone ->
+            when (zone) {
+                // Comparsa solo restando sul bordo per più di un secondo (se il cursore esce, si ricomincia).
+                0 -> if (!shown) {
+                    kotlinx.coroutines.delay(1_100)
+                    shown = true
+                }
+                2 -> shown = false
+                else -> Unit
             }
         }
     }
