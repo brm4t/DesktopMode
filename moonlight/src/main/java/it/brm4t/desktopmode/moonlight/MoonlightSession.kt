@@ -70,7 +70,7 @@ class MoonlightSession(
             }
             ?: prefs.getString(Hosts.LAST, null)
             ?: throw StreamError(
-                "Nessun PC con Sunshine trovato in rete. Sul telefono apri «Desktop – Gioco dal PC» e scrivi l'indirizzo del PC.",
+                "Nessun PC con Sunshine trovato in rete. Aggiungilo con «+ Aggiungi» nella scelta del PC, o scrivilo nell'app «Sunflower» sul telefono.",
             )
         if (stopped) return
         Log.i(TAG, "PC: $host")

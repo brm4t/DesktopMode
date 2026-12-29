@@ -19,6 +19,17 @@ const rr = (x, y, w, h, r) =>
   `M${n(x + r)},${n(y)}h${n(w - 2 * r)}a${r},${r} 0 0 1 ${r},${r}v${n(h - 2 * r)}a${r},${r} 0 0 1 -${r},${r}` +
   `h-${n(w - 2 * r)}a${r},${r} 0 0 1 -${r},-${r}v-${n(h - 2 * r)}a${r},${r} 0 0 1 ${r},-${r}z`
 const circle = (cx, cy, r) => `M${n(cx - r)},${n(cy)}a${r},${r} 0 1 0 ${n(2 * r)},0a${r},${r} 0 1 0 -${n(2 * r)},0z`
+// Petali a goccia attorno a (cx, cy): [k] petali da [rIn] a [rOut], larghi [w] gradi, ruotati di [rot].
+function petals(cx, cy, rIn, rOut, k, w, rot = 0) {
+  const P = (deg, r) => { const t = (deg * Math.PI) / 180; return `${n(cx + r * Math.cos(t))},${n(cy + r * Math.sin(t))}` }
+  const mid = ((rIn + rOut) / 2) * 1.05
+  let d = ''
+  for (let i = 0; i < k; i++) {
+    const a = rot + (i * 360) / k
+    d += `M${P(a - w, rIn)}Q${P(a - w * 1.25, mid)} ${P(a, rOut)}Q${P(a + w * 1.25, mid)} ${P(a + w, rIn)}z`
+  }
+  return d
+}
 function gear(cx, cy, ro, ri, teeth) {
   const pts = []
   const step = (Math.PI * 2) / teeth, w = step * 0.2, g = step * 0.1
@@ -104,16 +115,17 @@ export const APPS = [
     s: ['M18.5,14.5l1,2.5 2.5,1 -2.5,1 -1,2.5 -1,-2.5 -2.5,-1 2.5,-1z'],
     m: ['M10.5,2.5l2.2,6.3 6.3,2.2 -6.3,2.2 -2.2,6.3 -2.2,-6.3 -6.3,-2.2 6.3,-2.2z'] },
   // Monitor con piede e freccia "verso il PC": il desktop di un altro computer.
-  { id: 'remote', label: 'PC remoto', c: ['#7DD3FC', '#2563EB'],
+  { id: 'remote', label: 'Remote Desktop', c: ['#7DD3FC', '#2563EB'],
     s: [rr(11, 15.5, 2, 4, 0.5), rr(7.5, 18.8, 9, 2.2, 1.1)],
     m: [rr(2.5, 3.5, 19, 13, 2.2)],
     dl: ['M7.5,10h8 M13,7.3l2.7,2.7 -2.7,2.7'] },
-  // Controller (corpo a pillola con le due impugnature): giocare col PC di casa (plugin Moonlight).
-  { id: 'pcgame', label: 'Gioco dal PC', c: ['#86EFAC', '#15803D'],
-    s: [circle(6.5, 15.5, 4), circle(17.5, 15.5, 4)],
-    m: [rr(2, 6.5, 20, 10.5, 5.25)],
-    d: [circle(16.4, 10.4, 1.2), circle(18.6, 12.6, 1.2)],
-    dl: ['M7,9.4v4.4 M4.8,11.6h4.4'] },
+  // Sunflower (gioco dal PC con Sunshine): girasole, due giri di petali sfalsati gialli e arancio
+  // come il sole di Sunshine, disco centrale scuro con un anello di semi.
+  { id: 'sunflower', label: 'Sunflower', c: ['#FDE047', '#EA580C'],
+    s: [petals(12, 12, 4, 11.2, 10, 15, 18)],
+    m: [petals(12, 12, 3.8, 10, 10, 16, 0)],
+    d: [circle(12, 12, 4.6)],
+    dl: [circle(12, 12, 2.4)] },
 ]
 
 // ---------- colori ----------

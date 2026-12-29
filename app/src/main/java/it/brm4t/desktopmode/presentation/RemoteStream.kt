@@ -243,7 +243,7 @@ private class LanPcFinder(context: Context) {
 }
 
 /**
- * Finestra "Gioco dal PC". Prima la scelta del PC (salvati, trovati in rete, ricerca automatica),
+ * Finestra "Sunflower" (gioco dal PC). Prima la scelta del PC (salvati, trovati in rete, ricerca automatica),
  * poi il collegamento al servizio del plugin, a cui passa la Surface della TextureView: il plugin
  * ci disegna dentro direttamente (decodifica video nel suo processo, niente copie). Tutto sul
  * thread principale tranne le notizie del plugin, che arrivano su un thread binder.
@@ -805,11 +805,11 @@ private class PcFieldTarget(private val s: RemoteStreamState, private val addres
     override val closeOnSubmit: Boolean get() = true
 }
 
-/** Finestra "Gioco dal PC": scelta del PC, poi l'immagine del plugin con sopra lo stato. */
+/** Finestra "Sunflower": scelta del PC, poi l'immagine del plugin con sopra lo stato. */
 @Composable
 fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) {
     val state = window.state as RemoteStreamState
-    SideEffect { window.title = if (state.connected && state.pcName.isNotEmpty()) "Gioco dal PC – ${state.pcName}" else "Gioco dal PC" }
+    SideEffect { window.title = if (state.connected && state.pcName.isNotEmpty()) "Sunflower – ${state.pcName}" else "Sunflower" }
     // Monitor della finestra (per la qualità "come il monitor"): dimensione vera, non quella in dp.
     val view = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(view) {

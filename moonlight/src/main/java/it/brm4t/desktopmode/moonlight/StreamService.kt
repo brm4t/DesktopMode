@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Plugin "Gioco dal PC" per DesktopMode. Questo modulo è distribuito con licenza GNU GPL v3 o
+// Plugin "Sunflower" (gioco dal PC) per DesktopMode, basato su Moonlight. Questo modulo è distribuito con licenza GNU GPL v3 o
 // successiva (vedi LICENSE in questa cartella); il resto dell'app no.
 package it.brm4t.desktopmode.moonlight
 
@@ -134,10 +134,10 @@ class StreamService : Service() {
         runCatching {
             startService(Intent(this, StreamService::class.java))
             val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Gioco dal PC", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sunflower", NotificationManager.IMPORTANCE_LOW))
             val n = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_plugin)
-                .setContentTitle("Gioco dal PC")
+                .setContentTitle("Sunflower")
                 .setContentText("Collegato al desktop")
                 .setOngoing(true)
                 .build()

@@ -228,7 +228,7 @@ private fun DesktopPage(controller: PresentationController) {
     }
 
     // Chi non usa un PC a distanza può togliere l'icona dal menu Start e dal desktop.
-    SettingsSection("PC remoto (Chrome Remote Desktop) nel menu Start") {
+    SettingsSection("Remote Desktop (usa Chrome Remote Desktop) nel menu Start") {
         SettingsChip("Mostra", ScreenLayout.remotePcShown) { ScreenLayout.updateRemotePcShown(true) }
         SettingsChip("Nascondi", !ScreenLayout.remotePcShown) { ScreenLayout.updateRemotePcShown(false) }
     }

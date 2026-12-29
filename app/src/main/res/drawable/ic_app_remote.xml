@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona "PC remoto", stile Vetro. GENERATA da tools/icons/icone.mjs: non modificarla a mano,
+<!-- Icona "Remote Desktop", stile Vetro. GENERATA da tools/icons/icone.mjs: non modificarla a mano,
      cambiare lo script e rilanciare "node tools/icons/icone.mjs xml". -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"

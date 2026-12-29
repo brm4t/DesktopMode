@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          # Plugin "Gioco dal PC": moonlight-common-c (con enet e nanors) e mbedtls sono submodule.
+          # Plugin Sunflower: moonlight-common-c (con enet e nanors) e mbedtls sono submodule.
           submodules: recursive
 
       # Il progetto usa la toolchain JDK 25 (gradle-daemon-jvm.properties)
@@ -107,10 +107,10 @@ jobs:
           path: wear/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: warn
 
-      # Plugin "Gioco dal PC" (modulo :moonlight, licenza GPL-3 sua): APK separato, facoltativo.
+      # Plugin Sunflower, gioco dal PC (modulo :moonlight, licenza GPL-3 sua): APK separato, facoltativo.
       - uses: actions/upload-artifact@v4
         with:
-          name: DesktopMode-gioco-dal-pc-${{ env.BUILD_TYPE }}-${{ github.run_number }}
+          name: DesktopMode-sunflower-${{ env.BUILD_TYPE }}-${{ github.run_number }}
           path: moonlight/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: warn
 
@@ -133,11 +133,11 @@ jobs:
             cp "$WEAR" "DesktopMode-wear-build-$N.apk"
             FILES+=("DesktopMode-wear-build-$N.apk")
           fi
-          # Plugin "Gioco dal PC" (GPL-3, sorgenti nella cartella moonlight/), anche lui solo se c'è.
+          # Plugin Sunflower (GPL-3, sorgenti nella cartella moonlight/), anche lui solo se c'è.
           PLUGIN=$(ls moonlight/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
           if [ -n "$PLUGIN" ]; then
-            cp "$PLUGIN" "DesktopMode-gioco-dal-pc-build-$N.apk"
-            FILES+=("DesktopMode-gioco-dal-pc-build-$N.apk")
+            cp "$PLUGIN" "DesktopMode-sunflower-build-$N.apk"
+            FILES+=("DesktopMode-sunflower-build-$N.apk")
           fi
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then

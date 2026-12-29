@@ -19,7 +19,7 @@ import it.brm4t.desktopmode.ui.hoverClickable
 import it.brm4t.desktopmode.ui.theme.Fdc
 
 /**
- * "PC remoto": Chrome Remote Desktop (remotedesktop.google.com) nel motore di FireBrowser, come una
+ * "Remote Desktop": Chrome Remote Desktop (remotedesktop.google.com) nel motore di FireBrowser, come una
  * web app fissa. Niente protocollo nostro: la pagina di Google fa tutto (video, audio, appunti), noi
  * aggiungiamo la finestra e "Tasti al PC", che manda al PC anche le scorciatoie del nostro desktop.
  */
@@ -32,7 +32,8 @@ object RemotePc {
      */
     val webApp = WebApp(
         id = "remote",
-        name = "PC remoto",
+        // Nome nostro e generico: il servizio di Google si nomina solo come descrizione (marchio).
+        name = "Remote Desktop",
         startUrl = START_URL,
         scopeHost = "remotedesktop.google.com",
         iconPreset = null,

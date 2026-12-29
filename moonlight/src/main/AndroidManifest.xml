@@ -19,7 +19,7 @@
         android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:icon="@drawable/ic_plugin"
-        android:label="Desktop – Gioco dal PC">
+        android:label="Sunflower">
 
         <!-- Icona nel launcher: spiega cos'è e apre le impostazioni dell'app (avvio automatico su HyperOS). -->
         <activity

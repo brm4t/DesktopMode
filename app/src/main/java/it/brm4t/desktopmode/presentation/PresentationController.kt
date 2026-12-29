@@ -290,8 +290,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_TERMINAL, "Terminale", R.drawable.ic_app_terminal, "terminal"),
         internalApp(APP_MINIAPPS, "Mini-app", R.drawable.ic_app_miniapp, "miniapp"),
         internalApp(APP_ASSISTANT, "Assistente", R.drawable.ic_app_assistant, "assistant"),
-        internalApp(APP_REMOTE, "PC remoto", R.drawable.ic_app_remote, "remote"),
-        internalApp(APP_REMOTE_GAME, "Gioco dal PC", R.drawable.ic_app_pcgame, "pcgame"),
+        internalApp(APP_REMOTE, "Remote Desktop", R.drawable.ic_app_remote, "remote"),
+        internalApp(APP_REMOTE_GAME, "Sunflower", R.drawable.ic_app_sunflower, "sunflower"),
     )
 
     /**

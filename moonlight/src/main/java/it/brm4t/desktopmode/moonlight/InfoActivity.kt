@@ -25,8 +25,9 @@ class InfoActivity : Activity() {
         val pad = (24 * resources.displayMetrics.density).toInt()
         val info = TextView(this).apply {
             textSize = 16f
-            text = "Plugin \"Gioco dal PC\" per DesktopMode: il desktop del PC (Sunshine) sul monitor.\n\n" +
-                "Si usa dal desktop: PC remoto → 🎮 Gioco dal PC. La prima volta compare un PIN da scrivere " +
+            text = "Sunflower: plugin di DesktopMode per giocare col PC (Sunshine) sul monitor.\n" +
+                "Basato su Moonlight (moonlight-common-c, GPL-3): non è un'app ufficiale di Moonlight.\n\n" +
+                "Si usa dal desktop: icona Sunflower nel menu Start. La prima volta compare un PIN da scrivere " +
                 "in Sunshine sul PC (https://localhost:47990 → PIN).\n\n" +
                 "Il PC si cerca da solo nella rete. Se non lo trova (es. da fuori casa con la VPN) scrivi qui " +
                 "il suo indirizzo; vuoto = ricerca automatica."
