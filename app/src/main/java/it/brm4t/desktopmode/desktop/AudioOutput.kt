@@ -6,6 +6,7 @@ import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import it.brm4t.desktopmode.shizuku.ShizukuShell
 
 /**
  * Scelta dell'uscita audio (altoparlante, cuffie Bluetooth, monitor HDMI/USB...).
@@ -34,6 +35,19 @@ object AudioOutput {
         ) return
         // Ultima spiaggia: impostazioni audio.
         start(context, Intent(Settings.ACTION_SOUND_SETTINGS))
+    }
+
+    /**
+     * Riporta l'audio multimediale in automatico (segue TV, monitor, cuffie collegati) togliendo
+     * l'uscita fissata dal selettore di sistema: se lì si è scelto "altoparlante" con l'hub
+     * collegato, Android continua a usarlo anche con la TV. Solo con Shizuku (permesso di sistema).
+     * true = fatto, false = non riuscito, null = Shizuku non disponibile.
+     */
+    suspend fun resetAutomatic(): Boolean? {
+        val out = ShizukuShell.resetMediaRouting() ?: return null
+        Log.i("FDC-Audio", "resetMediaRouting -> $out")
+        // AudioSystem.SUCCESS = 0.
+        return out.trim() == "0"
     }
 
     private fun start(context: Context, intent: Intent): Boolean = runCatching {

@@ -1,5 +1,7 @@
 package it.brm4t.desktopmode.shizuku
 
+import android.media.AudioAttributes
+import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.InputDevice
@@ -117,6 +119,39 @@ class ShellService() : IShellService.Stub() {
         val instance = cls.getMethod("getInstance").invoke(null)!!
         instance to cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
     }
+
+    // --- Audio ---
+
+    /**
+     * Il selettore dell'uscita audio di sistema, quando si sceglie "altoparlante", salva
+     * l'altoparlante come uscita preferita per la strategia dei contenuti multimediali: da lì
+     * in poi musica e video restano sul telefono anche con TV o monitor HDMI collegati, finché
+     * qualcuno non la toglie. Serve MODIFY_AUDIO_ROUTING, che la shell ha (un'app normale no).
+     */
+    override fun resetMediaRouting(): String = try {
+        val binder = Class.forName("android.os.ServiceManager")
+            .getMethod("getService", String::class.java).invoke(null, "audio") as IBinder
+        val audio = Class.forName("android.media.IAudioService\$Stub")
+            .getMethod("asInterface", IBinder::class.java).invoke(null, binder)!!
+        // Per nome e numero di argomenti: la firma esatta cambia tra le versioni di Android.
+        val remove = audio.javaClass.methods.first {
+            it.name == "removePreferredDevicesForStrategy" && it.parameterTypes.size == 1
+        }
+        remove.invoke(audio, mediaStrategyId())?.toString() ?: "0"
+    } catch (e: Throwable) {
+        val cause = (e as? java.lang.reflect.InvocationTargetException)?.targetException ?: e
+        "${cause.javaClass.simpleName}: ${cause.message}"
+    }
+
+    /** Id della strategia che contiene USAGE_MEDIA (di solito 0, ma dipende dalla configurazione audio). */
+    private fun mediaStrategyId(): Int = runCatching {
+        val cls = Class.forName("android.media.audiopolicy.AudioProductStrategy")
+        val strategies = cls.getMethod("getAudioProductStrategies").invoke(null) as List<*>
+        val media = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+        val supports = cls.getMethod("supportsAudioAttributes", AudioAttributes::class.java)
+        val s = strategies.first { supports.invoke(it, media) == true }
+        cls.getMethod("getId").invoke(s) as Int
+    }.getOrDefault(0)
 
     private companion object {
         const val MAX_OUTPUT = 512 * 1024

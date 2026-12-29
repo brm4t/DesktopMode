@@ -203,6 +203,18 @@ object ShizukuShell {
         }
     }
 
+    /** Vedi [ShellService.resetMediaRouting]: "0" = fatto, null senza Shizuku. */
+    suspend fun resetMediaRouting(): String? = withContext(Dispatchers.IO) {
+        val s = service ?: return@withContext null
+        try {
+            s.resetMediaRouting()
+        } catch (e: Exception) {
+            Log.w(TAG, "resetMediaRouting", e)
+            onRemoteError()
+            null
+        }
+    }
+
     private fun onRemoteError() {
         main.post {
             if (service?.asBinder()?.pingBinder() != true) {
@@ -232,5 +244,5 @@ object ShizukuShell {
 
     private const val TAG = "ShizukuShell"
     private const val REQUEST_CODE = 7301
-    private const val SERVICE_VERSION = 4
+    private const val SERVICE_VERSION = 5
 }

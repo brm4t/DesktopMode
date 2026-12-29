@@ -19,4 +19,10 @@ interface IShellService {
      * action: MotionEvent.ACTION_*; buttons: MotionEvent.BUTTON_*; vScroll/hScroll per la rotella.
      */
     boolean injectMouse(int displayId, int action, float x, float y, int buttons, int actionButton, float vScroll, float hScroll) = 4;
+
+    /**
+     * Toglie l'uscita preferita per i contenuti multimediali (fissata dal selettore audio di sistema):
+     * l'audio torna a seguire il dispositivo collegato. Ritorna "0" se è andata, altrimenti l'errore.
+     */
+    String resetMediaRouting() = 5;
 }

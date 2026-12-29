@@ -844,7 +844,6 @@ internal fun AnimatedMediaKeysBar(visible: Boolean, onAction: (MediaAction) -> U
 
 @Composable
 private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     // Col vetro: superfici velate con bordo chiaro (più spente sulla schermata di blocco).
     val bg = if (dim) Color(0xFF0E0F12) else Color(0xFF1C1E24)
     val glassBg = if (dim) PhoneLockGlass else PhoneGlassFill
@@ -855,8 +854,8 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
     val pcSink = MediaKeys.pcSink()
     val playerVolume = if (pcSink != null) pcSink.level.takeIf { !pcSink.muted } ?: 0f else media?.volume
     val tracks = media?.tracks == true
-    var pcAudio by remember { mutableStateOf(false) }
-    if (pcAudio) PcAudioDialog(onDismiss = { pcAudio = false })
+    var audioDialog by remember { mutableStateOf(false) }
+    if (audioDialog) AudioDialog(onDismiss = { audioDialog = false })
     Row(
         Modifier.fillMaxWidth().height(44.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -886,17 +885,14 @@ private fun MediaKeysRow(onAction: (MediaAction) -> Unit, dim: Boolean) {
                 if (label != null) Text(label, color = fg, fontSize = if (icon != null) 10.sp else 13.sp, maxLines = 1)
             }
         }
-        // Uscita audio: col PC collegato (KDE) la finestra con le uscite e il volume del PC,
-        // altrimenti il selettore di Android (altoparlante, cuffie, monitor...).
-        val pcHasAudio = KdeConnect.connected != null && KdeConnect.pcSinks.isNotEmpty()
+        // Uscita audio: la finestra con le uscite del telefono, "Uscita automatica" e, col PC
+        // collegato (KDE), le uscite e il volume del PC.
         Box(
             Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .phoneSurface(RoundedCornerShape(12.dp), bg, glassBg)
-                .clickable {
-                    if (pcHasAudio) pcAudio = true else it.brm4t.desktopmode.desktop.AudioOutput.showPicker(context)
-                },
+                .clickable { audioDialog = true },
             contentAlignment = Alignment.Center,
         ) {
             Icon(FdcIcons.Headphones, contentDescription = "Uscita audio", tint = fg, modifier = Modifier.size(19.dp))

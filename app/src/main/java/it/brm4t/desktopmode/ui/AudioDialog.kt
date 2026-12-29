@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import it.brm4t.desktopmode.desktop.AudioOutput
 import it.brm4t.desktopmode.kde.KdeConnect
+import it.brm4t.desktopmode.shizuku.ShizukuShell
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val DialogBg = Color(0xFF1B1D22)
@@ -45,17 +48,22 @@ private val Muted = Color(0xFF9AA0AA)
 private const val SEND_EVERY_MS = 80L
 
 /**
- * Uscite audio del PC collegato con KDE Connect (tasto 🎧 della barra multimediale):
- * per ognuna volume e muto; un tocco sul nome sposta l'audio del PC su quell'uscita.
- * In fondo il selettore di Android per le uscite del telefono.
+ * Finestra del tasto 🎧 della barra multimediale.
+ * - Col PC collegato con KDE Connect: le sue uscite audio, per ognuna volume e muto; un tocco sul
+ *   nome sposta l'audio del PC su quell'uscita.
+ * - Sempre: il selettore di Android per le uscite del telefono e "Uscita automatica", che toglie
+ *   l'uscita fissata dal selettore di sistema (con Shizuku, vedi [AudioOutput.resetAutomatic]).
  */
 @Composable
-internal fun PcAudioDialog(onDismiss: () -> Unit) {
+internal fun AudioDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    // Aperta la finestra: elenco fresco (cuffie collegate al PC nel frattempo...).
-    LaunchedEffect(Unit) { KdeConnect.refreshPcSinks() }
+    val scope = rememberCoroutineScope()
     val pc = KdeConnect.connected
-    LaunchedEffect(pc) { if (pc == null) onDismiss() }
+    // Aperta la finestra: elenco fresco (cuffie collegate al PC nel frattempo...).
+    LaunchedEffect(pc) { if (pc != null) KdeConnect.refreshPcSinks() }
+    // Esito dell'ultimo "Uscita automatica" (resta scritto sotto la voce).
+    var resetResult by remember { mutableStateOf<String?>(null) }
+    var resetting by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = onDismiss) {
         DialogGlass()
         Column(
@@ -63,26 +71,68 @@ internal fun PcAudioDialog(onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Audio di ${pc?.name ?: "PC"}", color = Color.White, fontSize = 17.sp)
-            val sinks = KdeConnect.pcSinks
-            if (sinks.isEmpty()) {
-                Text("Il PC non ha mandato le sue uscite audio.", color = Muted, fontSize = 13.sp)
+            if (pc != null) {
+                Text("Audio di ${pc.name}", color = Color.White, fontSize = 17.sp)
+                val sinks = KdeConnect.pcSinks
+                if (sinks.isEmpty()) {
+                    Text("Il PC non ha mandato le sue uscite audio.", color = Muted, fontSize = 13.sp)
+                }
+                sinks.forEach { s -> SinkRow(s) }
+                Text("Telefono", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+            } else {
+                Text("Audio", color = Color.White, fontSize = 17.sp)
             }
-            sinks.forEach { s -> SinkRow(s) }
             // Uscite del telefono (altoparlante, cuffie, monitor): il selettore di Android.
-            Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(phoneColor(RowBg))
-                    .clickable {
-                        onDismiss()
-                        AudioOutput.showPicker(context)
+            ActionRow(
+                title = "Uscite del telefono",
+                subtitle = null,
+                enabled = true,
+                onClick = {
+                    onDismiss()
+                    AudioOutput.showPicker(context)
+                },
+            )
+            // Se nel selettore si è scelto l'altoparlante, Android ci resta anche con TV/monitor:
+            // questa voce lo rimette in automatico. Serve Shizuku.
+            val shizuku = ShizukuShell.ready
+            ActionRow(
+                title = "Uscita automatica",
+                subtitle = when {
+                    resetting -> "Un attimo…"
+                    resetResult != null -> resetResult
+                    !shizuku -> "Serve Shizuku"
+                    else -> "Se l'audio resta sul telefono con TV o monitor collegati"
+                },
+                enabled = shizuku && !resetting,
+                onClick = {
+                    resetting = true
+                    scope.launch {
+                        resetResult = when (AudioOutput.resetAutomatic()) {
+                            true -> "Fatto: l'audio segue di nuovo il dispositivo collegato"
+                            false -> "Non riuscito"
+                            null -> "Serve Shizuku"
+                        }
+                        resetting = false
                     }
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(FdcIcons.Headphones, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
-                Text("Uscite del telefono", color = Color.White, fontSize = 14.sp)
-            }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionRow(title: String, subtitle: String?, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(phoneColor(RowBg))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(FdcIcons.Headphones, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
+        Column {
+            Text(title, color = if (enabled) Color.White else Muted, fontSize = 14.sp)
+            if (subtitle != null) Text(subtitle, color = Muted, fontSize = 11.sp)
         }
     }
 }
