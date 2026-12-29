@@ -4,6 +4,8 @@
 
     <!-- Browser interno della modalità Presentazione -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Gioco dal PC: vibrazione chiesta dal gioco, sui controller e sul telefono usato come pad. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- KDE Connect: trovare i PC sulla rete Wi‑Fi (Android 17 e successivi lo chiedono a parte). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- Desktop nel browser: Wi‑Fi senza risparmio energetico mentre si trasmette (WifiLock) -->

@@ -42,6 +42,10 @@ class StreamService : Service() {
                 height = o.getInt(RemoteStreamApi.OPT_HEIGHT, 1080).coerceIn(360, 4320),
                 fps = o.getInt(RemoteStreamApi.OPT_FPS, 60).coerceIn(30, 240),
                 bitrateKbps = o.getInt(RemoteStreamApi.OPT_BITRATE_KBPS, 20_000).coerceIn(1_000, 300_000),
+                onRumble = { controller, low, high ->
+                    val c = synchronized(lock) { callback }
+                    if (c != null) runCatching { c.onRumble(controller, low, high) }
+                },
             ) { state, message ->
                 val c = synchronized(lock) { callback } ?: return@MoonlightSession
                 runCatching { c.onState(state, message) }
@@ -87,12 +91,15 @@ class StreamService : Service() {
             synchronized(lock) { session }?.key(keyCode, metaState, down)
         }
 
-        override fun gamepad(buttons: Int, leftTrigger: Int, rightTrigger: Int, lsX: Int, lsY: Int, rsX: Int, rsY: Int) {
-            synchronized(lock) { session }?.gamepad(buttons, leftTrigger, rightTrigger, lsX, lsY, rsX, rsY)
+        override fun gamepad(
+            controller: Int, activeMask: Int, buttons: Int, leftTrigger: Int, rightTrigger: Int,
+            lsX: Int, lsY: Int, rsX: Int, rsY: Int,
+        ) {
+            synchronized(lock) { session }?.gamepad(controller, activeMask, buttons, leftTrigger, rightTrigger, lsX, lsY, rsX, rsY)
         }
 
-        override fun gamepadGone() {
-            synchronized(lock) { session }?.gamepadGone()
+        override fun gamepadRemoved(controller: Int, activeMask: Int) {
+            synchronized(lock) { session }?.gamepadRemoved(controller, activeMask)
         }
     }
 

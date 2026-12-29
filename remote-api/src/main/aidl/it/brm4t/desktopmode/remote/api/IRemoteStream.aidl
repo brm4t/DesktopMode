@@ -48,11 +48,13 @@ interface IRemoteStream {
     oneway void key(int keyCode, int metaState, boolean down);
 
     /**
-     * Stato completo del controller (uno solo, come un pad Xbox), mandato a ogni cambiamento.
+     * Stato completo del controller [controller] (0 = giocatore 1, fino a 3), come un pad Xbox,
+     * mandato a ogni cambiamento. [activeMask] = bit dei controller presenti (bit 0 = giocatore 1).
      * [buttons] = RemoteStreamApi.PAD_*; grilletti 0..255; levette -32768..32767 (Y positiva = in alto).
      */
-    oneway void gamepad(int buttons, int leftTrigger, int rightTrigger, int lsX, int lsY, int rsX, int rsY);
+    oneway void gamepad(int controller, int activeMask, int buttons, int leftTrigger, int rightTrigger,
+            int lsX, int lsY, int rsX, int rsY);
 
-    /** Il controller è stato scollegato (o la finestra non lo riceve più): il PC rilascia tutto. */
-    oneway void gamepadGone();
+    /** Controller [controller] scollegato (o non più al PC): il PC lo toglie e rilascia i suoi tasti. */
+    oneway void gamepadRemoved(int controller, int activeMask);
 }

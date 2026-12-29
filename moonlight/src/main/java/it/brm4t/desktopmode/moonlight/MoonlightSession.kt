@@ -32,6 +32,8 @@ class MoonlightSession(
     private val height: Int,
     private val fps: Int,
     private val bitrateKbps: Int,
+    /** Vibrazione chiesta dal PC per un controller (al desktop, che sa quale pad fisico far vibrare). */
+    private val onRumble: (controller: Int, lowFreq: Int, highFreq: Int) -> Unit,
     private val report: (state: Int, message: String) -> Unit,
 ) : MoonBridge.Listener {
     @Volatile private var stopped = false
@@ -202,30 +204,44 @@ class MoonlightSession(
         )
     }
 
-    /** Il PC sa già del controller (annuncio mandato in questa sessione)? */
-    @Volatile private var padAnnounced = false
+    /** Controller già annunciati al PC in questa sessione (bit 0 = giocatore 1). */
+    @Volatile private var padsAnnounced = 0
 
-    /** Controller numero 0, come un pad Xbox: il primo stato lo annuncia al PC (che crea il suo pad virtuale). */
-    fun gamepad(buttons: Int, leftTrigger: Int, rightTrigger: Int, lsX: Int, lsY: Int, rsX: Int, rsY: Int) {
-        if (!streaming) return
-        if (!padAnnounced) {
-            MoonBridge.nativeControllerArrival(
-                0, 1, MoonBridge.CONTROLLER_TYPE_XBOX, MoonBridge.XBOX_BUTTONS, MoonBridge.CONTROLLER_CAP_ANALOG_TRIGGERS,
-            )
-            padAnnounced = true
+    /**
+     * Controller [controller] come un pad Xbox: il primo stato lo annuncia al PC (che crea il suo
+     * pad virtuale, con la vibrazione). [activeMask] = tutti i controller presenti.
+     */
+    fun gamepad(controller: Int, activeMask: Int, buttons: Int, leftTrigger: Int, rightTrigger: Int, lsX: Int, lsY: Int, rsX: Int, rsY: Int) {
+        if (!streaming || controller !in 0 until RemoteStreamApi.MAX_PADS) return
+        val bit = 1 shl controller
+        val mask = (activeMask or bit) and 0xF
+        synchronized(this) {
+            if (padsAnnounced and bit == 0) {
+                MoonBridge.nativeControllerArrival(
+                    controller.toByte(), mask.toShort(), MoonBridge.CONTROLLER_TYPE_XBOX, MoonBridge.XBOX_BUTTONS,
+                    (MoonBridge.CONTROLLER_CAP_ANALOG_TRIGGERS.toInt() or MoonBridge.CONTROLLER_CAP_RUMBLE.toInt()).toShort(),
+                )
+                padsAnnounced = padsAnnounced or bit
+            }
         }
         MoonBridge.nativeController(
-            0, 1, buttons, leftTrigger.coerceIn(0, 255).toByte(), rightTrigger.coerceIn(0, 255).toByte(),
+            controller.toByte(), mask.toShort(), buttons, leftTrigger.coerceIn(0, 255).toByte(), rightTrigger.coerceIn(0, 255).toByte(),
             lsX.toStick(), lsY.toStick(), rsX.toStick(), rsY.toStick(),
         )
     }
 
-    /** Pad scollegato: maschera vuota = il PC lo toglie (e rilascia i tasti rimasti premuti). */
-    fun gamepadGone() {
-        if (!streaming || !padAnnounced) return
-        MoonBridge.nativeController(0, 0, 0, 0, 0, 0, 0, 0, 0)
-        padAnnounced = false
+    /** Controller tolto: evento vuoto col suo bit spento nella maschera = il PC lo toglie e rilascia i tasti. */
+    fun gamepadRemoved(controller: Int, activeMask: Int) {
+        if (!streaming || controller !in 0 until RemoteStreamApi.MAX_PADS) return
+        val bit = 1 shl controller
+        synchronized(this) {
+            if (padsAnnounced and bit == 0) return
+            padsAnnounced = padsAnnounced and bit.inv()
+        }
+        MoonBridge.nativeController(controller.toByte(), (activeMask and bit.inv() and 0xF).toShort(), 0, 0, 0, 0, 0, 0, 0)
     }
+
+    override fun rumble(controller: Int, lowFreq: Int, highFreq: Int) = onRumble(controller, lowFreq, highFreq)
 
     private fun Int.toStick(): Short = coerceIn(-32768, 32767).toShort()
 

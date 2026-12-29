@@ -99,6 +99,8 @@ class GamepadInput(
     /** Tasto dal controller. true = consumato. */
     fun onKey(e: KeyEvent): Boolean {
         if (!isGamepad(e.source, e.device, e.keyCode)) return false
+        // Gioco dal PC in primo piano: tutti i controller al PC (interni = giocatore 1, esterni = 2-4).
+        remoteStream()?.let { return it.padKey(e) }
         // Controller esterno (⚙ del telefono): solo un pad in più della pagina, mai il desktop.
         if (PadDevices.isExternal(e.device)) {
             val slot = PadDevices.slotOf(e.device)
@@ -106,7 +108,6 @@ class GamepadInput(
             return true
         }
         if (host == null) return false
-        remoteStream()?.let { return it.padKey(e) }
         activeGame()?.let { g -> return if (g is BrowserGamePad) browserKey(g, e) else gameKey(g, e) }
         val down = e.action == KeyEvent.ACTION_DOWN
         val up = e.action == KeyEvent.ACTION_UP
@@ -143,16 +144,16 @@ class GamepadInput(
     fun onMotion(e: MotionEvent): Boolean {
         if (e.actionMasked != MotionEvent.ACTION_MOVE) return false
         if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false
+        remoteStream()?.let {
+            it.padMotion(e)
+            return true
+        }
         if (PadDevices.isExternal(e.device)) {
             val slot = PadDevices.slotOf(e.device)
             if (slot > 0) ExternalPads.onMotion(slot, e, externalTab()) { gameAxis(e, it) }
             return true
         }
         if (host == null) return false
-        remoteStream()?.let {
-            it.padMotion(e)
-            return true
-        }
         activeGame()?.let { g ->
             if (g is BrowserGamePad) browserMotion(g, e) else gameMotion(g, e)
             return true

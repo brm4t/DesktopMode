@@ -171,6 +171,10 @@ fun TrackpadScreen(
     val gameTouchpad = activeGame == null || gameControlsFor !== activeGame
     /** Pad di navigazione sul telefono (fuori dai giochi), aperto col pulsante 🎮 del touchpad. */
     var navPad by remember { mutableStateOf(false) }
+    /** Gioco dal PC collegato in primo piano: il 🎮 apre il pad Xbox che va al PC. */
+    val remoteStream = ((presentation as? PresentationController)?.topWindow?.state as? it.brm4t.desktopmode.presentation.RemoteStreamState)
+        ?.takeIf { it.connected }
+    var streamPadFor by remember { mutableStateOf<Any?>(null) }
     /** Tastiera PC integrata aperta (anche senza un campo: i tasti vanno alla finestra). */
     var pcKeyboardOpen by remember { mutableStateOf(false) }
     /** Scelta della tastiera (pressione lunga sul tasto Tastiera). */
@@ -531,7 +535,10 @@ fun TrackpadScreen(
                         {
                             if (keyboardTarget != null) closeKeyboard()
                             openWindows = null
-                            if (activeGame != null) {
+                            if (remoteStream != null) {
+                                // Gioco dal PC: pad Xbox verso il PC (se è già aperto lo chiude).
+                                streamPadFor = if (streamPadFor === remoteStream) null else remoteStream
+                            } else if (activeGame != null) {
                                 // Gioco in primo piano (icona rossa): apre i suoi comandi; se sono già aperti li chiude.
                                 gameControlsFor = if (gameTouchpad) activeGame else null
                             } else {
@@ -625,8 +632,12 @@ fun TrackpadScreen(
     if (activeGame != null && !gameTouchpad && activeGame.fullScreenControls && !screenLocked) {
         activeGame.PhoneControls(Modifier.fillMaxSize(), onTouchpad = { gameControlsFor = null })
     }
+    // Pad Xbox di Gioco dal PC: resta finché la finestra del gioco è in primo piano e collegata.
+    if (remoteStream != null && streamPadFor === remoteStream && !screenLocked) {
+        it.brm4t.desktopmode.presentation.RemoteStreamPad(remoteStream, onClose = { streamPadFor = null })
+    }
     // Pad di navigazione (fuori dai giochi): se parte un gioco lascia il posto ai suoi comandi.
-    if (navPad && activeGame == null && presentation != null && !screenLocked) {
+    if (navPad && activeGame == null && remoteStream == null && presentation != null && !screenLocked) {
         it.brm4t.desktopmode.presentation.NavPad(onClose = { navPad = false })
     }
     // «Gioca col pad»: il pad della festa al posto del touchpad, sopra a tutto tranne il lucchetto.

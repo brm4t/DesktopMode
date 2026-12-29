@@ -25,7 +25,7 @@ static pthread_key_t gDetachKey;
 
 static jmethodID midDrSetup, midDrStart, midDrStop, midDrCleanup, midDrSubmit;
 static jmethodID midArInit, midArStart, midArStop, midArCleanup, midArPlay;
-static jmethodID midStageStarting, midStageFailed, midConnStarted, midConnTerminated, midConnStatus;
+static jmethodID midStageStarting, midStageFailed, midConnStarted, midConnTerminated, midConnStatus, midRumble;
 
 static uint8_t* gVideoBuf;
 static jlong gVideoCap;
@@ -92,6 +92,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     midConnStarted = (*env)->GetStaticMethodID(env, gBridge, "clConnectionStarted", "()V");
     midConnTerminated = (*env)->GetStaticMethodID(env, gBridge, "clConnectionTerminated", "(I)V");
     midConnStatus = (*env)->GetStaticMethodID(env, gBridge, "clConnectionStatus", "(I)V");
+    midRumble = (*env)->GetStaticMethodID(env, gBridge, "clRumble", "(III)V");
     if ((*env)->ExceptionCheck(env)) {
         (*env)->ExceptionClear(env);
         return JNI_ERR;
@@ -261,6 +262,14 @@ static void clConnectionStatusUpdate(int status) {
     clearException(env);
 }
 
+// Vibrazione chiesta dal gioco sul PC: motore a bassa e ad alta frequenza, 0..65535 (0 = ferma).
+static void clRumble(unsigned short controllerNumber, unsigned short lowFreqMotor, unsigned short highFreqMotor) {
+    JNIEnv* env = getEnv();
+    if (env == NULL) return;
+    (*env)->CallStaticVoidMethod(env, gBridge, midRumble, (jint)controllerNumber, (jint)lowFreqMotor, (jint)highFreqMotor);
+    clearException(env);
+}
+
 // --- Metodi chiamati da Kotlin
 
 static char* dupJString(JNIEnv* env, jstring s) {
@@ -333,6 +342,7 @@ Java_it_brm4t_desktopmode_moonlight_MoonBridge_nativeStartConnection(
     cl.connectionStarted = clConnectionStarted;
     cl.connectionTerminated = clConnectionTerminated;
     cl.connectionStatusUpdate = clConnectionStatusUpdate;
+    cl.rumble = clRumble;
 
     DECODER_RENDERER_CALLBACKS dr;
     LiInitializeVideoCallbacks(&dr);

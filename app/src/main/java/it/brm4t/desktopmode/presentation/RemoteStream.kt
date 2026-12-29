@@ -123,6 +123,13 @@ object RemotePcs {
         prefs(context).edit().putInt("monitor_${address.orEmpty()}", n).apply()
     }
 
+    /** Pad del telefono come giocatore a parte (true) o insieme ai controller fisici come giocatore 1. */
+    fun phonePadSeparate(context: Context): Boolean = prefs(context).getBoolean("phone_pad_separate", false)
+
+    fun setPhonePadSeparate(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean("phone_pad_separate", on).apply()
+    }
+
     // --- Mouse relativo (giochi in prima persona): mai, solo a schermo intero, sempre
 
     const val MOUSE_NEVER = 0
@@ -309,8 +316,26 @@ class RemoteStreamState(context: Context) {
 
     fun toggleRelative() {
         relativeOverride = !relativeWanted
+        relativeSuspended = false
         cancelAltMenu()
     }
+
+    /**
+     * Mouse liberato senza volerlo cambiare (Start aperto, cursore sull'altro monitor, finestra in
+     * secondo piano): non si riprende da solo, ma col prossimo clic sull'immagine del PC.
+     */
+    var relativeSuspended by mutableStateOf(false)
+
+    /**
+     * Qualità «come il monitor» e finestra ora su un monitor con un'altra risoluzione: quella
+     * nuova (per l'avviso «Ricollega»), null = va bene così.
+     */
+    val betterSize: android.util.Size?
+        get() {
+            if (!connected || quality.height != 0) return null
+            val s = RemotePcs.size(quality, monitorSize)
+            return s.takeIf { it.width != videoWidth || it.height != videoHeight }
+        }
 
     /**
      * Alt l'ha già ricevuto il PC (va tutto a lui) ma il tasto dopo l'abbiamo tenuto noi: un Ctrl
@@ -552,6 +577,10 @@ class RemoteStreamState(context: Context) {
                 if (state == RemoteStreamApi.STATE_STREAMING) restorePcMonitor()
             }
         }
+
+        override fun onRumble(controller: Int, lowFreq: Int, highFreq: Int) {
+            main.post { if (connected) pads.rumble(controller, lowFreq, highFreq) }
+        }
     }
 
     private val connection = object : ServiceConnection {
@@ -669,6 +698,7 @@ class RemoteStreamState(context: Context) {
 
     fun close() {
         disconnect()
+        pads.dispose()
         finder.stop()
     }
 
@@ -714,107 +744,40 @@ class RemoteStreamState(context: Context) {
         return true
     }
 
-    // --- Controller: lo stato intero va al PC a ogni cambiamento (come un pad Xbox) ---
+    // --- Controller (fisici e pad del telefono, più giocatori, modo Mouse, vibrazione): RemotePads ---
 
-    private var padButtons = 0
-    private var hatButtons = 0
-    private var padLt = 0
-    private var padRt = 0
-    private var padLsX = 0
-    private var padLsY = 0
-    private var padRsX = 0
-    private var padRsY = 0
-    private var padSent = false
-
-    /** Tasto del controller: true = usato (va al PC). */
-    fun padKey(e: KeyEvent): Boolean {
-        if (!started) return false
-        val down = e.action == KeyEvent.ACTION_DOWN
-        if (down && e.repeatCount > 0) return true
-        when (e.keyCode) {
-            // Grilletti digitali (controller senza asse analogico).
-            KeyEvent.KEYCODE_BUTTON_L2 -> padLt = if (down) 255 else 0
-            KeyEvent.KEYCODE_BUTTON_R2 -> padRt = if (down) 255 else 0
-            else -> {
-                val flag = padFlag(e.keyCode) ?: return false
-                padButtons = if (down) padButtons or flag else padButtons and flag.inv()
-            }
+    internal val pads = RemotePads(appContext, object : PadSink {
+        override fun sendPad(controller: Int, activeMask: Int, s: PadState) {
+            if (started) runCatching { service?.gamepad(controller, activeMask, s.buttons, s.lt, s.rt, s.lsx, s.lsy, s.rsx, s.rsy) }
         }
-        sendPad()
-        return true
-    }
 
-    /** Levette, grilletti analogici e croce "a cappello" (HAT). */
-    fun padMotion(e: MotionEvent) {
-        if (!started) return
-        fun axis(a: Int) = e.getAxisValue(a)
-        fun stick(v: Float) = (v * 32767f).toInt().coerceIn(-32768, 32767)
-        fun trigger(a: Float, b: Float) = (maxOf(a, b) * 255f).toInt().coerceIn(0, 255)
-        padLsX = stick(axis(MotionEvent.AXIS_X))
-        padLsY = -stick(axis(MotionEvent.AXIS_Y)) // Android: in basso positivo; GameStream: in alto
-        padRsX = stick(axis(MotionEvent.AXIS_Z))
-        padRsY = -stick(axis(MotionEvent.AXIS_RZ))
-        val hasTriggers = e.device?.let { d ->
-            d.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null || d.getMotionRange(MotionEvent.AXIS_BRAKE) != null
-        } == true
-        if (hasTriggers) {
-            padLt = trigger(axis(MotionEvent.AXIS_LTRIGGER), axis(MotionEvent.AXIS_BRAKE))
-            padRt = trigger(axis(MotionEvent.AXIS_RTRIGGER), axis(MotionEvent.AXIS_GAS))
+        override fun removePad(controller: Int, activeMask: Int) {
+            if (started) runCatching { service?.gamepadRemoved(controller, activeMask) }
         }
-        val hx = axis(MotionEvent.AXIS_HAT_X)
-        val hy = axis(MotionEvent.AXIS_HAT_Y)
-        hatButtons = (if (hx < -0.5f) RemoteStreamApi.PAD_LEFT else 0) or (if (hx > 0.5f) RemoteStreamApi.PAD_RIGHT else 0) or
-            (if (hy < -0.5f) RemoteStreamApi.PAD_UP else 0) or (if (hy > 0.5f) RemoteStreamApi.PAD_DOWN else 0)
-        sendPad()
-    }
 
-    private var lastSent: List<Int>? = null
+        override fun mouseButton(button: Int, down: Boolean) = this@RemoteStreamState.button(button, down)
+        override fun mouseScroll(dx: Float, dy: Float) = this@RemoteStreamState.scroll(dx, dy)
 
-    private fun sendPad() {
-        val now = listOf(padButtons or hatButtons, padLt, padRt, padLsX, padLsY, padRsX, padRsY)
-        if (now == lastSent) return
-        lastSent = now
-        padSent = true
-        runCatching { service?.gamepad(now[0], now[1], now[2], now[3], now[4], now[5], now[6]) }
-    }
+        override fun pcKey(code: Int, down: Boolean) {
+            if (started) runCatching { service?.key(code, 0, down) }
+        }
 
-    /** Il controller non va più al PC (finestra in secondo piano, Start aperto): il PC rilascia tutto. */
-    fun padGone() {
-        if (padSent) runCatching { service?.gamepadGone() }
-        resetPad()
-    }
+        override fun hint(text: String) {
+            padHint = text
+        }
+    })
 
-    private fun resetPad() {
-        padButtons = 0
-        hatButtons = 0
-        padLt = 0
-        padRt = 0
-        padLsX = 0
-        padLsY = 0
-        padRsX = 0
-        padRsY = 0
-        padSent = false
-        lastSent = null
-    }
+    /** Avviso dei controller (modo Gioco/Mouse, giocatore del pad del telefono), per qualche secondo. */
+    var padHint by mutableStateOf<String?>(null)
 
-    private fun padFlag(code: Int): Int? = when (code) {
-        KeyEvent.KEYCODE_BUTTON_A -> RemoteStreamApi.PAD_A
-        KeyEvent.KEYCODE_BUTTON_B -> RemoteStreamApi.PAD_B
-        KeyEvent.KEYCODE_BUTTON_X -> RemoteStreamApi.PAD_X
-        KeyEvent.KEYCODE_BUTTON_Y -> RemoteStreamApi.PAD_Y
-        KeyEvent.KEYCODE_BUTTON_L1 -> RemoteStreamApi.PAD_LB
-        KeyEvent.KEYCODE_BUTTON_R1 -> RemoteStreamApi.PAD_RB
-        KeyEvent.KEYCODE_BUTTON_THUMBL -> RemoteStreamApi.PAD_LS_CLICK
-        KeyEvent.KEYCODE_BUTTON_THUMBR -> RemoteStreamApi.PAD_RS_CLICK
-        KeyEvent.KEYCODE_BUTTON_START -> RemoteStreamApi.PAD_START
-        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> RemoteStreamApi.PAD_BACK
-        KeyEvent.KEYCODE_BUTTON_MODE -> RemoteStreamApi.PAD_GUIDE
-        KeyEvent.KEYCODE_DPAD_UP -> RemoteStreamApi.PAD_UP
-        KeyEvent.KEYCODE_DPAD_DOWN -> RemoteStreamApi.PAD_DOWN
-        KeyEvent.KEYCODE_DPAD_LEFT -> RemoteStreamApi.PAD_LEFT
-        KeyEvent.KEYCODE_DPAD_RIGHT -> RemoteStreamApi.PAD_RIGHT
-        else -> null
-    }
+    /** Tasto del controller fisico: true = usato (va al PC). */
+    fun padKey(e: KeyEvent): Boolean = pads.key(e)
+
+    /** Levette, grilletti analogici e croce "a cappello" del controller fisico. */
+    fun padMotion(e: MotionEvent) = pads.motion(e)
+
+    /** I controller non vanno più al PC (finestra in secondo piano, Start aperto): il PC rilascia tutto. */
+    fun padGone() = pads.allGone()
 }
 
 /** Campo "Nome" / "Indirizzo" del modulo Aggiungi PC, scritto dal telefono o dalla tastiera fisica. */
@@ -852,11 +815,24 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController) 
     LaunchedEffect(view) {
         view.display?.mode?.let { state.monitorSize = android.util.Size(it.physicalWidth, it.physicalHeight) }
     }
-    // Mouse catturato (relativo) solo con la finestra in primo piano, collegata e senza menu sopra:
-    // aprendo Start (Ctrl+Esc) o passando ad altro il nostro cursore torna.
-    LaunchedEffect(state) {
-        snapshotFlow { state.connected && state.relativeWanted && controller.remotePadTarget() === state }
-            .collect { state.setRelativeActive(it) }
+    // Mouse catturato (relativo) solo con la finestra in primo piano, collegata, senza menu sopra e
+    // col cursore sul suo monitor. Se si libera per uno di questi motivi (Start, altra finestra,
+    // cursore sull'altro monitor) non si riprende da solo: col prossimo clic sull'immagine.
+    val windowDisplay = controller.screens.firstOrNull { it.key == controller.screenOf(window) }?.displayId
+    LaunchedEffect(state, windowDisplay) {
+        val cursor = DesktopSession.cursor
+        snapshotFlow {
+            val want = state.connected && state.relativeWanted && !state.relativeSuspended
+            val ok = controller.remotePadTarget() === state && (windowDisplay == null || cursor.displayId == windowDisplay)
+            want to ok
+        }.collect { (want, ok) ->
+            if (want && ok) {
+                state.setRelativeActive(true)
+            } else {
+                if (want && state.relativeActive) state.relativeSuspended = true
+                state.setRelativeActive(false)
+            }
+        }
     }
     // Tasto centrale del mouse vero col mouse assoluto: va al PC se il cursore è sopra l'immagine.
     DisposableEffect(state) {
@@ -948,6 +924,12 @@ private fun StreamTopBar(state: RemoteStreamState, displayId: Int?, modifier: Mo
         ) {
             Text("Monitor del PC", color = Muted, fontSize = 12.sp)
             for (n in 1..2) Chip("🖥 $n", state.pcMonitor == n) { state.selectPcMonitor(n) }
+            state.betterSize?.let { s ->
+                Chip("↻ Ricollega a ${s.width}×${s.height}", selected = true) {
+                    shown = false
+                    state.retry()
+                }
+            }
             if (state.fullscreen) {
                 val shape = androidx.compose.foundation.shape.CircleShape
                 Box(
@@ -1233,6 +1215,8 @@ private fun StreamView(state: RemoteStreamState) {
                             when (e.type) {
                                 PointerEventType.Scroll -> state.scroll(-c.scrollDelta.x, -c.scrollDelta.y)
                                 PointerEventType.Press, PointerEventType.Release, PointerEventType.Move -> {
+                                    // Clic sull'immagine: il mouse al PC liberato si riprende.
+                                    if (e.type == PointerEventType.Press) state.relativeSuspended = false
                                     // I nostri clic arrivano come tocchi (niente tasti del mouse): tocco = sinistro.
                                     val p = if (e.buttons.isPrimaryPressed || e.buttons.isSecondaryPressed) {
                                         e.buttons.isPrimaryPressed
@@ -1253,6 +1237,30 @@ private fun StreamView(state: RemoteStreamState) {
                 },
         )
       }
+        // Qualità «come il monitor» e finestra su un monitor diverso: dove ricollegarsi (il pulsante
+        // sta nella barra in alto, dove il nostro cursore si vede).
+        val better = state.betterSize
+        LaunchedEffect(better) {
+            if (better != null) state.padHint = "Monitor con un'altra risoluzione: «Ricollega a ${better.width}×${better.height}» nella barra in alto"
+        }
+        // Avviso dei controller (modo Gioco/Mouse, giocatore del pad del telefono).
+        state.padHint?.let { hint ->
+            LaunchedEffect(hint) {
+                kotlinx.coroutines.delay(3_500)
+                if (state.padHint == hint) state.padHint = null
+            }
+            Text(
+                hint,
+                color = Color(0xFFE6E8EC),
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xCC202228))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
         // Mouse appena catturato: per qualche secondo, come si libera.
         if (state.lockHint && state.state == RemoteStreamApi.STATE_STREAMING) {
             LaunchedEffect(Unit) {

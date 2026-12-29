@@ -38,6 +38,8 @@ object MoonBridge {
         fun connectionStarted()
         fun connectionTerminated(error: Int)
         fun connectionStatus(poor: Boolean) {}
+        /** Vibrazione del controller [controller] (motori 0..65535, 0 e 0 = ferma). */
+        fun rumble(controller: Int, lowFreq: Int, highFreq: Int) {}
     }
 
     @Volatile var listener: Listener? = null
@@ -54,6 +56,7 @@ object MoonBridge {
     const val ENCFLG_AUDIO = 0x1
     const val CONTROLLER_TYPE_XBOX: Byte = 0x01
     const val CONTROLLER_CAP_ANALOG_TRIGGERS: Short = 0x01
+    const val CONTROLLER_CAP_RUMBLE: Short = 0x02
     /** Tasti di un pad Xbox (A B X Y, croce, Start/Back/Guida, spalle, clic delle levette). */
     const val XBOX_BUTTONS = 0xF7FF
     const val AUDIO_CONFIGURATION_STEREO = (0x3 shl 16) or (2 shl 8) or 0xCA
@@ -95,6 +98,7 @@ object MoonBridge {
     @JvmStatic fun clConnectionStarted() { listener?.connectionStarted() }
     @JvmStatic fun clConnectionTerminated(error: Int) { listener?.connectionTerminated(error) }
     @JvmStatic fun clConnectionStatus(status: Int) { listener?.connectionStatus(status != 0) }
+    @JvmStatic fun clRumble(controller: Int, lowFreq: Int, highFreq: Int) { listener?.rumble(controller, lowFreq, highFreq) }
 
     // --- Verso il C
 
