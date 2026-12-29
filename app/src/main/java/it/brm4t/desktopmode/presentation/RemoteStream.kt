@@ -939,7 +939,7 @@ class RemoteStreamState(context: Context) {
             if (started) runCatching { service?.gamepadRemoved(controller, activeMask) }
         }
 
-        override fun mouseButton(button: Int, down: Boolean) = this@RemoteStreamState.button(button, down)
+        override fun mouseButton(button: Int, down: Boolean) = padMouseButton(button, down)
         override fun mouseMove(d: androidx.compose.ui.geometry.Offset) = cursor.moveBy(d)
         override fun mouseScroll(dx: Float, dy: Float) = this@RemoteStreamState.scroll(dx, dy)
 
@@ -951,6 +951,35 @@ class RemoteStreamState(context: Context) {
             padHint = text
         }
     })
+
+    /** Tasti del modo Mouse premuti col nostro cursore (fuori dall'immagine): il rilascio va lì. */
+    private val localPadButtons = HashSet<Int>()
+
+    /**
+     * Tasto del controller in modo Mouse. Al PC solo col cursore sopra l'immagine (o col mouse
+     * catturato); fuori (✕ della finestra, barra delle app, barra in alto aperta) clicca il nostro
+     * cursore, come il mouse vero: prima il clic andava sempre al PC e la finestra non si chiudeva.
+     */
+    private fun padMouseButton(b: Int, down: Boolean) {
+        if (!down) {
+            if (!localPadButtons.remove(b)) button(b, false)
+            else when (b) {
+                RemoteStreamApi.BUTTON_LEFT -> cursor.endDrag()
+                RemoteStreamApi.BUTTON_RIGHT -> cursor.secondaryClick()
+            }
+            return
+        }
+        val p = cursor.position
+        val img = imageBounds
+        val toPc = relativeActive ||
+            (!exitCircleShown && img != null && img.contains(androidx.compose.ui.geometry.Offset(p.x, p.y)))
+        if (toPc) {
+            button(b, true)
+            return
+        }
+        localPadButtons.add(b)
+        if (b == RemoteStreamApi.BUTTON_LEFT) cursor.beginDrag()
+    }
 
     /** Avviso dei controller (modo Gioco/Mouse, giocatore del pad del telefono), per qualche secondo. */
     var padHint by mutableStateOf<String?>(null)
@@ -1084,22 +1113,28 @@ private fun StreamTopBar(
     val edgePx = with(density) { 6.dp.toPx() }
     // Fin dove la barra resta: poco sotto di lei (è alta circa 66 dp col margine).
     val keepPx = with(density) { 80.dp.toPx() }
+    val marginPx = with(density) { 24.dp.toPx() }
     var hoverShown by androidx.compose.runtime.remember { mutableStateOf(false) }
+    // Dove sta davvero la barra (pixel della plancia) e se il cursore ci è sopra.
+    var barBounds by androidx.compose.runtime.remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    var cursorOnBar by androidx.compose.runtime.remember { mutableStateOf(false) }
     val shown = hoverShown || (phone && (state.phoneBar || !state.fullscreen))
     fun hide() {
         hoverShown = false
         state.phoneBar = false
     }
-    // Chiesta dal telefono: si toglie da sola (con le dita non c'è un "cursore che esce").
-    LaunchedEffect(state.phoneBar) {
-        if (state.phoneBar) {
+    // Chiesta dal telefono: si toglie da sola (con le dita non c'è un "cursore che esce"), ma non
+    // finché il cursore del touchpad o del controller ci sta sopra.
+    LaunchedEffect(state.phoneBar, cursorOnBar) {
+        if (state.phoneBar && !cursorOnBar) {
             kotlinx.coroutines.delay(5_000)
             state.phoneBar = false
         }
     }
-    LaunchedEffect(displayId, edgePx, keepPx, hoverReveal, cursor) {
+    LaunchedEffect(displayId, edgePx, keepPx, hoverReveal, cursor, phone) {
         if (!hoverReveal) {
             hoverShown = false
+            cursorOnBar = false
             return@LaunchedEffect
         }
         // Zona del cursore: 0 = sul bordo alto al centro (fa comparire), 1 = sulla barra (la tiene),
@@ -1112,12 +1147,20 @@ private fun StreamTopBar(
             val p = cursor.position
             val y = p.y - b.top
             val fromCenter = kotlin.math.abs(p.x - b.center.x)
+            // Sulla barra aperta (col suo margine) resta: sul telefono è più larga della metà
+            // centrale dell'immagine e passando sulla ✕ in fondo spariva.
+            val open = hoverShown || (phone && (state.phoneBar || !state.fullscreen))
+            val bar = barBounds?.takeIf { open }
+            val onBar = bar != null && p.y >= b.top && p.y <= bar.bottom + marginPx &&
+                p.x >= bar.left - marginPx && p.x <= bar.right + marginPx
             when {
+                onBar -> 1
                 y <= edgePx && fromCenter <= b.width / 6f -> 0 // terzo centrale
                 y <= keepPx && fromCenter <= b.width / 4f -> 1 // metà centrale
                 else -> 2
             }
         }.collectLatest { zone ->
+            cursorOnBar = zone != 2
             when (zone) {
                 // Comparsa solo restando sul bordo per più di un secondo (se il cursore esce, si ricomincia).
                 0 -> if (!hoverShown) {
@@ -1139,6 +1182,7 @@ private fun StreamTopBar(
     ) {
         Row(
             Modifier
+                .onGloballyPositioned { barBounds = it.boundsInRoot() }
                 .clip(RoundedCornerShape(26.dp))
                 .background(Color(0xCC202228))
                 .border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(26.dp))
