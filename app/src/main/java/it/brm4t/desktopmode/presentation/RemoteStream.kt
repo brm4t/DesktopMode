@@ -553,11 +553,14 @@ class RemoteStreamState(context: Context) {
         finder.start()
     }
 
-    /** Stesso PC, da capo. */
+    /**
+     * Stesso PC, da capo. La Surface resta: la TextureView non cambia e non ne darebbe un'altra
+     * (prima la si buttava e il plugin, ricollegato, restava fermo su «Plugin collegato»).
+     */
     fun retry() {
         val address = host
         val name = pcName
-        disconnect()
+        disconnect(keepSurface = true)
         connect(address, name)
     }
 
@@ -697,14 +700,16 @@ class RemoteStreamState(context: Context) {
         }
     }
 
-    private fun disconnect() {
+    private fun disconnect(keepSurface: Boolean = false) {
         main.removeCallbacks(noSurfaceTimeout)
         setRelativeActive(false)
         padGone()
         if (started) runCatching { service?.stop() }
         started = false
-        surface?.release()
-        surface = null
+        if (!keepSurface) {
+            surface?.release()
+            surface = null
+        }
         if (bound) runCatching { appContext.unbindService(connection) }
         bound = false
         service = null
@@ -1315,6 +1320,10 @@ private fun StreamView(state: RemoteStreamState) {
                         SmallButton("Riprova", accent = true) { state.retry() }
                         SmallButton("Scegli un altro PC") { state.backToChooser() }
                     }
+                } else {
+                    // Collegamento che non arriva: una via d'uscita anche a schermo intero (la barra
+                    // in alto c'è solo col video).
+                    SmallButton("Annulla") { state.backToChooser() }
                 }
             }
         }
