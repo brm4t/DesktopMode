@@ -957,6 +957,22 @@ class PresentationController(private val context: Context) : PresentationHost, S
     }
 
     /**
+     * View del controller con Remote Desktop in primo piano: Win premuto e rilasciato al PC (il suo
+     * menu Start). false = non c'è Remote Desktop sopra (o c'è un nostro menu aperto).
+     */
+    fun remoteStartKey(): Boolean {
+        if (switcherWindows != null || panelsOpenOn(activeScreen?.key)) return false
+        val w = topWindow?.takeIf { it.appId == APP_REMOTE } ?: return false
+        val tab = (w.state as? FireState)?.active ?: return false
+        val now = android.os.SystemClock.uptimeMillis()
+        val code = android.view.KeyEvent.KEYCODE_META_LEFT
+        val meta = android.view.KeyEvent.META_META_ON or android.view.KeyEvent.META_META_LEFT_ON
+        pageKey(tab, android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, code, 0, meta))
+        pageKey(tab, android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, code, 0, 0))
+        return true
+    }
+
+    /**
      * Tasto diretto alla pagina di PC remoto, intero (codice, modificatori, rilascio). Non passa dal
      * campo di scrittura del monitor: Chrome Remote Desktop tiene un campo nascosto in focus e da lì
      * Alt+Tab e Alt+F4 non arrivavano al PC. Anche Alt, Ctrl e Win da soli: il PC li vuole premuti e

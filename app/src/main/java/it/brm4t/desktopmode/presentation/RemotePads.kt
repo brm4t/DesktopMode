@@ -90,10 +90,8 @@ internal interface PadSink {
  * Ogni controller ha due modi, cambiati tenendo premuto Start per un secondo (come in Moonlight):
  * - Gioco: va al PC come un pad Xbox;
  * - Mouse: levetta destra = cursore (assoluto o relativo come il mouse), sinistra = rotella,
- *   A/RT = clic, B/RB = clic destro, X = tasto centrale, croce = frecce, View tenuto = Esc.
- *
- * In entrambi i modi View premuto e rilasciato apre il nostro menu Start (solo i controller del
- * desktop: interni e pad del telefono); tenuto va al PC.
+ *   A/RT = clic, B/RB = clic destro, X = tasto centrale, croce = frecce, View = Win (Start del
+ *   PC), View tenuto = il nostro menu Start.
  *
  * La vibrazione chiesta dal PC va ai controller fisici di quel giocatore (se Android lo permette)
  * e al telefono se quel giocatore usa il pad del telefono.
@@ -245,15 +243,11 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
             start(src, down)
             return true
         }
-        // View dei controller del desktop (interni e pad del telefono; gli esterni sono solo giocatori).
-        if (code == KeyEvent.KEYCODE_BUTTON_SELECT && (src.key == PHONE || src.slot == 0)) {
+        // Modo Gioco: View è il View del pad Xbox. Modo Mouse: Start del PC, tenuto il nostro.
+        if (code == KeyEvent.KEYCODE_BUTTON_SELECT && src.mouse) {
             select(src, down)
             return true
         }
-        return plainKey(src, code, down)
-    }
-
-    private fun plainKey(src: Source, code: Int, down: Boolean): Boolean {
         if (src.mouse) return mouseKey(code, down)
         when (code) {
             // Grilletti digitali (controller senza asse analogico, pad del telefono).
@@ -330,18 +324,20 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
     }
 
     /**
-     * View premuto e rilasciato = il nostro menu Start, come sulla plancia. Tenuto = View al PC
-     * (Esc nel modo Mouse) finché resta premuto: nei giochi serve (mappa, punteggi).
+     * Modo Mouse, View premuto e rilasciato = Win al PC (il suo menu Start). Tenuto = il nostro
+     * menu Start, solo per i controller del desktop (interni e pad del telefono): gli esterni sono
+     * giocatori e il desktop non lo toccano.
      */
     private fun select(src: Source, down: Boolean) {
         if (down) {
             if (src.selectDown) return
             src.selectDown = true
             src.selectLong = false
+            if (src.key != PHONE && src.slot != 0) return
             val task = Runnable {
                 if (src.selectDown) {
                     src.selectLong = true
-                    plainKey(src, KeyEvent.KEYCODE_BUTTON_SELECT, true)
+                    sink.startMenu()
                 }
             }
             src.selectTask = task
@@ -351,7 +347,10 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
             src.selectTask = null
             if (!src.selectDown) return
             src.selectDown = false
-            if (src.selectLong) plainKey(src, KeyEvent.KEYCODE_BUTTON_SELECT, false) else sink.startMenu()
+            if (!src.selectLong) {
+                sink.pcKey(KeyEvent.KEYCODE_META_LEFT, true)
+                sink.pcKey(KeyEvent.KEYCODE_META_LEFT, false)
+            }
         }
     }
 
@@ -361,7 +360,7 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
         push(src.slot)
         if (src.key == PHONE) phoneMouse = src.mouse
         sink.hint(
-            if (src.mouse) "Controller in modo Mouse: levetta destra = cursore, A = clic, LB = monitor del PC, Start = schermo intero · Start tenuto per tornare al Gioco"
+            if (src.mouse) "Controller in modo Mouse: levetta destra = cursore, A = clic, LB = monitor del PC, Start = schermo intero, View = Start del PC (tenuto: il nostro) · Start tenuto per tornare al Gioco"
             else "Controller in modo Gioco · Start tenuto per il modo Mouse",
         )
     }
@@ -443,7 +442,7 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
             KeyEvent.KEYCODE_BUTTON_L1 -> if (down) sink.nextPcMonitor()
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> sink.pcKey(code, down)
-            KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> sink.pcKey(KeyEvent.KEYCODE_ESCAPE, down)
+            KeyEvent.KEYCODE_BACK -> sink.pcKey(KeyEvent.KEYCODE_ESCAPE, down)
             KeyEvent.KEYCODE_BUTTON_Y -> sink.pcKey(KeyEvent.KEYCODE_ENTER, down)
             else -> Unit
         }
@@ -590,8 +589,8 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
     private companion object {
         const val PHONE = "phone"
         const val START_HOLD_MS = 1_000L
-        /** View tenuto oltre questo tempo va al PC invece di aprire il menu Start. */
-        const val SELECT_HOLD_MS = 400L
+        /** Modo Mouse: View tenuto oltre questo tempo apre il nostro menu Start invece di quello del PC. */
+        const val SELECT_HOLD_MS = 500L
         const val TICK_MS = 16L
         const val STICK_DEADZONE = 0.15f
         const val PHONE_DEADZONE = 0.08f
@@ -648,7 +647,7 @@ fun RemoteStreamPad(state: RemoteStreamState, onClose: () -> Unit) {
             key(if (mouse) "LT" else "LT", KeyEvent.KEYCODE_BUTTON_L2, gray, Modifier.weight(1f), 12f)
             key(if (mouse) "LB\nMonitor" else "LB", KeyEvent.KEYCODE_BUTTON_L1, gray, Modifier.weight(1f), 12f)
             Spacer(Modifier.weight(0.2f))
-            key("View\nStart", KeyEvent.KEYCODE_BUTTON_SELECT, gray, Modifier.weight(0.8f), 11f)
+            key(if (mouse) "View\nStart PC" else "View", KeyEvent.KEYCODE_BUTTON_SELECT, gray, Modifier.weight(0.8f), 11f)
             key("Guida", KeyEvent.KEYCODE_BUTTON_MODE, gray, Modifier.weight(0.8f), 11f)
             key(if (mouse) "Menu\n⛶" else "Menu", KeyEvent.KEYCODE_BUTTON_START, gray, Modifier.weight(0.8f), 11f)
             Spacer(Modifier.weight(0.2f))

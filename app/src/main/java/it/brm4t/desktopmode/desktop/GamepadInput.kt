@@ -39,6 +39,9 @@ private const val DRAG_SLOP = 6f
 /** Browser in modalità gioco: Select tenuto premuto per tanti ms = esci dalla modalità gioco. */
 private const val SELECT_HOLD_MS = 900L
 
+/** Select tenuto oltre questo tempo: il nostro menu Start anche sopra Remote Desktop. */
+private const val SELECT_MENU_HOLD_MS = 500L
+
 /**
  * Controller in modalità Internal Apps (Presentazione):
  * - levetta destra = muove il cursore (sinistra come riserva se il controller non ha la destra)
@@ -46,7 +49,8 @@ private const val SELECT_HOLD_MS = 900L
  * - croce direzionale = frecce (al browser; altrove scorre)
  * - A / RT = clic sinistro (tenuto + levetta = trascina), RB = clic destro
  * - X = play/pausa, Y = tastiera, B = Indietro
- * - Start e Select = menu Start (Select come in Sunflower, dove Start serve al gioco del PC)
+ * - Start e Select = menu Start; con Remote Desktop in primo piano Select = Start del PC
+ *   (tenuto = il nostro), come View in Sunflower nel modo Mouse
  * - LB = sposta la finestra in primo piano sull'altro monitor (solo con due monitor)
  *
  * Gli eventi arrivano alla finestra con il focus (focus sink del trackpad o pannello tastiera).
@@ -132,7 +136,20 @@ class GamepadInput(
             KeyEvent.KEYCODE_BUTTON_Y -> if (up) host?.openKeyboard()
             KeyEvent.KEYCODE_BUTTON_B -> if (up) back()
             KeyEvent.KEYCODE_BUTTON_START -> if (up) host?.toggleWindows()
-            KeyEvent.KEYCODE_BUTTON_SELECT -> if (up) startMenu()
+            KeyEvent.KEYCODE_BUTTON_SELECT -> {
+                if (down && e.repeatCount == 0) {
+                    menuHeld = false
+                    handler.removeCallbacks(selectMenuHold)
+                    handler.postDelayed(selectMenuHold, SELECT_MENU_HOLD_MS)
+                }
+                if (up) {
+                    handler.removeCallbacks(selectMenuHold)
+                    // Premuto e rilasciato: Start del PC con Remote Desktop sopra, altrimenti il nostro.
+                    val remote = !menuHeld && (host as? PresentationController)?.remoteStartKey() == true
+                    if (!menuHeld && !remote) startMenu()
+                    menuHeld = false
+                }
+            }
             // Croce/stick premuti e altri tasti "centrali" del pad: non devono fare altro.
             KeyEvent.KEYCODE_DPAD_CENTER -> Unit
             else -> return false
@@ -230,6 +247,14 @@ class GamepadInput(
             lastTick = SystemClock.uptimeMillis()
             handler.postDelayed(tick, TICK_MS)
         }
+    }
+
+    /** Select tenuto: il nostro menu Start già aperto (il rilascio non fa altro). */
+    private var menuHeld = false
+
+    private val selectMenuHold = Runnable {
+        menuHeld = true
+        startMenu()
     }
 
     /** Select: menu Start, come Ctrl+Esc (esce anche dallo schermo intero, es. Remote Desktop). */
