@@ -1577,14 +1577,6 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.trackpad
             event.changes.forEach { it.consume() }
         }
 
-        if (maxPointers >= 3) {
-            android.util.Log.i(
-                "FDC-Swipe",
-                "dita=$maxPointers tre=$threeFinger handler=${swipeHandler() != null} scroll=$scrolling pinch=$pinching " +
-                    "drag=$dragging somma=$threeFingerSum durata=${lastTime - startTime}",
-            )
-        }
-
         when {
             dragging -> {
                 cursor.endDrag()

@@ -1277,12 +1277,13 @@ private fun StreamTopBar(
                 }
             }
             // Sospendi: chiude lo streaming ma lascia l'app aperta sul PC (si riprende ricollegandosi).
-            Chip("⏸ Sospendi", selected = false) {
+            // Solo icone: così la barra sta anche sul telefono in verticale.
+            IconChip(it.brm4t.desktopmode.ui.FdcIcons.Pause, "Sospendi") {
                 hide()
                 state.backToChooser()
             }
             // Scollega: chiude anche l'app sul PC (con Apollo sparisce anche lo schermo virtuale).
-            Chip("✖ Scollega", selected = false) {
+            IconChip(it.brm4t.desktopmode.ui.FdcIcons.Power, "Scollega") {
                 hide()
                 state.quitOnPc()
             }
@@ -1533,6 +1534,20 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(label, color = Color.White, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun IconChip(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(13.dp)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(Color(0xFF2F333C))
+            .hoverClickable(shape = shape, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+    ) {
+        androidx.compose.material3.Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(18.dp))
     }
 }
 
