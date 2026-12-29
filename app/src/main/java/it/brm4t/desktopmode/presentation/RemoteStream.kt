@@ -175,16 +175,27 @@ object RemotePcs {
      * [height] = 720/1080/1440, 0 = come il monitor; [bitrateKbps] 0 = automatico; [monitorShape] = le
      * altezze fisse col formato del monitor (es. 20:9 del telefono con lo schermo virtuale di Apollo)
      * invece del 16:9: la nativa del telefono (2K) pesa su rete, decodifica e batteria.
+     * [portrait] = formato girato in verticale (es. 1080×1920), per un monitor ruotato: quello del
+     * PC o lo schermo virtuale di Apollo; il formato del monitor nostro qui non conta.
      */
-    data class Quality(val height: Int, val fps: Int, val bitrateKbps: Int, val monitorShape: Boolean = false)
+    data class Quality(
+        val height: Int,
+        val fps: Int,
+        val bitrateKbps: Int,
+        val monitorShape: Boolean = false,
+        val portrait: Boolean = false,
+    )
 
     fun quality(context: Context): Quality = prefs(context).let {
-        Quality(it.getInt("q_height", 1080), it.getInt("q_fps", 60), it.getInt("q_bitrate", 0), it.getBoolean("q_shape", false))
+        Quality(
+            it.getInt("q_height", 1080), it.getInt("q_fps", 60), it.getInt("q_bitrate", 0),
+            it.getBoolean("q_shape", false), it.getBoolean("q_portrait", false),
+        )
     }
 
     fun setQuality(context: Context, q: Quality) {
         prefs(context).edit().putInt("q_height", q.height).putInt("q_fps", q.fps).putInt("q_bitrate", q.bitrateKbps)
-            .putBoolean("q_shape", q.monitorShape).apply()
+            .putBoolean("q_shape", q.monitorShape).putBoolean("q_portrait", q.portrait).apply()
     }
 
     /** Il monitor in orizzontale, null se manca o è troppo piccolo per fidarsi. */
@@ -203,8 +214,14 @@ object RemotePcs {
     /**
      * Risoluzione chiesta al PC: quella scelta in 16:9 (o nel formato del monitor con [Quality.monitorShape]),
      * o quella del monitor ([monitor] null = 1080p). Sempre pari: i codec video lavorano a blocchi.
+     * Con [Quality.portrait] larghezza e altezza si scambiano.
      */
     fun size(q: Quality, monitor: android.util.Size?): android.util.Size {
+        val s = landscapeSize(q, monitor)
+        return if (q.portrait) android.util.Size(s.height, s.width) else s
+    }
+
+    private fun landscapeSize(q: Quality, monitor: android.util.Size?): android.util.Size {
         val m = landscape(monitor)
         if (q.height == 0) return m?.let { android.util.Size(it.width and -2, it.height and -2) } ?: android.util.Size(1920, 1080)
         val h = if (q.height == 720 || q.height == 1440) q.height else 1080
@@ -1477,6 +1494,11 @@ private fun SettingsRows(state: RemoteStreamState) {
         ChoiceRow("Formato", listOf("16:9" to 0, "Come il monitor ($aspect)" to 1), if (q.monitorShape) 1 else 0) {
             state.changeQuality(q.copy(monitorShape = it == 1))
         }
+    }
+    // Monitor girato in verticale (del PC, o il nostro ruotato): il formato al contrario, es. 1080×1920.
+    val vertical = RemotePcs.size(q.copy(portrait = true), monitor)
+    SmallCheck("Verticale (${vertical.width}×${vertical.height})", q.portrait, Modifier.padding(start = 104.dp)) {
+        state.changeQuality(q.copy(portrait = !q.portrait))
     }
     ChoiceRow("Fotogrammi", listOf("30" to 30, "60" to 60, "120" to 120), q.fps) { state.changeQuality(q.copy(fps = it)) }
 
