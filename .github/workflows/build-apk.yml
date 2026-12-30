@@ -114,6 +114,14 @@ jobs:
           path: moonlight/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: warn
 
+      # Plugin Estensioni (modulo :extensions): accessibilità, tutti i file, Android Auto, installer APK.
+      # Fuori dal Play Store: si installa a mano accanto all'app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopMode-estensioni-${{ env.BUILD_TYPE }}-${{ github.run_number }}
+          path: extensions/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
+          if-no-files-found: warn
+
       # Release firmata compilata su main o su un branch di Claude mobile (claude…): Release
       # "Build N" con l'APK, scaricabile con un tocco da github.com/<repo>/releases (dal telefono,
       # senza zip). N = versionCode dell'APK (106 + numero di commit, vedi app/build.gradle.kts):
@@ -138,6 +146,12 @@ jobs:
           if [ -n "$PLUGIN" ]; then
             cp "$PLUGIN" "DesktopMode-sunflower-build-$N.apk"
             FILES+=("DesktopMode-sunflower-build-$N.apk")
+          fi
+          # Plugin Estensioni, anche lui solo se c'è.
+          EXT=$(ls extensions/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
+          if [ -n "$EXT" ]; then
+            cp "$EXT" "DesktopMode-estensioni-build-$N.apk"
+            FILES+=("DesktopMode-estensioni-build-$N.apk")
           fi
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then

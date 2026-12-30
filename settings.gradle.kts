@@ -36,4 +36,8 @@ include(":gyro")
 include(":remote-api")
 // Plugin "Gioco dal PC" (Moonlight): APK separato con licenza GPL-3 sua (vedi moonlight/LICENSE)
 include(":moonlight")
+// Plugin "Estensioni" (APK separato, fuori dal Play): accessibilità, tutti i file, Android Auto,
+// installazione di APK. Contratto con l'app in :extensions-api.
+include(":extensions-api")
+include(":extensions")
  

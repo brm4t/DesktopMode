@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Lo stesso permesso dichiarato dall'app: solo app con la nostra firma usano servizio, file e
+         activity del plugin (e il plugin il servizio dell'app per Android Auto). -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.EXTENSIONS"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="it.brm4t.desktopmode.permission.EXTENSIONS" />
+
+    <!-- Gestore file e lettori dell'app: "Accesso a tutti i file" (Android 11+) -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <!-- Android 10 -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+    <!-- APK aperti dal gestore file dell'app: installer di Android -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Il servizio dell'app per Android Auto e l'app stessa (pacchetto da vedere per collegarsi). -->
+    <queries>
+        <package android:name="it.brm4t.desktopmode" />
+    </queries>
+
+    <!-- isGame + appCategory game (come DroidDeck): Android Auto, a macchina ferma, ammette nel suo
+         launcher solo giochi e app video. Sta qui e non nell'app: l'app non è un gioco. -->
+    <application
+        android:allowBackup="false"
+        android:appCategory="game"
+        android:isGame="true"
+        android:icon="@drawable/ic_plugin"
+        android:label="@string/app_name"
+        android:requestLegacyExternalStorage="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- Icona nel launcher: spiega cos'è, stato e permessi (su HyperOS anche l'avvio automatico,
+             senza il quale l'app a volte non riesce ad avviare il plugin). -->
+        <activity
+            android:name=".InfoActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Servizio usato dall'app (IExtensions). -->
+        <service
+            android:name=".ExtensionsService"
+            android:exported="true"
+            android:permission="it.brm4t.desktopmode.permission.EXTENSIONS">
+            <intent-filter>
+                <action android:name="it.brm4t.desktopmode.extensions.BIND" />
+            </intent-filter>
+        </service>
+
+        <!-- File di tutta la memoria per l'app (gestore file, lettori, PDF, archivi). -->
+        <provider
+            android:name=".FilesProvider"
+            android:authorities="it.brm4t.desktopmode.extensions.files"
+            android:exported="true"
+            android:readPermission="it.brm4t.desktopmode.permission.EXTENSIONS"
+            android:writePermission="it.brm4t.desktopmode.permission.EXTENSIONS" />
+
+        <!-- APK passati all'installer di Android -->
+        <provider
+            android:name=".ApkFileProvider"
+            android:authorities="it.brm4t.desktopmode.extensions.apk"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Aperta dall'app (in primo piano) su un APK: apre l'installer sul telefono e si chiude. -->
+        <activity
+            android:name=".InstallActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:permission="it.brm4t.desktopmode.permission.EXTENSIONS"
+            android:taskAffinity="it.brm4t.desktopmode.extensions.install"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Android Auto (a macchina ferma, come app "gioco"): il desktop sullo schermo dell'auto.
+             Qui c'è solo la superficie: lo schermo virtuale e la plancia li crea l'app. -->
+        <activity
+            android:name=".CarDesktopActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="it.brm4t.desktopmode.extensions.car"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+
+        <!-- Passaggio dell'icona "Desktop Auto": dall'auto apre CarDesktopActivity, dal telefono le
+             impostazioni di Android Auto. Task suo e mai in memoria (noHistory). -->
+        <activity
+            android:name=".CarEntryActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="it.brm4t.desktopmode.extensions.carentry"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Icona "Desktop Auto", come DroidDeck: LAUNCHER e CAR_LAUNCHER nello stesso filtro, così
+             compare nel launcher di Android Auto (con le "Origini sconosciute" attive). Spenta di
+             default: si accende da ⚙ → Android Auto nell'app, o dalla schermata del plugin. -->
+        <activity-alias
+            android:name=".CarLauncher"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_android_auto"
+            android:roundIcon="@mipmap/ic_android_auto"
+            android:label="Desktop Auto"
+            android:targetActivity=".CarEntryActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Cursore sopra tutte le finestre + click/trascinamenti nelle app esterne -->
+        <service
+            android:name=".AccessService"
+            android:exported="true"
+            android:label="@string/accessibility_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+    </application>
+</manifest>

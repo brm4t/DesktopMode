@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.desktop.TextTarget
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession.PromptDelegate
@@ -200,13 +201,27 @@ class FileDialog(
         if (multiple) {
             if (file in chosen) chosen.remove(file) else chosen.add(file)
         } else {
-            respond(prompt.confirm(context, Uri.fromFile(file)))
+            confirmFiles(listOf(file))
         }
     }
 
     fun confirmMultiple() {
         if (chosen.isEmpty()) return
-        respond(prompt.confirm(context, chosen.map { Uri.fromFile(it) }.toTypedArray()))
+        confirmFiles(chosen.toList())
+    }
+
+    /**
+     * Al browser vanno file che può leggere da sé: quelli che vede solo il plugin Estensioni si
+     * copiano prima nella cache dell'app (fuori dal thread principale: possono essere grandi).
+     */
+    private fun confirmFiles(files: List<File>) {
+        kotlinx.coroutines.CoroutineScope(Dispatchers.Main).launch {
+            val uris = withContext(Dispatchers.IO) {
+                files.mapNotNull { f -> runCatching { Uri.fromFile(it.brm4t.desktopmode.plugin.PluginFs.localCopy(f)) }.getOrNull() }
+            }
+            if (uris.isEmpty()) return@launch
+            respond(if (uris.size == 1 && !multiple) prompt.confirm(context, uris[0]) else prompt.confirm(context, uris.toTypedArray()))
+        }
     }
 }
 
@@ -498,9 +513,11 @@ private fun AuthContent(dialog: AuthDialog, controller: PresentationController) 
 @Composable
 private fun FileContent(dialog: FileDialog) {
     Heading(dialog.title ?: if (dialog.multiple) "Scegli i file da caricare" else "Scegli un file da caricare")
-    if (!hasFilesAccess(androidx.compose.ui.platform.LocalContext.current)) {
+    // Senza plugin Estensioni si vedono solo i file dell'app (es. i download): va bene così.
+    // Col plugin ma senza il suo permesso, lo si chiede.
+    if (it.brm4t.desktopmode.plugin.Extensions.installed && !hasFilesAccess(androidx.compose.ui.platform.LocalContext.current)) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        Message("Per scegliere un file serve il permesso \"Accesso a tutti i file\".")
+        Message("Per scegliere un file serve il permesso \"Accesso a tutti i file\" di Estensioni FDC.")
         Buttons {
             DialogButton("Annulla") { dialog.cancel() }
             DialogButton("Concedi (sul telefono)", primary = true) { requestFilesAccess(ctx) }
@@ -519,12 +536,12 @@ private fun FileContent(dialog: FileDialog) {
             overflow = TextOverflow.Ellipsis,
         )
     }
-    var entries by remember(dialog.dir) { mutableStateOf<List<File>?>(null) }
+    var entries by remember(dialog.dir) { mutableStateOf<List<it.brm4t.desktopmode.plugin.FsEntry>?>(null) }
     LaunchedEffect(dialog.dir) {
         entries = withContext(Dispatchers.IO) {
-            dialog.dir.listFiles()
-                ?.filter { !it.isHidden && (it.isDirectory || dialog.accepts(it)) }
-                ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+            it.brm4t.desktopmode.plugin.PluginFs.list(dialog.dir)
+                ?.filter { e -> !e.hidden && (e.isDirectory || dialog.accepts(e.file)) }
+                ?.sortedWith(compareBy({ e -> !e.isDirectory }, { e -> e.file.name.lowercase() }))
                 .orEmpty()
         }
     }
@@ -534,18 +551,19 @@ private fun FileContent(dialog: FileDialog) {
             list == null -> Text("Caricamento…", color = Muted, fontSize = 12.sp)
             list.isEmpty() -> Text("Nessun file adatto in questa cartella", color = Muted, fontSize = 12.sp)
             else -> LazyColumn {
-                items(list, key = { it.absolutePath }) { f ->
+                items(list, key = { e -> e.file.absolutePath }) { e ->
+                    val f = e.file
                     val on = f in dialog.chosen
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (on) Accent.copy(alpha = 0.2f) else Color.Transparent)
-                            .clickable { if (f.isDirectory) dialog.dir = f else dialog.pick(f) }
+                            .clickable { if (e.isDirectory) dialog.dir = f else dialog.pick(f) }
                             .padding(horizontal = 8.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(if (f.isDirectory) "📁" else if (on) "☑" else "📄", fontSize = 15.sp, modifier = Modifier.width(28.dp))
+                        Text(if (e.isDirectory) "📁" else if (on) "☑" else "📄", fontSize = 15.sp, modifier = Modifier.width(28.dp))
                         Text(f.name, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

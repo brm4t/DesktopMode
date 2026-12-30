@@ -278,6 +278,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch { DesktopSession.refreshApps(this@MainActivity) }
+        // Permessi del plugin Estensioni appena concessi dalle sue impostazioni: si rilegge lo stato.
+        it.brm4t.desktopmode.plugin.Extensions.refresh()
         // Tornando su DesktopMode dal telefono il focus può essere finito sul telefono.
         DesktopSession.externalFocusLost = true
         refreshExternalDisplay()

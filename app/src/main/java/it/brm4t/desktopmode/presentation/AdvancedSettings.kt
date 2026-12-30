@@ -111,14 +111,28 @@ fun AdvancedSettings() {
         // --- Punto 7: permessi ---
         Feature("Permessi automatici") {
             val t = tick
+            // Accessibilità e file stanno nel plugin Estensioni: senza plugin quelle righe non ci sono.
+            val plugin = it.brm4t.desktopmode.plugin.Extensions.installed
             val acc = remember(t) { AutoPermissions.accessibilityEnabled(context) }
             val notif = remember(t) { AutoPermissions.notificationAccess(context) }
             val files = remember(t) { AutoPermissions.allFilesAccess(context) }
             val secure = remember(t) { AutoPermissions.hasSecureSettings(context) }
-            StatusLine("Accessibilità (cursore nelle app)", acc)
+            val overlays = remember(t) { Settings.canDrawOverlays(context) }
             StatusLine("Accesso alle notifiche", notif)
-            StatusLine("Accesso a tutti i file", files)
-            StatusLine("Riattivazione automatica dell'accessibilità", secure)
+            StatusLine("Mostra sopra altre app (touchpad sul telefono)", overlays)
+            if (plugin) {
+                StatusLine("Estensioni: accessibilità (cursore nelle app)", acc)
+                StatusLine("Estensioni: accesso a tutti i file", files)
+                StatusLine("Riattivazione automatica dell'accessibilità", secure)
+            }
+            if (!overlays) {
+                SettingsAction("Consenti \"Mostra sopra altre app\"") {
+                    openOnPhone(
+                        context,
+                        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:" + context.packageName)),
+                    )
+                }
+            }
             if (ready) {
                 SettingsAction("Concedi tutto con Shizuku") {
                     scope.launch {
@@ -127,7 +141,7 @@ fun AdvancedSettings() {
                         tick++
                     }
                 }
-            } else if (!secure) {
+            } else if (!secure && plugin) {
                 Note("Dal PC, una volta sola (riattiva l'accessibilità da sé):")
                 Text(
                     AutoPermissions.adbCommand(context),
@@ -137,12 +151,12 @@ fun AdvancedSettings() {
                     modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF111317)).padding(8.dp),
                 )
             }
-            if (!acc && !ready) {
+            if (plugin && !acc && !ready) {
                 SettingsAction("Apri impostazioni Accessibilità") {
                     openOnPhone(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
             }
-            if (!acc && secure) {
+            if (plugin && !acc && secure) {
                 SettingsAction("Riattiva accessibilità") {
                     scope.launch {
                         AutoPermissions.enableAccessibility(context)
@@ -181,11 +195,13 @@ fun AdvancedSettings() {
             )
         }
 
-        // --- Punto 8: installazione APK ---
-        Feature("Installazione di APK") {
-            Note(
-                if (ready) "Apri un .apk da File: si installa senza conferme" else "Apri un .apk da File: conferma sul telefono",
-            )
+        // --- Punto 8: installazione APK (il gestore file c'è solo col plugin Estensioni) ---
+        if (it.brm4t.desktopmode.plugin.Extensions.installed) {
+            Feature("Installazione di APK") {
+                Note(
+                    if (ready) "Apri un .apk da File: si installa senza conferme" else "Apri un .apk da File: conferma sul telefono",
+                )
+            }
         }
 
         // --- Punto 10: stato del telefono (dettagli nell'app Attività) ---

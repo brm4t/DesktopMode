@@ -36,7 +36,7 @@ object DesktopSession {
     /** Display su cui è attualmente aperta la DesktopActivity. */
     var desktopDisplayId by mutableStateOf<Int?>(null)
 
-    /** Non null quando il servizio di accessibilità è attivo. */
+    /** Non null quando il servizio di accessibilità del plugin Estensioni è attivo (ExternalAppsDriver). */
     var systemControl by mutableStateOf<SystemControl?>(null)
 
     /**
@@ -139,6 +139,10 @@ object DesktopSession {
         // Nome nei giochi letto qui (thread principale): il getter playerName resta in sola lettura.
         partyName = p.getString(KEY_PARTY_NAME, "").orEmpty()
         PadDevices.listen(context)
+        // Plugin Estensioni (se installato): accessibilità per le app esterne, file, Android Auto.
+        it.brm4t.desktopmode.plugin.Extensions.init(context.applicationContext)
+        it.brm4t.desktopmode.plugin.PluginFs.init(context.applicationContext)
+        it.brm4t.desktopmode.plugin.ExternalAppsDriver.init(context.applicationContext)
         initAdvanced(context.applicationContext)
         TempFiles.cleanOld(context)
     }

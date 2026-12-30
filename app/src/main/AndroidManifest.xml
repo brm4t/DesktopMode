@@ -23,38 +23,44 @@
 
     <!-- Plancia sui monitor: browser e lettori restano attivi mentre sul telefono si usano altre app -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- "specialUse": il desktop sui monitor non è riproduzione multimediale (motivazione nel servizio) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Desktop nel browser con l'audio: cattura del suono riprodotto (consenso a ogni avvio) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <!-- Notifiche dei download di FireBrowser (avanzamento, Annulla, file scaricato) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Gestore file della modalità Presentazione: "Accesso a tutti i file" (Android 11+) -->
-    <uses-permission
-        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
-        tools:ignore="ScopedStorage" />
-    <!-- Android 10 -->
-    <uses-permission
-        android:name="android.permission.READ_EXTERNAL_STORAGE"
-        android:maxSdkVersion="29" />
+    <!-- Niente "Accesso a tutti i file", accessibilità, installazione di APK né icona per Android
+         Auto: per il Play Store stanno nel plugin Estensioni (modulo :extensions, APK a parte). -->
+
+    <!-- Android 10: download, note e backup nelle cartelle condivise (da Android 11 i propri file
+         si scrivono senza permessi). -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
-    <!-- Funzioni avanzate (opzionali): riattivare da sola l'accessibilità se concesso via Shizuku/adb -->
+    <!-- Touchpad sul telefono sopra le altre app e taskbar sopra le app esterne sul monitor -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- Funzioni avanzate (opzionali): riattivare da sola l'accessibilità del plugin se concesso via Shizuku/adb -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
-    <!-- Senza Shizuku: richiesta di esclusione dall'ottimizzazione batteria e installer di Android -->
+    <!-- Senza Shizuku: richiesta di esclusione dall'ottimizzazione batteria -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Plugin di streaming "Gioco dal PC" (APK separato, stessa firma): il permesso "signature" che
          protegge il suo servizio. Dichiarato anche qui, così vale se il plugin si installa dopo. -->
     <permission
         android:name="it.brm4t.desktopmode.permission.REMOTE_STREAM"
         android:protectionLevel="signature" />
     <uses-permission android:name="it.brm4t.desktopmode.permission.REMOTE_STREAM" />
+    <!-- Plugin "Estensioni" (APK separato, stessa firma): permesso "signature" per il suo servizio,
+         i suoi file e le sue activity, e per il nostro servizio di Android Auto che usa lui. -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.EXTENSIONS"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="it.brm4t.desktopmode.permission.EXTENSIONS" />
 
     <!-- Necessario per vedere tutte le app installate (package visibility, API 30+) -->
     <queries>
@@ -69,13 +75,12 @@
         </intent>
         <!-- Plugin di streaming (Moonlight): senza questa voce il suo servizio non si vede. -->
         <package android:name="it.brm4t.desktopmode.moonlight" />
+        <!-- Plugin Estensioni: idem. -->
+        <package android:name="it.brm4t.desktopmode.extensions" />
     </queries>
 
-    <!-- Gioco (isGame + appCategory game, come DroidDeck): Android Auto, a macchina ferma, ammette
-         nel suo launcher solo giochi e app video. -->
+    <!-- Niente isGame/appCategory game: servivano solo ad Android Auto e ora li ha il plugin. -->
     <application
-        android:appCategory="game"
-        android:isGame="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -198,7 +203,7 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
-        <!-- APK da installare senza Shizuku: passati all'installer di Android -->
+        <!-- File scaricati aperti con le altre app del telefono (notifica di download) -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
@@ -247,49 +252,23 @@
         <service
             android:name=".desktop.DesktopKeepAliveService"
             android:exported="false"
-            android:foregroundServiceType="mediaPlayback|mediaProjection" />
+            android:foregroundServiceType="specialUse|mediaProjection">
+            <!-- Motivazione per il Play Store (tipo specialUse). -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the user's desktop session (windows, browser, media players) running on an external monitor or in the browser share while the phone is used as touchpad or for other apps." />
+        </service>
 
-        <!-- Android Auto (a macchina ferma, come app "gioco"): il desktop sullo schermo dell'auto, dove
-             creiamo il monitor. La apre solo CarEntryActivity (icona "Desktop Auto" aperta dall'auto). -->
-        <activity
-            android:name=".car.CarDesktopActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTask"
-            android:taskAffinity="it.brm4t.desktopmode.car"
-            android:resizeableActivity="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode"
-            android:theme="@style/Theme.DesktopMode" />
-
-        <!-- Passaggio dell'icona "Desktop Auto": dall'auto apre CarDesktopActivity, dal telefono le
-             impostazioni di Android Auto. Task suo e mai in memoria (noHistory), trasparente: dal
-             telefono non ritrova né disturba il desktop che gira sull'auto. -->
-        <activity
-            android:name=".car.CarEntryActivity"
+        <!-- Android Auto: l'activity sull'auto e l'icona "Desktop Auto" sono nel plugin Estensioni,
+             che ci passa la superficie dello schermo dell'auto: qui creiamo il monitor virtuale. -->
+        <service
+            android:name=".car.CarHostService"
             android:exported="true"
-            android:excludeFromRecents="true"
-            android:noHistory="true"
-            android:taskAffinity="it.brm4t.desktopmode.carentry"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <!-- Icona "Desktop Auto", come DroidDeck: un alias con LAUNCHER e CAR_LAUNCHER nello stesso
-             filtro, così compare nel launcher di Android Auto (con le "Origini sconosciute" attive).
-             Solo CAR_LAUNCHER non basta; come navigatore (Car App Library) Android Auto non la mostra.
-             Spenta di default: si accende da ⚙ → Android Auto (car/CarLauncher). -->
-        <activity-alias
-            android:name=".CarLauncher"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_android_auto"
-            android:roundIcon="@mipmap/ic_android_auto"
-            android:label="Desktop Auto"
-            android:targetActivity=".car.CarEntryActivity">
+            android:permission="it.brm4t.desktopmode.permission.EXTENSIONS">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.CAR_LAUNCHER" />
+                <action android:name="it.brm4t.desktopmode.CAR_HOST" />
             </intent-filter>
-        </activity-alias>
+        </service>
 
         <!-- Touchpad dall'orologio Wear OS (modulo :wear), via Data Layer di Google -->
         <service
@@ -304,19 +283,6 @@
             </intent-filter>
         </service>
 
-        <!-- Cursore sopra tutte le finestre + click/trascinamenti nelle altre app -->
-        <service
-            android:name=".desktop.CursorAccessibilityService"
-            android:exported="true"
-            android:label="@string/accessibility_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/accessibility_service_config" />
-        </service>
     </application>
 
 </manifest>

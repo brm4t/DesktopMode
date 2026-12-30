@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Estensioni FDC</string>
+    <string name="accessibility_label">Estensioni FDC – cursore nelle app</string>
+    <string name="accessibility_description">Usato da Forced Desktop Caster con la modalità App esterne: mostra il cursore del trackpad sullo schermo esterno e permette di cliccare e trascinare le finestre delle app, tornare indietro, passare tra le app aperte e scrivere nei campi di testo dal telefono. Nessun dato viene salvato o inviato.</string>
+</resources>

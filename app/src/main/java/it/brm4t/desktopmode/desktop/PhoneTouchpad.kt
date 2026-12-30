@@ -41,7 +41,8 @@ import kotlin.math.min
  * - Cinque tocchi = si spegne (si riaccende dalle impostazioni ⚙).
  *
  * Si attiva, si ridimensiona e se ne sceglie sensibilità e trasparenza nelle impostazioni (⚙).
- * Lo disegna il servizio di accessibilità (finestra sopra tutte le app, senza permessi in più).
+ * È una finestra "sopra le altre app" (permesso da concedere nelle impostazioni del telefono).
+ * Prima la disegnava il servizio di accessibilità dell'app, che ora sta nel plugin Estensioni.
  */
 object PhoneTouchpad {
     private const val TAG = "PhoneTouchpad"
@@ -72,8 +73,6 @@ object PhoneTouchpad {
 
     private var appContext: Context? = null
 
-    /** Servizio di accessibilità attivo (serve la sua finestra sopra le app). */
-    private var service: Context? = null
     private var view: PadView? = null
     private var wm: WindowManager? = null
     private var params: WindowManager.LayoutParams? = null
@@ -93,6 +92,11 @@ object PhoneTouchpad {
             sensitivity = p.getFloat("sensitivity", 1f).coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
             opacity = p.getFloat("opacity", 1f).coerceIn(MIN_OPACITY, 1f)
         }
+        // Monitor collegato o scollegato mentre si usano altre app (prima lo diceva il servizio di
+        // accessibilità, che ora sta nel plugin e potrebbe non esserci).
+        DesktopSession.cursor.addListener(object : CursorController.Listener {
+            override fun onDisplayChanged(displayId: Int?) = update()
+        })
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
                 startedActivities++
@@ -141,18 +145,14 @@ object PhoneTouchpad {
 
     private val updateRunnable = Runnable { update() }
 
-    /** Servizio di accessibilità collegato o scollegato. */
-    fun attachService(context: Context?) {
-        if (context == null) hide()
-        service = context
-        update()
-    }
+    /** Permesso "Mostra sopra altre app" concesso (serve per la finestra sopra le altre app). */
+    fun overlaysAllowed(): Boolean = appContext?.let { android.provider.Settings.canDrawOverlays(it) } == true
 
     /** Cinque tocchi: il touchpad si spegne (come "No" nelle impostazioni ⚙) finché non lo si riaccende. */
     private fun hideByTaps() {
         handler.post {
             chooseEnabled(false)
-            service?.let {
+            appContext?.let {
                 android.widget.Toast.makeText(
                     it,
                     "Touchpad spento (riaccendilo da ⚙)",
@@ -165,7 +165,7 @@ object PhoneTouchpad {
     /** Mostra o nasconde il touchpad: solo fuori dall'app, con lo schermo esterno attivo o un PC collegato (KDE Connect). */
     fun update() {
         val target = DesktopSession.cursor.displayId != null || KdeConnect.inputActive
-        val wanted = enabled && startedActivities == 0 && service != null && target
+        val wanted = enabled && startedActivities == 0 && target && overlaysAllowed()
         if (wanted) show() else hide()
     }
 
@@ -184,7 +184,7 @@ object PhoneTouchpad {
     @SuppressLint("ClickableViewAccessibility")
     private fun show() {
         if (view != null) return
-        val ctx = service ?: return
+        val ctx = appContext ?: return
         try {
             val w = ctx.getSystemService(WindowManager::class.java)
             val metrics = ctx.resources.displayMetrics
@@ -194,7 +194,7 @@ object PhoneTouchpad {
             val saved = savedPos()
             val lp = WindowManager.LayoutParams(
                 width, height,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT,

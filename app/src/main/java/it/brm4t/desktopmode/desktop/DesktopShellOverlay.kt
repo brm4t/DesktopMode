@@ -28,8 +28,9 @@ import it.brm4t.desktopmode.ui.TASKBAR_HEIGHT_DP
 import it.brm4t.desktopmode.ui.filterApps
 
 /**
- * Taskbar + menu app sullo schermo esterno, come overlay di accessibilità:
- * resta SEMPRE sopra le finestre delle app.
+ * Taskbar + menu app sullo schermo esterno (modalità App esterne col plugin Estensioni), come
+ * finestra "sopra le altre app": resta SEMPRE sopra le finestre delle app.
+ * (Prima era una finestra di accessibilità dell'app; l'accessibilità ora sta nel plugin.)
  * Da chiusa occupa solo la barra in basso; con il menu aperto copre lo schermo
  * (così un click fuori dal menu lo chiude).
  */
@@ -52,7 +53,7 @@ class DesktopShellOverlay(
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT,
         taskbarHeightPx,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -246,6 +247,7 @@ class DesktopShellOverlay(
     private fun showTaskbar() {
         taskbarVisible = true
         params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        params.alpha = 1f
         applyParams()
         scheduleHide()
     }
@@ -275,8 +277,11 @@ class DesktopShellOverlay(
         // Barra sempre visibile (impostazione dell'app Schermi): non si nasconde.
         if (anyPanelOpen() || cursorOverBar || ScreenLayout.taskbarLocked) return
         taskbarVisible = false
-        // Nascosta: i tocchi passano all'app sotto.
+        // Nascosta: i tocchi passano all'app sotto. Trasparente anche la finestra (alpha 0):
+        // Android 12+ blocca i tocchi che passano sotto una finestra di un'altra app quasi opaca,
+        // anche se non toccàbile, e i clic del plugin nella fascia in basso andrebbero persi.
         params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        params.alpha = 0f
         applyParams()
     }
 

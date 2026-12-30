@@ -55,6 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.extensions.api.ExtensionsApi
+import it.brm4t.desktopmode.plugin.Extensions
+import it.brm4t.desktopmode.plugin.FsEntry
+import it.brm4t.desktopmode.plugin.PluginFs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -142,12 +146,13 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
         }
     }
 
-    // Il permesso si concede dalle impostazioni del telefono: ricontrolliamo finché manca.
-    var hasAccess by remember { mutableStateOf(hasFilesAccess(context)) }
+    // I file li legge il plugin Estensioni col suo "Accesso a tutti i file": si concede dalle
+    // impostazioni del telefono, ricontrolliamo finché manca.
+    val hasAccess = Extensions.files
     LaunchedEffect(hasAccess) {
-        while (!hasAccess) {
+        while (!Extensions.files) {
             delay(1_500)
-            hasAccess = hasFilesAccess(context)
+            Extensions.refresh()
         }
     }
 
@@ -155,7 +160,7 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
         if (!hasAccess) {
             EmptyState(
                 FdcIcons.Lock,
-                "Serve il permesso \"Accesso a tutti i file\"",
+                "Serve il permesso \"Accesso a tutti i file\" per Estensioni FDC",
                 "Si concede dalle impostazioni, che si aprono sul telefono.",
             ) {
                 ToolButton(null, "Concedi accesso", primary = true) { requestFilesAccess(context) }
@@ -217,7 +222,7 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
             )
             places.forEach { (label, dir) ->
                 AppChip(label, selected = state.dir == dir) {
-                    if (dir.isDirectory) {
+                    if (PluginFs.isDirectory(dir)) {
                         state.volumeRoot = state.root
                         state.dir = dir
                     }
@@ -238,15 +243,15 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
 
         val sortKey = DesktopSession.filesSort
         val sortDesc = DesktopSession.filesSortDesc
-        var entries by remember(state.dir) { mutableStateOf<List<File>?>(null) }
-        LaunchedEffect(state.dir, sortKey, sortDesc, state.version) {
+        var entries by remember(state.dir) { mutableStateOf<List<FsEntry>?>(null) }
+        LaunchedEffect(state.dir, sortKey, sortDesc, state.version, hasAccess) {
             entries = withContext(Dispatchers.IO) {
-                val files = state.dir.listFiles()?.filterNot { it.isHidden }.orEmpty()
-                val byName = compareBy<File> { it.name.lowercase() }
-                val order: Comparator<File> = when (sortKey) {
-                    "date" -> compareBy<File> { it.lastModified() }.then(byName)
+                val files = PluginFs.list(state.dir)?.filterNot { it.hidden }.orEmpty()
+                val byName = compareBy<FsEntry> { it.file.name.lowercase() }
+                val order: Comparator<FsEntry> = when (sortKey) {
+                    "date" -> compareBy<FsEntry> { it.lastModified }.then(byName)
                     // Le cartelle non hanno una dimensione: fra loro restano per nome.
-                    "size" -> compareBy<File> { if (it.isDirectory) 0L else it.length() }.then(byName)
+                    "size" -> compareBy<FsEntry> { if (it.isDirectory) 0L else it.length }.then(byName)
                     else -> byName
                 }
                 // Cartelle sempre in cima.
@@ -258,7 +263,7 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
         }
         val list = entries
         // Menu del tasto destro (pressione lunga) su un file: comprimere, estrarre.
-        var menu by remember { mutableStateOf<Pair<File, androidx.compose.ui.geometry.Offset>?>(null) }
+        var menu by remember { mutableStateOf<Pair<FsEntry, androidx.compose.ui.geometry.Offset>?>(null) }
         var listOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         fun runZip(label: String, work: suspend () -> String) {
             usbMessage = label
@@ -282,29 +287,30 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
                     if (state.canGoUp()) ToolButton(FdcIcons.Up, "Su di un livello") { state.goUp() }
                 }
                 else -> LazyColumn(Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 2.dp)) {
-                    items(list, key = { it.absolutePath }) { f ->
+                    items(list, key = { it.file.absolutePath }) { e ->
                         FileRow(
-                            f,
-                            onLongClick = { anchor -> menu = f to (anchor - listOrigin) },
+                            e,
+                            onLongClick = { anchor -> menu = e to (anchor - listOrigin) },
                         ) {
-                            if (f.isDirectory) state.dir = f else controller.openFile(f)
+                            if (e.isDirectory) state.dir = e.file else controller.openFile(e.file)
                         }
                     }
                 }
             }
             it.brm4t.desktopmode.ui.ContextMenuLayer(
                 anchor = menu?.second,
-                actions = menu?.first?.let { f ->
+                actions = menu?.first?.let { e ->
+                    val f = e.file
                     buildList {
                         add(it.brm4t.desktopmode.ui.MenuAction("Apri", FdcIcons.Forward) {
-                            if (f.isDirectory) state.dir = f else controller.openFile(f)
+                            if (e.isDirectory) state.dir = f else controller.openFile(f)
                         })
-                        if (FileKind.of(f) == FileKind.ZIP && !f.isDirectory) {
+                        if (FileKind.of(f) == FileKind.ZIP && !e.isDirectory) {
                             add(it.brm4t.desktopmode.ui.MenuAction("Estrai qui", FdcIcons.Download, separatorBefore = true) {
                                 runZip("Estrazione di ${f.name}…") { Zips.extractWithMessage(f).second }
                             })
                         }
-                        add(it.brm4t.desktopmode.ui.MenuAction("Comprimi in .zip", FdcIcons.Zip, separatorBefore = FileKind.of(f) != FileKind.ZIP || f.isDirectory) {
+                        add(it.brm4t.desktopmode.ui.MenuAction("Comprimi in .zip", FdcIcons.Zip, separatorBefore = FileKind.of(f) != FileKind.ZIP || e.isDirectory) {
                             runZip("Compressione di ${f.name}…") { Zips.compressWithMessage(f) }
                         })
                     }
@@ -317,7 +323,8 @@ fun FilesApp(window: InternalWindow, controller: PresentationController) {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(file: File, onLongClick: (androidx.compose.ui.geometry.Offset) -> Unit, onClick: () -> Unit) {
+private fun FileRow(entry: FsEntry, onLongClick: (androidx.compose.ui.geometry.Offset) -> Unit, onClick: () -> Unit) {
+    val file = entry.file
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Row(
@@ -335,7 +342,7 @@ private fun FileRow(file: File, onLongClick: (androidx.compose.ui.geometry.Offse
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(fileIcon(file), contentDescription = null, tint = fileIconTint(file), modifier = Modifier.size(18.dp))
+        Icon(fileIcon(file, entry.isDirectory), contentDescription = null, tint = fileIconTint(file, entry.isDirectory), modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(12.dp))
         Text(
             file.name,
@@ -345,11 +352,11 @@ private fun FileRow(file: File, onLongClick: (androidx.compose.ui.geometry.Offse
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (!file.isDirectory) {
-            Text(formatFileSize(file.length()), color = Muted, fontSize = 11.sp, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
+        if (!entry.isDirectory) {
+            Text(formatFileSize(entry.length), color = Muted, fontSize = 11.sp, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
         }
         Text(
-            DateFormat.getDateInstance(DateFormat.SHORT).format(Date(file.lastModified())),
+            DateFormat.getDateInstance(DateFormat.SHORT).format(Date(entry.lastModified)),
             color = Muted,
             fontSize = 11.sp,
             modifier = Modifier.width(90.dp),
@@ -366,28 +373,28 @@ internal fun formatFileSize(bytes: Long): String = when {
     else -> String.format("%.1f GB", bytes / 1024f / 1024f / 1024f)
 }
 
-fun hasFilesAccess(context: Context): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        Environment.isExternalStorageManager()
-    } else {
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) ==
-            PackageManager.PERMISSION_GRANTED
-    }
+/** Gestore file e lettori disponibili: plugin Estensioni collegato con "Accesso a tutti i file". */
+@Suppress("UNUSED_PARAMETER")
+fun hasFilesAccess(context: Context): Boolean = Extensions.files
 
-/** Apre sul TELEFONO l'impostazione "Accesso a tutti i file" per la nostra app. */
+/**
+ * Apre sul TELEFONO l'impostazione "Accesso a tutti i file" del plugin Estensioni (l'app del
+ * Play non chiede quel permesso: i file li legge il plugin per lei).
+ */
 fun requestFilesAccess(context: Context) {
+    val plugin = ExtensionsApi.PLUGIN_PACKAGE
     val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
     val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + context.packageName))
+        Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$plugin"))
     } else {
-        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$plugin"))
     }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         context.startActivity(intent, options)
     } catch (_: Exception) {
         runCatching {
             context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName))
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$plugin"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 options,
             )

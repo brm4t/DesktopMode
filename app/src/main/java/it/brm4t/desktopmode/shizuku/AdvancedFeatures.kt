@@ -12,8 +12,9 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.Display
-import it.brm4t.desktopmode.desktop.CursorAccessibilityService
 import it.brm4t.desktopmode.desktop.DesktopNotificationListener
+import it.brm4t.desktopmode.extensions.api.ExtensionsApi
+import it.brm4t.desktopmode.plugin.Extensions
 import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.ScreenLayout
 import kotlin.math.roundToInt
@@ -151,8 +152,10 @@ object AntiKill {
 
 object AutoPermissions {
 
+    /** Il servizio di accessibilità sta nel plugin Estensioni (l'app del Play non ne ha). */
+    @Suppress("UNUSED_PARAMETER")
     fun accessibilityComponent(context: Context) =
-        ComponentName(context, CursorAccessibilityService::class.java).flattenToString()
+        ComponentName(ExtensionsApi.PLUGIN_PACKAGE, ExtensionsApi.PLUGIN_ACCESSIBILITY_SERVICE).flattenToString()
 
     fun listenerComponent(context: Context) =
         ComponentName(context, DesktopNotificationListener::class.java).flattenToString()
@@ -175,12 +178,14 @@ object AutoPermissions {
         return list.split(':').any { it.equals(listenerComponent(context), ignoreCase = true) }
     }
 
-    /** Come l'app File: su Android 10 "tutti i file" non esiste (isExternalStorageManager faceva cadere l'app). */
-    fun allFilesAccess(context: Context): Boolean = it.brm4t.desktopmode.presentation.hasFilesAccess(context)
+    /** "Accesso a tutti i file" del plugin Estensioni (l'app del Play non lo chiede). */
+    @Suppress("UNUSED_PARAMETER")
+    fun allFilesAccess(context: Context): Boolean = Extensions.files
 
     /**
-     * Con Shizuku: concede WRITE_SECURE_SETTINGS (resta anche senza Shizuku), accesso a tutti i file,
-     * accesso alle notifiche, sblocca le "impostazioni con restrizioni" e attiva l'accessibilità.
+     * Con Shizuku: concede WRITE_SECURE_SETTINGS (resta anche senza Shizuku), "mostra sopra altre
+     * app", accesso alle notifiche e sblocca le "impostazioni con restrizioni". Se c'è il plugin
+     * Estensioni anche a lui: accesso a tutti i file, installazione di app e accessibilità.
      * Ritorna l'elenco di ciò che non è riuscito (vuoto = tutto fatto).
      */
     suspend fun grantAllWithShizuku(context: Context): List<String> {
@@ -191,9 +196,17 @@ object AutoPermissions {
         }
         run("Impostazioni sicure", "pm grant $pkg ${Manifest.permission.WRITE_SECURE_SETTINGS}")
         run("Impostazioni con restrizioni", "cmd appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
-        run("Accesso a tutti i file", "cmd appops set $pkg MANAGE_EXTERNAL_STORAGE allow")
+        run("Mostra sopra altre app", "cmd appops set $pkg SYSTEM_ALERT_WINDOW allow")
         run("Accesso alle notifiche", "cmd notification allow_listener ${listenerComponent(context)}")
-        if (!enableAccessibility(context)) failed += "Accessibilità"
+        if (Extensions.installed) {
+            val plugin = ExtensionsApi.PLUGIN_PACKAGE
+            run("Estensioni: impostazioni con restrizioni", "cmd appops set $plugin ACCESS_RESTRICTED_SETTINGS allow")
+            run("Estensioni: accesso a tutti i file", "cmd appops set $plugin MANAGE_EXTERNAL_STORAGE allow")
+            run("Estensioni: installazione di app", "cmd appops set $plugin REQUEST_INSTALL_PACKAGES allow")
+            if (!enableAccessibility(context)) failed += "Estensioni: accessibilità"
+            // Lo stato del plugin (file concessi) si rilegge subito.
+            Extensions.refresh()
+        }
         return failed
     }
 
@@ -203,6 +216,8 @@ object AutoPermissions {
      */
     suspend fun enableAccessibility(context: Context): Boolean {
         if (accessibilityEnabled(context)) return true
+        // Senza plugin non c'è nessun servizio da accendere.
+        if (!Extensions.installed) return false
         val me = accessibilityComponent(context)
         val current = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             .orEmpty().split(':').filter { it.isNotBlank() && !it.equals(me, ignoreCase = true) }

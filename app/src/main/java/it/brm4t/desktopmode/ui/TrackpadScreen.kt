@@ -394,7 +394,8 @@ fun TrackpadScreen(
                 if (!pcKeyboardOpen) {
                     keyboardTarget?.let { target -> KeyboardPanel(target, onClose = ::closeKeyboard, showRequest = showImeRequest) }
                 }
-                if (control == null && presentation == null) {
+                // Il cursore nelle app esterne c'è solo col plugin Estensioni: senza plugin nessun invito.
+                if (control == null && presentation == null && it.brm4t.desktopmode.plugin.Extensions.installed) {
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -403,7 +404,7 @@ fun TrackpadScreen(
                             .padding(12.dp),
                     ) {
                         Text(
-                            "Per controllare le finestre delle app attiva il servizio di accessibilità \"Forced Desktop Caster – cursore\".",
+                            "Per controllare le finestre delle app attiva il servizio di accessibilità \"Estensioni FDC – cursore nelle app\".",
                             color = Color(0xFFFFE0A3),
                             fontSize = 13.sp,
                         )

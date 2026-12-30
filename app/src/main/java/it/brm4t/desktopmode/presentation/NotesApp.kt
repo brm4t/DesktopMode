@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.Alignment
 import it.brm4t.desktopmode.desktop.TextTarget
+import it.brm4t.desktopmode.plugin.PluginFs
 import it.brm4t.desktopmode.ui.formatEditableText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -81,23 +82,20 @@ fun NotesApp(window: InternalWindow, controller: PresentationController) {
     }
 
     fun save() {
-        if (!hasFilesAccess(context)) {
-            requestFilesAccess(context)
-            state.message = "Concedi \"Accesso a tutti i file\" sul telefono, poi salva di nuovo"
-            return
-        }
         scope.launch {
             val target = state.file ?: newNoteFile()
+            // Col plugin Estensioni si scrive ovunque; senza, solo i file creati dall'app (le note
+            // nuove in Documenti vanno sempre: da Android 11 i propri file non chiedono permessi).
             val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    target.parentFile?.mkdirs()
-                    target.writeText(state.text)
-                }.isSuccess
+                runCatching { PluginFs.writeText(target, state.text) }.isSuccess
             }
             if (ok) {
                 state.file = target
                 state.dirty = false
                 state.message = "Salvato in ${target.absolutePath}"
+            } else if (state.file != null && !hasFilesAccess(context) && it.brm4t.desktopmode.plugin.Extensions.installed) {
+                requestFilesAccess(context)
+                state.message = "Concedi \"Accesso a tutti i file\" a Estensioni FDC, poi salva di nuovo"
             } else {
                 state.message = "Errore durante il salvataggio"
             }
@@ -217,8 +215,8 @@ internal class NoteTextTarget(private val state: NotesState) : TextTarget {
 }
 
 private fun readText(file: File): Result<String> = runCatching {
-    require(file.length() <= MAX_TEXT_BYTES) { "File troppo grande per il blocco note" }
-    val bytes = file.readBytes()
+    require(PluginFs.length(file) <= MAX_TEXT_BYTES) { "File troppo grande per il blocco note" }
+    val bytes = PluginFs.readBytes(file)
     // Byte zero nei primi 4 KB = file binario (immagine, archivio…), non testo.
     require(bytes.take(4096).none { it == 0.toByte() }) { "Questo file non è di testo" }
     String(bytes, Charsets.UTF_8)

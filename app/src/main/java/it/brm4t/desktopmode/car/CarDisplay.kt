@@ -1,9 +1,7 @@
 package it.brm4t.desktopmode.car
 
 import android.app.Activity
-import android.app.ActivityOptions
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -18,14 +16,15 @@ import android.view.Surface
 import android.view.View
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
-import it.brm4t.desktopmode.MainActivity
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.extensions.api.ExtensionsApi
 import java.lang.ref.WeakReference
 
 /**
- * Schermo dell'auto (Android Auto): la superficie di [CarDesktopActivity] diventa uno schermo
- * virtuale privato dell'app, di tipo "presentazione", come quello del desktop nel browser. Per il
- * resto dell'app è un monitor come gli altri: MainActivity ci apre la plancia e il telefono fa da trackpad.
+ * Schermo dell'auto (Android Auto): la superficie dell'activity del plugin Estensioni (che ce la
+ * passa con [CarHostService]) diventa uno schermo virtuale privato dell'app, di tipo
+ * "presentazione", come quello del desktop nel browser. Per il resto dell'app è un monitor come
+ * gli altri: MainActivity ci apre la plancia e il telefono fa da trackpad.
  *
  * La plancia la apre solo MainActivity: finché non c'è, sullo schermo dell'auto disegniamo noi
  * un messaggio e lo schermo virtuale non esiste (sarebbe solo nero).
@@ -34,8 +33,8 @@ object CarDisplay {
     private const val TAG = "CarDisplay"
     const val DISPLAY_NAME = "Android Auto"
 
-    /** MainActivity aperta dall'auto: niente ritorno automatico alla plancia del telefono. */
-    const val EXTRA_FROM_CAR = "it.brm4t.desktopmode.FROM_CAR"
+    /** MainActivity aperta dall'auto (dal plugin): niente ritorno automatico alla plancia del telefono. */
+    const val EXTRA_FROM_CAR = ExtensionsApi.EXTRA_FROM_CAR
 
     private val main = Handler(Looper.getMainLooper())
     private var appContext: Context? = null
@@ -51,7 +50,7 @@ object CarDisplay {
      * schermo dell'auto lasciando auto e telefono aperti ma scollegati.
      */
     private var host: WeakReference<Activity>? = null
-    private val hostAttached: Boolean get() = host?.get() != null
+    val hostAttached: Boolean get() = host?.get() != null
 
     val displayId: Int? get() = virtualDisplay?.display?.displayId
 
@@ -66,18 +65,26 @@ object CarDisplay {
 
     // ------------------------------------------------------------------ Dall'auto
 
+    /**
+     * Superficie dell'auto (dal plugin). Se l'app sul telefono non è aperta la apre il plugin, che
+     * sta in primo piano sull'auto: noi da un servizio in background non potremmo.
+     */
     fun onSurfaceAvailable(context: Context, s: Surface, width: Int, height: Int) = onMain {
         appContext = context.applicationContext
         if (width <= 0 || height <= 0) {
             onSurfaceDestroyed()
             return@onMain
         }
-        // Surface nuova o misura cambiata: lo schermo virtuale si rifà da capo.
-        if (s !== surface || width != surfaceW || height != surfaceH) releaseDisplay()
+        // Ogni chiamata dal plugin porta un oggetto Surface nuovo: si rifà tutto solo se cambia la misura.
+        if (surface == null || width != surfaceW || height != surfaceH) {
+            releaseDisplay()
+        } else if (virtualDisplay != null) {
+            // Stessa misura: la superficie nuova (stessa dell'auto) prende il posto della vecchia.
+            runCatching { virtualDisplay?.surface = s }
+        }
         surface = s
         surfaceW = width
         surfaceH = height
-        if (!hostAttached) openHost()
         update()
     }
 
@@ -86,23 +93,6 @@ object CarDisplay {
         surface = null
         surfaceW = 0
         surfaceH = 0
-    }
-
-    /**
-     * Apre l'app sullo schermo del telefono (non su quello dell'auto, dove andrebbe di default se
-     * la chiede un'activity che sta lì). Se Android non lo permette resta il messaggio sull'auto.
-     */
-    fun openHost() {
-        val ctx = appContext ?: return
-        runCatching {
-            val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY)
-            ctx.startActivity(
-                Intent(ctx, MainActivity::class.java)
-                    .putExtra(EXTRA_FROM_CAR, true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
-                options.toBundle(),
-            )
-        }.onFailure { Log.w(TAG, "App sul telefono non aperta", it) }
     }
 
     // ------------------------------------------------------------------ Da MainActivity
@@ -135,7 +125,7 @@ object CarDisplay {
     }
 
     /**
-     * Tocco sullo schermo dell'auto (la SurfaceView di [CarDesktopActivity]): va alla plancia così
+     * Tocco sullo schermo dell'auto (la SurfaceView dell'activity del plugin): va alla plancia così
      * com'è, dita multiple comprese. Tocco, trascinamento, pressione lunga (= tasto destro) e pinch
      * li riconoscono Compose e GeckoView come per i tocchi simulati del trackpad.
      * Coordinate 1:1: lo schermo virtuale ha la stessa misura della Surface.

@@ -131,7 +131,8 @@ private class PdfDoc private constructor(
 
     companion object {
         fun open(file: File): PdfDoc {
-            val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            // Dal plugin Estensioni se il file non è dell'app (PdfRenderer vuole solo un descrittore).
+            val fd = it.brm4t.desktopmode.plugin.PluginFs.openFd(file, "r")
             val renderer = try {
                 PdfRenderer(fd)
             } catch (e: Exception) {

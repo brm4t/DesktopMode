@@ -54,6 +54,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import it.brm4t.desktopmode.plugin.PluginFs
 import java.io.File
 
 // ---------------------------------------------------------------- Foto
@@ -61,9 +62,11 @@ import java.io.File
 /** Foto aperta + le altre foto della stessa cartella (per ◀ ▶). */
 class ImageState(file: File) {
     var current by mutableStateOf(file)
+    // Letta dal plugin Estensioni (i file della memoria li vede lui).
     val siblings: List<File> by lazy {
-        file.parentFile?.listFiles()
-            ?.filter { it.isFile && FileKind.of(it) == FileKind.IMAGE }
+        file.parentFile?.let { PluginFs.list(it) }
+            ?.filter { !it.isDirectory && FileKind.of(it.file) == FileKind.IMAGE }
+            ?.map { it.file }
             ?.sortedBy { it.name.lowercase() }
             .orEmpty()
     }
@@ -158,7 +161,7 @@ fun ImageViewerApp(window: InternalWindow) {
         runCatching {
             withContext(Dispatchers.IO) {
                 // Ridotta al massimo a 2560 px: basta per la TV e non esaurisce la memoria.
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                ImageDecoder.decodeBitmap(PluginFs.imageSource(file)) { decoder, info, _ ->
                     val max = maxOf(info.size.width, info.size.height)
                     if (max > 2560) {
                         val scale = 2560f / max
@@ -552,7 +555,8 @@ fun MediaPlayerApp(window: InternalWindow) {
             AndroidView(
                 factory = { ctx ->
                     VideoView(ctx).apply {
-                        setVideoPath(file.absolutePath)
+                        // Dal plugin Estensioni (content://) se il file non è dell'app.
+                        setVideoURI(PluginFs.readableUri(file))
                         setOnPreparedListener {
                             mediaPlayer = it
                             if (it.duration > 0) duration = it.duration

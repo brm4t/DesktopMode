@@ -39,12 +39,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import it.brm4t.desktopmode.plugin.PluginFs
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.Charset
 import java.util.zip.ZipEntry
 import java.util.zip.ZipException
-import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Una voce dell'archivio: [path] completo ("cartella/file.txt"), cartelle senza "/" finale. */
@@ -52,30 +54,41 @@ class ArchiveEntry(val path: String, val isDirectory: Boolean, val size: Long) {
     val name: String get() = path.substringAfterLast('/')
 }
 
-/** Archivi .zip: elenco, estrazione e compressione (senza librerie esterne). */
+/**
+ * Archivi .zip: elenco, estrazione e compressione (senza librerie esterne).
+ *
+ * Tutto a flussi (ZipInputStream/ZipOutputStream) e con [PluginFs]: i file della memoria li legge
+ * e scrive il plugin Estensioni, quindi ZipFile (che vuole un percorso leggibile dall'app) non va.
+ */
 object Zips {
+    private val CP437: Charset = Charset.forName("IBM437")
+
     /**
-     * Apre lo zip: prima con nomi UTF-8, poi con la codifica dei vecchi zip di Windows (CP437),
-     * altrimenti i nomi accentati fanno fallire l'apertura.
+     * Legge le voci dello zip: prima con nomi UTF-8, poi con la codifica dei vecchi zip di
+     * Windows (CP437), altrimenti i nomi accentati fanno fallire la lettura.
+     * [block] riceve ogni voce col flusso posizionato sui suoi dati; true = fermarsi.
      */
-    fun open(file: File): ZipFile {
-        val zip = ZipFile(file)
+    private fun <T> read(file: File, block: (ZipInputStream) -> T): T {
         return try {
-            zip.entries().toList()
-            zip
+            ZipInputStream(PluginFs.openInput(file).buffered()).use(block)
         } catch (e: Exception) {
-            zip.close()
             if (e !is ZipException && e !is IllegalArgumentException) throw e
-            ZipFile(file, Charset.forName("IBM437"))
+            ZipInputStream(PluginFs.openInput(file).buffered(), CP437).use(block)
         }
     }
 
+    private fun clean(name: String) = name.replace('\\', '/').trim('/')
+
     /** Tutte le voci, con le cartelle intermedie anche se lo zip non le elenca. */
-    fun list(file: File): List<ArchiveEntry> = open(file).use { zip ->
+    fun list(file: File): List<ArchiveEntry> = read(file) { zis ->
         val out = LinkedHashMap<String, ArchiveEntry>()
-        zip.entries().asSequence().forEach { e ->
-            val path = e.name.replace('\\', '/').trim('/')
-            if (path.isEmpty()) return@forEach
+        while (true) {
+            val e = zis.nextEntry ?: break
+            val path = clean(e.name)
+            // closeEntry legge i dati fino in fondo: dopo la dimensione è nota anche per gli zip
+            // scritti "in streaming" (dimensione dopo i dati).
+            zis.closeEntry()
+            if (path.isEmpty()) continue
             val parts = path.split('/')
             for (i in 1 until parts.size) {
                 val dir = parts.take(i).joinToString("/")
@@ -89,74 +102,89 @@ object Zips {
     /** File di destinazione dentro [dest], rifiutando i percorsi che escono dalla cartella ("../"). */
     private fun safeTarget(dest: File, name: String): File {
         val target = File(dest, name.replace('\\', '/'))
-        val root = dest.canonicalPath + File.separator
-        if (!target.canonicalPath.startsWith(root)) throw IOException("Percorso non valido nell'archivio: $name")
+        // Solo confronto dei percorsi (normalize), senza toccare il disco: i file sono del plugin.
+        val root = dest.toPath().normalize()
+        if (!target.toPath().normalize().startsWith(root) || target.toPath().normalize() == root) {
+            throw IOException("Percorso non valido nell'archivio: $name")
+        }
         return target
     }
 
     /** Estrae tutto in [dest] (creata se manca). [onProgress] riceve voci fatte e totali. */
     fun extractAll(zipFile: File, dest: File, onProgress: (Int, Int) -> Unit = { _, _ -> }) {
-        open(zipFile).use { zip ->
-            val entries = zip.entries().toList()
-            dest.mkdirs()
-            entries.forEachIndexed { i, e ->
+        // Totale per l'avanzamento: una prima lettura veloce dei soli nomi.
+        val total = runCatching { read(zipFile) { zis -> generateSequence { zis.nextEntry }.count() } }.getOrDefault(0)
+        PluginFs.mkdirs(dest)
+        read(zipFile) { zis ->
+            var done = 0
+            while (true) {
+                val e = zis.nextEntry ?: break
+                if (clean(e.name).isEmpty()) continue
                 val target = safeTarget(dest, e.name)
                 if (e.isDirectory) {
-                    target.mkdirs()
+                    PluginFs.mkdirs(target)
                 } else {
-                    target.parentFile?.mkdirs()
-                    zip.getInputStream(e).use { input -> target.outputStream().use { input.copyTo(it) } }
-                    if (e.time > 0) target.setLastModified(e.time)
+                    target.parentFile?.let { PluginFs.mkdirs(it) }
+                    PluginFs.openOutput(target).use { zis.copyTo(it) }
                 }
-                onProgress(i + 1, entries.size)
+                onProgress(++done, maxOf(total, done))
             }
         }
     }
 
     /** Estrae una sola voce in [dest] (per aprirla con l'app giusta). */
-    fun extractOne(zipFile: File, path: String, dest: File): File = open(zipFile).use { zip ->
-        val e = zip.entries().asSequence().firstOrNull { it.name.replace('\\', '/').trim('/') == path }
-            ?: throw IOException("Voce non trovata: $path")
-        val target = safeTarget(dest, path.substringAfterLast('/'))
-        dest.mkdirs()
-        zip.getInputStream(e).use { input -> target.outputStream().use { input.copyTo(it) } }
-        target
+    fun extractOne(zipFile: File, path: String, dest: File): File = read(zipFile) { zis ->
+        while (true) {
+            val e = zis.nextEntry ?: break
+            if (clean(e.name) != path || e.isDirectory) continue
+            val target = safeTarget(dest, path.substringAfterLast('/'))
+            PluginFs.mkdirs(dest)
+            PluginFs.openOutput(target).use { zis.copyTo(it) }
+            return@read target
+        }
+        throw IOException("Voce non trovata: $path")
     }
 
     /** Comprime [source] (file o cartella) in [out]. */
     fun compress(source: File, out: File, onProgress: (Int) -> Unit = {}) {
         var count = 0
-        ZipOutputStream(out.outputStream().buffered()).use { zos ->
-            fun add(f: File, path: String) {
-                if (f.isDirectory) {
-                    val children = f.listFiles().orEmpty()
-                    if (children.isEmpty()) {
-                        zos.putNextEntry(ZipEntry("$path/"))
-                        zos.closeEntry()
-                    }
-                    children.sortedBy { it.name }.forEach { add(it, "$path/${it.name}") }
-                } else {
-                    // Il file zip che stiamo scrivendo non va dentro se stesso.
-                    if (f.canonicalPath == out.canonicalPath) return
-                    zos.putNextEntry(ZipEntry(path).apply { time = f.lastModified() })
-                    f.inputStream().use { it.copyTo(zos) }
+        val outPath = out.absolutePath
+        ZipOutputStream(PluginFs.openOutput(out).buffered()).use { zos ->
+            fun addFile(f: File, path: String, lastModified: Long) {
+                // Il file zip che stiamo scrivendo non va dentro se stesso.
+                if (f.absolutePath == outPath) return
+                zos.putNextEntry(ZipEntry(path).apply { if (lastModified > 0) time = lastModified })
+                PluginFs.openInput(f).use { input: InputStream -> input.copyTo(zos) }
+                zos.closeEntry()
+                onProgress(++count)
+            }
+
+            fun addDir(dir: File, path: String) {
+                val children = PluginFs.list(dir).orEmpty()
+                if (children.isEmpty()) {
+                    zos.putNextEntry(ZipEntry("$path/"))
                     zos.closeEntry()
-                    onProgress(++count)
+                }
+                children.sortedBy { it.file.name }.forEach {
+                    val childPath = "$path/${it.file.name}"
+                    if (it.isDirectory) addDir(it.file, childPath) else addFile(it.file, childPath, it.lastModified)
                 }
             }
-            add(source, source.name)
+
+            val st = PluginFs.stat(source) ?: throw IOException("File non trovato: ${source.name}")
+            if (st.isDirectory) addDir(source, source.name) else addFile(source, source.name, st.lastModified)
         }
     }
 
     /** "foto.zip" → "foto (1).zip" (o cartella "foto (1)") se esiste già. */
     fun uniqueFile(dir: File, name: String): File {
         var f = File(dir, name)
-        if (!f.exists()) return f
+        if (!PluginFs.exists(f)) return f
         val dot = name.lastIndexOf('.')
         val base = if (dot > 0) name.substring(0, dot) else name
         val ext = if (dot > 0) name.substring(dot) else ""
         var i = 1
-        while (f.exists()) {
+        while (PluginFs.exists(f)) {
             f = File(dir, "$base ($i)$ext")
             i++
         }
@@ -173,7 +201,7 @@ object Zips {
             .fold(
                 onSuccess = { "Creato ${out.name}" },
                 onFailure = {
-                    out.delete()
+                    PluginFs.delete(out)
                     "Compressione non riuscita: ${it.message ?: "errore"}"
                 },
             )

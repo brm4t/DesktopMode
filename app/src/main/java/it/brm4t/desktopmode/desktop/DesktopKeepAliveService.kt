@@ -113,7 +113,7 @@ class DesktopKeepAliveService : Service() {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                BASE_TYPE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
             )
         }
         if (projection && withProjection.isFailure) {
@@ -123,7 +123,7 @@ class DesktopKeepAliveService : Service() {
         }
         runCatching {
             if (withProjection.isFailure) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                startForeground(NOTIFICATION_ID, notification, BASE_TYPE)
             }
             alive = true
         }.onFailure {
@@ -140,6 +140,15 @@ class DesktopKeepAliveService : Service() {
         private const val OLD_CHANNEL = "desktop_keep_alive"
         private const val CHANNEL = "desktop_keep_alive_v2"
         private const val NOTIFICATION_ID = 4201
+
+        /**
+         * Tipo del servizio: "specialUse" (desktop sui monitor, festa, desktop nel browser), con la
+         * motivazione nel manifest. Prima era "mediaPlayback", ma il Play lo vuole solo per chi
+         * riproduce davvero audio/video, e qui il servizio serve a tenere vivo il desktop.
+         * (Prima di Android 14 il tipo non esiste: il bit non disturba, Android guarda il manifest.)
+         */
+        @android.annotation.SuppressLint("InlinedApi")
+        private const val BASE_TYPE = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
 
         /** Quanto aspettare prima di fermarlo: la plancia si chiude e riapre (cambio risoluzione, monitor ricollegato). */
         private const val STOP_DELAY_MS = 5_000L

@@ -149,8 +149,8 @@ fun EmptyState(icon: ImageVector, title: String, detail: String? = null, actions
 }
 
 /** Icona di un file in elenco, per tipo (prima emoji 📁 🖼 🎬 📕, diverse da telefono a telefono). */
-fun fileIcon(file: java.io.File): ImageVector = when {
-    file.isDirectory -> it.brm4t.desktopmode.ui.FdcIcons.Folder
+fun fileIcon(file: java.io.File, isDirectory: Boolean): ImageVector = when {
+    isDirectory -> it.brm4t.desktopmode.ui.FdcIcons.Folder
     else -> when (FileKind.of(file)) {
         FileKind.IMAGE -> it.brm4t.desktopmode.ui.FdcIcons.Image
         FileKind.MEDIA -> it.brm4t.desktopmode.ui.FdcIcons.Film
@@ -165,4 +165,5 @@ fun fileIcon(file: java.io.File): ImageVector = when {
 }
 
 /** Colore dell'icona di un file: cartelle gialle, il resto grigio (come i gestori file dei PC). */
-fun fileIconTint(file: java.io.File): Color = if (file.isDirectory) Color(0xFFF2B84B) else Fdc.Text2
+@Suppress("UNUSED_PARAMETER")
+fun fileIconTint(file: java.io.File, isDirectory: Boolean): Color = if (isDirectory) Color(0xFFF2B84B) else Fdc.Text2

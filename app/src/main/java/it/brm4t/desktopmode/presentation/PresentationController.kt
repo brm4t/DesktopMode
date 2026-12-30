@@ -18,6 +18,8 @@ import it.brm4t.desktopmode.R
 import it.brm4t.desktopmode.data.AppInfo
 import it.brm4t.desktopmode.desktop.CursorSpot
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.plugin.Extensions
+import it.brm4t.desktopmode.plugin.PluginFs
 import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.inRect
 import it.brm4t.desktopmode.desktop.shouldHideCursor
@@ -307,7 +309,9 @@ class PresentationController(private val context: Context) : PresentationHost, S
     val apps: List<AppInfo>
         get() = builtInApps.filter {
             (ScreenLayout.remotePcShown || it.packageName != INTERNAL_PREFIX + APP_REMOTE) &&
-                (remoteGameInstalled || it.packageName != INTERNAL_PREFIX + APP_REMOTE_GAME)
+                (remoteGameInstalled || it.packageName != INTERNAL_PREFIX + APP_REMOTE_GAME) &&
+                // Gestore file solo col plugin Estensioni (è lui ad avere l'accesso ai file).
+                (Extensions.installed || it.packageName != INTERNAL_PREFIX + APP_FILES)
         } + WebApps.appInfos()
 
     /**
@@ -379,6 +383,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
     fun stateChanged() = DesktopSession.scheduleSavePresentation()
 
     fun open(appId: String, state: Any? = null) {
+        // Gestore file solo col plugin Estensioni (dai download, dalle schermate, dalle mini-app…).
+        if (appId == APP_FILES && !Extensions.installed) return
         closePanels()
         // FireBrowser già aperto: lo portiamo in primo piano invece di aprirne uno vuoto.
         if ((appId == APP_FIRE || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS ||
@@ -523,10 +529,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
             FileKind.IMAGE -> open(APP_IMAGE, ImageState(file))
             FileKind.MEDIA -> open(APP_MEDIA, MediaState(file))
             FileKind.APK -> open(APP_INSTALLER, InstallerState(file))
-            FileKind.HTML -> open(APP_MINIAPP, MiniAppInstallState(file))
+            // Pagine HTML e piste sono piccole: se il file lo legge solo il plugin Estensioni se ne
+            // fa una copia nella cache dell'app (le mini-app e Curva vogliono un File vero).
+            FileKind.HTML -> open(APP_MINIAPP, MiniAppInstallState(runCatching { PluginFs.localCopy(file) }.getOrDefault(file)))
             FileKind.PDF -> open(APP_PDF, PdfState(file))
             FileKind.ZIP -> open(APP_ARCHIVE, ArchiveState(file))
-            FileKind.TRACK -> openTrack(file)
+            FileKind.TRACK -> openTrack(runCatching { PluginFs.localCopy(file) }.getOrDefault(file))
             FileKind.TEXT, FileKind.OTHER -> open(APP_NOTES, NotesState(file))
         }
     }
@@ -1823,15 +1831,15 @@ class PresentationController(private val context: Context) : PresentationHost, S
                         if (!fs.restoreTabs(o)) fs.newTab(DesktopSession.lastBrowserUrl, open = true, desktop = true)
                         fs
                     }
-                    APP_FILES -> FilesState().apply {
+                    APP_FILES -> if (!Extensions.installed) continue else FilesState().apply {
                         val dirPath = o.optString("dir")
                         if (dirPath.isNotBlank()) {
-                            File(dirPath).takeIf { it.isDirectory }?.let { dir = it }
+                            File(dirPath).takeIf(::restorableFile)?.let { dir = it }
                         }
                     }
                     APP_NOTES -> {
                         val path = o.optString("file").takeIf { it.isNotBlank() }
-                        val f = path?.let(::File)?.takeIf { it.isFile }
+                        val f = path?.let(::File)?.takeIf(::restorableFile)
                         NotesState(f).apply {
                             if (o.has("text")) {
                                 text = o.optString("text")
@@ -1854,12 +1862,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
                     // Il gioco dal PC non si riapre da solo: la connessione va rifatta a mano.
                     APP_REMOTE_GAME -> continue
                     APP_IMAGE -> {
-                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf(::restorableFile)
                             ?: continue
                         ImageState(f)
                     }
                     APP_MEDIA -> {
-                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf(::restorableFile)
                             ?: continue
                         // Riprende dal punto salvato, in pausa (non parte da solo riaprendo l'app).
                         MediaState(f).apply {
@@ -1868,7 +1876,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                         }
                     }
                     APP_PDF -> {
-                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf(::restorableFile)
                             ?: continue
                         PdfState(f).apply {
                             page = o.optInt("page", 0)
@@ -1876,7 +1884,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                         }
                     }
                     APP_ARCHIVE -> {
-                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf { it.isFile }
+                        val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf(::restorableFile)
                             ?: continue
                         ArchiveState(f).apply { folder = o.optString("folder") }
                     }
@@ -1918,3 +1926,10 @@ class PresentationController(private val context: Context) : PresentationHost, S
         val GAME_RIGHT = setOf(android.view.KeyEvent.KEYCODE_D, android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
     }
 }
+
+/**
+ * File (o cartella) di una finestra salvata da riaprire: esiste ancora? Lo dice il plugin
+ * Estensioni; se è installato ma non ancora collegato (l'app è appena partita) ci si fida.
+ */
+private fun restorableFile(f: File): Boolean =
+    if (Extensions.installed && !Extensions.files) true else PluginFs.exists(f)

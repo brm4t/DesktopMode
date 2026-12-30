@@ -93,7 +93,8 @@ class DesktopActivity : ComponentActivity() {
         setContent {
             DesktopModeTheme {
                 BackHandler { /* desktop: niente "indietro" */ }
-                val withTaskbar = DesktopSession.systemControl != null
+                // Taskbar sopra le app: accessibilità del plugin e "Mostra sopra altre app".
+                val withTaskbar = it.brm4t.desktopmode.plugin.ExternalAppsDriver.taskbarShown
                 DesktopScreen(
                     apps = DesktopSession.apps,
                     pinnedApps = DesktopSession.pinnedApps(),

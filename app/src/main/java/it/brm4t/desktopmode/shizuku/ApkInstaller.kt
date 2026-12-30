@@ -4,7 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.graphics.drawable.Drawable
-import androidx.core.content.FileProvider
+import it.brm4t.desktopmode.extensions.api.ExtensionsApi
+import it.brm4t.desktopmode.plugin.Extensions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -19,8 +20,11 @@ object ApkInstaller {
     data class Info(val label: String, val packageName: String, val versionName: String?, val icon: Drawable?, val installedVersion: String?)
 
     /** Legge nome, pacchetto e versione dall'APK. null se il file non è un APK valido. */
-    suspend fun inspect(context: Context, file: File): Info? = withContext(Dispatchers.IO) {
+    suspend fun inspect(context: Context, original: File): Info? = withContext(Dispatchers.IO) {
         val pm = context.packageManager
+        // Se l'APK lo legge solo il plugin Estensioni lo si controlla su una copia nella cache.
+        val file = runCatching { it.brm4t.desktopmode.plugin.PluginFs.localCopy(original) }.getOrNull()
+            ?: return@withContext null
         val info: PackageInfo = pm.getPackageArchiveInfo(file.absolutePath, 0) ?: return@withContext null
         val app = info.applicationInfo ?: return@withContext null
         app.sourceDir = file.absolutePath
@@ -50,12 +54,15 @@ object ApkInstaller {
         else Outcome.Failed("Impossibile aprire l'installer di Android")
     }
 
+    /**
+     * Installer di Android: lo apre il plugin Estensioni (il permesso di installare app ce l'ha lui,
+     * non l'app del Play). Gli passiamo il percorso: il file lo legge lui.
+     */
     private fun openSystemInstaller(context: Context, file: File): Boolean {
-        val uri = runCatching { FileProvider.getUriForFile(context, "${context.packageName}.files", file) }.getOrNull()
-            ?: return false
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (!Extensions.installed) return false
+        val intent = Intent()
+            .setClassName(ExtensionsApi.PLUGIN_PACKAGE, ExtensionsApi.PLUGIN_INSTALL_ACTIVITY)
+            .putExtra(ExtensionsApi.EXTRA_PATH, file.absolutePath)
         return openOnPhone(context, intent)
     }
 

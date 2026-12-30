@@ -55,7 +55,8 @@ object DesktopWallpaper {
         val app = context.applicationContext
         scope.launch {
             val result = runCatching {
-                val full = ImageDecoder.decodeBitmap(ImageDecoder.createSource(source)) { decoder, info, _ ->
+                // La foto la legge il plugin Estensioni se non è dell'app.
+                val full = ImageDecoder.decodeBitmap(it.brm4t.desktopmode.plugin.PluginFs.imageSource(source)) { decoder, info, _ ->
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     // Col ritaglio si decodifica più grande: la parte scelta resta nitida.
                     val limit = if (crop != null) MAX_SIDE * 2 else MAX_SIDE

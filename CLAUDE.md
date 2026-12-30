@@ -14,6 +14,8 @@ Shizuku opzionale, KDE Connect integrato. ~30k righe.
      106 e non 100 perché sei commit sono stati riuniti in uno: il numero non deve mai scendere);
   2. `.\gradlew.bat :app:assembleRelease --console=plain` (in background, ~1 min);
   3. `adb install -r app\build\outputs\apk\release\app-release.apk` (niente copia dell'APK in Download).
+     Se si tocca il plugin Estensioni: anche `:extensions:assembleRelease` e
+     `adb install -r extensions\build\outputs\apk\release\extensions-release.apk`.
   Debug e release hanno la stessa firma (`keystore/`). Push su `main` solo quando l'utente conferma che va:
   la CI (`.github/workflows/build-apk.yml`) pubblica una Release con l'APK numerata col versionCode.
 - **Commit con accenti da PowerShell:** usare `git commit -F file.txt` (file UTF-8); `-m` rovina le lettere accentate.
@@ -56,11 +58,20 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
   campi del monitor), `PcKeyboard` (tastiera PC integrata), `NotificationsUi`, `PhoneLauncherScreen`, `KdeUi`.
 - **kde/**: `KdeCore` (protocollo KDE Connect), `KdeConnect` (mouse, tastiera, MPRIS verso il PC).
 - **car/** (Android Auto): `CarDisplay` (Surface dell'auto → schermo virtuale "Android Auto" che MainActivity
-  tratta come monitor), `CarDesktopActivity` (il desktop sull'auto), `CarEntryActivity` (icona "Desktop Auto" =
-  alias `.CarLauncher` con LAUNCHER+CAR_LAUNCHER: dall'auto apre CarDesktopActivity, dal telefono le impostazioni
-  di Android Auto; spenta di default, si accende da ⚙ → Android Auto con `CarLauncher`; l'app è `isGame` e NON è Home).
+  tratta come monitor), `CarHostService` (riceve Surface e tocchi dal plugin). Nel plugin (:extensions):
+  `CarDesktopActivity` (superficie sull'auto), `CarEntryActivity` (icona "Desktop Auto" = alias `.CarLauncher` con
+  LAUNCHER+CAR_LAUNCHER: dall'auto apre CarDesktopActivity, dal telefono le impostazioni di Android Auto; spenta di
+  default, si accende da ⚙ → Android Auto); è il plugin a essere `isGame`, l'app no.
   Come navigatore (Car App Library) Android Auto non la mostra.
 - **shizuku/**: `ShizukuShell` + `ShellService` (uid 2000; se cambia aumentare `SERVICE_VERSION`), `AdvancedFeatures`.
+- **plugin/** (app) + moduli **:extensions-api** e **:extensions** (APK "Estensioni FDC", fuori dal Play):
+  l'app per il Play non ha accessibilità, "tutti i file", installer APK né isGame/Android Auto: li ha il plugin
+  (permesso signature `…permission.EXTENSIONS`, contratto `IExtensions`/`ICarHost`, alzare `ExtensionsApi.VERSION`
+  se cambia). `Extensions` = collegamento e stato; `ExternalAppsDriver` = logica delle app esterne (ex servizio di
+  accessibilità; il plugin esegue gesti, finestre, campi e cursore); `PluginFs` = file della memoria via provider
+  del plugin (senza plugin solo i file dell'app). File si vede solo col plugin. Android Auto: activity del plugin
+  sull'auto → Surface a `car/CarHostService` → `CarDisplay`. Touchpad sopra le app e taskbar delle app esterne =
+  finestre "sopra le altre app" (SYSTEM_ALERT_WINDOW). Dettagli e cosa cambia per chi aggiorna: `dasapere.md`.
 
 **Aggiungere un'app interna:** costante `APP_X` in `PresentationController` → voce in `builtInApps` (o
 `viewerApps`) con icona `R.drawable.ic_app_*` → ramo nel `when` di `PresentationDesktop` → stato `XState` in

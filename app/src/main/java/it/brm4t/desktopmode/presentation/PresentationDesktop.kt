@@ -725,7 +725,8 @@ private fun startRecents(controller: PresentationController): List<StartRecent> 
     val day = java.time.format.DateTimeFormatter.ofPattern("d MMM")
     return DesktopSession.recentFiles.mapNotNull { r ->
         val f = java.io.File(r.path)
-        if (!f.exists()) return@mapNotNull null
+        // Controllato dal plugin Estensioni (senza plugin restano solo i file dell'app, es. i download).
+        if (!it.brm4t.desktopmode.plugin.PluginFs.exists(f)) return@mapNotNull null
         val at = java.time.Instant.ofEpochMilli(r.time).atZone(java.time.ZoneId.systemDefault())
         val date = at.toLocalDate()
         val detail = when (date) {

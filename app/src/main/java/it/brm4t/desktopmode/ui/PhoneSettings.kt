@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import it.brm4t.desktopmode.car.CarLauncher
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.DisplaySettings
 import it.brm4t.desktopmode.desktop.PadDevices
@@ -259,6 +258,28 @@ internal fun PhoneSettingsDialog(onDismiss: () -> Unit) {
             Grid(listOf("Sì", "No"), selected = if (PhoneTouchpad.enabled) 0 else 1) { i ->
                 PhoneTouchpad.chooseEnabled(i == 0)
             }
+            // Finestra "sopra le altre app": serve il permesso (prima la disegnava l'accessibilità).
+            var overlaysOk by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+            if (PhoneTouchpad.enabled && !overlaysOk) {
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    while (!overlaysOk) {
+                        kotlinx.coroutines.delay(1_500)
+                        overlaysOk = android.provider.Settings.canDrawOverlays(context)
+                    }
+                    PhoneTouchpad.update()
+                }
+                Text("Serve il permesso \"Mostra sopra altre app\".", color = Dim, fontSize = 11.sp)
+                androidx.compose.material3.TextButton(onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + context.packageName),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }) { Text("Consenti") }
+            }
             if (PhoneTouchpad.enabled) {
                 // Il valore si salva quando si lascia il cursore (ridisegnare a ogni passo farebbe lampeggiare).
                 var size by remember { mutableFloatStateOf(PhoneTouchpad.sizeDp.toFloat()) }
@@ -329,21 +350,26 @@ internal fun PhoneSettingsDialog(onDismiss: () -> Unit) {
 
             ControllersSection()
 
-            // In fondo: si usa di rado. Icona "Desktop Auto" (serve ad Android Auto per mostrare
-            // l'app nell'auto; sul telefono apre le impostazioni di Android Auto).
-            Section("Android Auto")
-            Text(
-                "Aggiunge l'icona \"Desktop Auto\". Nell'auto (con le Origini sconosciute attive in " +
-                    "Android Auto) apre il desktop sullo schermo dell'auto, a macchina ferma; dopo " +
-                    "averla accesa scollega e ricollega l'auto. Sul telefono apre le impostazioni di " +
-                    "Android Auto.",
-                color = Dim,
-                fontSize = 11.sp,
-            )
-            var carOn by remember { mutableStateOf(CarLauncher.isEnabled(context)) }
-            Grid(listOf("Abilitato", "Disabilitato"), selected = if (carOn) 0 else 1) { i ->
-                carOn = i == 0
-                CarLauncher.setEnabled(context, carOn)
+            // In fondo: si usa di rado. Icona "Desktop Auto" del plugin Estensioni (serve ad Android
+            // Auto per mostrare il desktop nell'auto; sul telefono apre le impostazioni di Android
+            // Auto). Senza plugin la sezione non c'è.
+            if (it.brm4t.desktopmode.plugin.Extensions.ready) {
+                Section("Android Auto")
+                Text(
+                    "Aggiunge l'icona \"Desktop Auto\" (del plugin Estensioni). Nell'auto (con le Origini " +
+                        "sconosciute attive in Android Auto) apre il desktop sullo schermo dell'auto, a " +
+                        "macchina ferma; dopo averla accesa scollega e ricollega l'auto. Sul telefono apre " +
+                        "le impostazioni di Android Auto.",
+                    color = Dim,
+                    fontSize = 11.sp,
+                )
+                var carOn by remember {
+                    mutableStateOf(it.brm4t.desktopmode.plugin.Extensions.call { s -> s.isCarLauncherEnabled } == true)
+                }
+                Grid(listOf("Abilitato", "Disabilitato"), selected = if (carOn) 0 else 1) { i ->
+                    carOn = i == 0
+                    it.brm4t.desktopmode.plugin.Extensions.call { s -> s.setCarLauncherEnabled(carOn) }
+                }
             }
 
             // Proprio in fondo: facile da trovare scorrendo fino alla fine.
