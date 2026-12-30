@@ -1685,6 +1685,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
     }
 
     // --- Pinch continuo dal touchpad ---
+    /**
+     * Cursore della plancia per le dita simulate del pinch: quello del desktop sul telefono quando è
+     * aperto (lo mette PhoneDesktopActivity), altrimenti quello dei monitor.
+     */
+    var phoneCursor: it.brm4t.desktopmode.desktop.CursorController? = null
+    private val pinchCursor get() = phoneCursor ?: DesktopSession.cursor
     /** Foto che si sta ingrandendo e il suo zoom all'inizio del pinch. */
     private var pinchImage: ImageState? = null
     private var pinchImageBase = 1f
@@ -1701,12 +1707,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 // Centro dello zoom: il cursore se è sulla pagina, altrimenti il centro della pagina.
                 // Le due dita devono partire dentro la pagina.
                 val span = minOf(START_PINCH_SPAN, b.width * 0.4f)
-                val c = DesktopSession.cursor.position.takeIf { b.contains(it) } ?: b.center
+                val c = pinchCursor.position.takeIf { b.contains(it) } ?: b.center
                 val center = androidx.compose.ui.geometry.Offset(
                     c.x.coerceIn(b.left + span / 2f + 2f, b.right - span / 2f - 2f),
                     c.y.coerceIn(b.top + 2f, b.bottom - 2f),
                 )
-                if (!DesktopSession.cursor.beginPinch(center, span)) return false
+                if (!pinchCursor.beginPinch(center, span)) return false
                 pinchSpan = span
                 true
             }
@@ -1721,14 +1727,14 @@ class PresentationController(private val context: Context) : PresentationHost, S
     }
 
     override fun pinchUpdate(scale: Float) {
-        pinchSpan?.let { DesktopSession.cursor.pinchTo(it * scale) }
+        pinchSpan?.let { pinchCursor.pinchTo(it * scale) }
         pinchImage?.let { img ->
             if (img.cropping) img.resizeCrop(pinchImageBase / scale) else img.zoomTo(pinchImageBase * scale)
         }
     }
 
     override fun pinchEnd() {
-        if (pinchSpan != null) DesktopSession.cursor.endPinch()
+        if (pinchSpan != null) pinchCursor.endPinch()
         pinchSpan = null
         pinchImage = null
     }

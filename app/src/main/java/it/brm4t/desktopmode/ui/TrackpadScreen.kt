@@ -449,15 +449,18 @@ fun TrackpadScreen(
                                         // PC collegato con KDE e scelto: i gesti vanno al PC.
                                         val toPc = KdeConnect.inputActive
                                         if (toPc) kdeSwipe(dir)
-                                        if (!toPc) when (dir) {
-                                            ThreeFingerSwipe.UP -> if (presentation != null) {
-                                                presentation.toggleWindows()
+                                        if (!toPc) {
+                                            if (presentation != null) {
+                                                presentation.threeFingerSwipe(dir)
                                             } else {
-                                                openWindows = control?.openWindows().orEmpty()
+                                                // External Apps: le finestre vere del telefono.
+                                                when (dir) {
+                                                    ThreeFingerSwipe.UP -> openWindows = control?.openWindows().orEmpty()
+                                                    ThreeFingerSwipe.DOWN -> control?.home()
+                                                    ThreeFingerSwipe.LEFT -> control?.back()
+                                                    ThreeFingerSwipe.RIGHT -> Unit
+                                                }
                                             }
-                                            ThreeFingerSwipe.DOWN -> presentation?.home() ?: control?.home()
-                                            ThreeFingerSwipe.LEFT -> presentation?.back() ?: control?.back()
-                                            ThreeFingerSwipe.RIGHT -> if ((presentation?.screenCount ?: 0) > 1) presentation?.switchScreen()
                                         }
                                     },
                                     onClickFeedback = { hostView.lightTick() },
@@ -1377,6 +1380,19 @@ private fun OpenWindowsPanel(
 
 /** Scorrimento con tre dita sul trackpad. */
 enum class ThreeFingerSwipe { UP, DOWN, LEFT, RIGHT }
+
+/**
+ * Tre dita sulla plancia, uguali sul touchpad dei monitor e sul desktop del telefono: ↑ menu Start,
+ * ↓ Home, ← Indietro, → altro monitor (se ce ne sono due).
+ */
+fun PresentationHost.threeFingerSwipe(dir: ThreeFingerSwipe) {
+    when (dir) {
+        ThreeFingerSwipe.UP -> toggleWindows()
+        ThreeFingerSwipe.DOWN -> home()
+        ThreeFingerSwipe.LEFT -> back()
+        ThreeFingerSwipe.RIGHT -> if (screenCount > 1) switchScreen()
+    }
+}
 
 /**
  * Gesture del trackpad. [onThreeFingerSwipe] = scorrimento con tre dita (null = disattivato);

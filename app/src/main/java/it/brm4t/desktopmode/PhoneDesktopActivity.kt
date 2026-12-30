@@ -50,7 +50,9 @@ import it.brm4t.desktopmode.presentation.PresentationDesktop
 import it.brm4t.desktopmode.ui.CursorOverlay
 import it.brm4t.desktopmode.ui.KeyboardPanel
 import it.brm4t.desktopmode.ui.ThreeFingerSwipe
+import it.brm4t.desktopmode.ui.lightTick
 import it.brm4t.desktopmode.ui.theme.DesktopModeTheme
+import it.brm4t.desktopmode.ui.threeFingerSwipe
 import it.brm4t.desktopmode.ui.trackpadGestures
 import kotlinx.coroutines.launch
 
@@ -103,6 +105,7 @@ class PhoneDesktopActivity : ComponentActivity() {
         val controller = DesktopSession.obtainPresentation(this).apply {
             touchMode = true
             phoneTouchpad = touchpadMode
+            phoneCursor = cursor
         }
         this.controller = controller
         DesktopSession.registerPhoneDesktop(this)
@@ -163,14 +166,21 @@ class PhoneDesktopActivity : ComponentActivity() {
                     }
 
                     Box(Modifier.fillMaxSize()) {
-                        // Sunflower in onda: tre dita ← / → = monitor del PC, ↓ = esce dallo schermo intero,
-                        // ↑ = barra in alto (in finestra: torna a schermo intero). Fuori da Sunflower niente gesti.
-                        val stream = controller.remotePadTarget()
+                        // Touchpad come quello dei monitor: tre dita (↑ Start, ↓ Home, ← Indietro), pinch per lo zoom
+                        // della pagina o della foto, vibrazione al clic. Con Sunflower in onda le tre dita sono sue:
+                        // ← / → = monitor del PC, ↓ = esce dallo schermo intero, ↑ = barra in alto (in finestra:
+                        // torna a schermo intero).
                         if (touchpadMode) {
+                            val view = androidx.compose.ui.platform.LocalView.current
                             Box(
                                 Modifier.fillMaxSize().trackpadGestures(
                                     cursor,
-                                    onThreeFingerSwipe = stream?.let { s -> { dir -> streamSwipe(s, dir) } },
+                                    onThreeFingerSwipe = { dir ->
+                                        val s = controller.remotePadTarget()
+                                        if (s != null) streamSwipe(s, dir) else controller.threeFingerSwipe(dir)
+                                    },
+                                    onClickFeedback = { view.lightTick() },
+                                    pinch = controller,
                                 ),
                             )
                         }
@@ -355,6 +365,7 @@ class PhoneDesktopActivity : ComponentActivity() {
         // Se la plancia passa sul monitor, lì si usa col cursore e la tastiera del telefono.
         controller?.touchMode = false
         controller?.phoneTouchpad = false
+        controller?.let { c -> if (c.phoneCursor === cursor) c.phoneCursor = null }
         controller = null
         super.onDestroy()
         DesktopSession.unregisterPhoneDesktop(this)
