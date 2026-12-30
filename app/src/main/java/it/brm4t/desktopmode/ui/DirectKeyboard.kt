@@ -456,7 +456,7 @@ internal class DirectInputView(context: Context) : View(context) {
         // Esc fisico: esce dallo schermo intero; Win da solo: menu Start (altrimenti va avanti come sempre).
         if ((keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_META_LEFT ||
                 keyCode == KeyEvent.KEYCODE_META_RIGHT) &&
-            it.brm4t.desktopmode.desktop.DesktopSession.presentationHost?.windowKey(event) == true
+            it.brm4t.desktopmode.desktop.DesktopSession.activeController?.windowKey(event) == true
         ) return true
         // Anche con la tastiera di Android aperta: SwiftKey consumava il Canc fisico senza
         // cancellare niente nel nostro campo (le lettere invece passavano). onKeyPreIme riceve
@@ -472,18 +472,16 @@ internal class DirectInputView(context: Context) : View(context) {
         // zoom, scorciatoie delle finestre (e Gioco dal PC), poi il campo o la finestra in primo piano.
         // Senza campo collegato systemIme resta al valore iniziale: conta anche quel caso.
         if ((!systemIme || target == null) && !event.isSystem && !KeyEvent.isGamepadButton(keyCode)) {
-            val host = it.brm4t.desktopmode.desktop.DesktopSession.presentationHost
-            val used = it.brm4t.desktopmode.desktop.ZoomShortcuts.onKey(event) ||
-                host?.windowKey(event) == true ||
-                (if (target != null) physicalKey(event) else isAlphabeticKeyboard(event) && host?.keyboardKey(event) == true)
+            // Plancia in uso: anche quella del desktop sul telefono (prima solo i monitor).
+            val keys = it.brm4t.desktopmode.desktop.PhysicalKeys
+            val used = if (target != null) {
+                keys.toDesktop(event, toWindow = false) || physicalKey(event)
+            } else {
+                keys.toDesktop(event)
+            }
             if (used) return true
         }
         return super.onKeyPreIme(keyCode, event)
-    }
-
-    private fun isAlphabeticKeyboard(event: KeyEvent): Boolean {
-        val d = event.device ?: return false
-        return !d.isVirtual && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =

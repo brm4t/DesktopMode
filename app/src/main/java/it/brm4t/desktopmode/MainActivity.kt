@@ -406,10 +406,8 @@ class MainActivity : ComponentActivity() {
         (isTrackpadMode() && DesktopSession.gamepad.onKey(event)) ||
             // PC scelto con KDE Connect: la tastiera fisica va al PC, come il mouse.
             it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event) ||
-            // Tastiera fisica: Ctrl + / Ctrl − / Ctrl 0 = zoom della finestra sul monitor.
-            (isTrackpadMode() && it.brm4t.desktopmode.desktop.ZoomShortcuts.onKey(event)) ||
-            // Alt+Tab (selettore finestre) e Win + frecce (finestre affiancate).
-            (isTrackpadMode() && DesktopSession.presentationHost?.windowKey(event) == true) ||
+            // Tastiera fisica: zoom con Ctrl, Alt+Tab, Win + frecce e le altre scorciatoie delle finestre.
+            (isTrackpadMode() && it.brm4t.desktopmode.desktop.PhysicalKeys.toDesktop(event, toWindow = false)) ||
             super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean =
@@ -726,16 +724,9 @@ class MainActivity : ComponentActivity() {
      */
     private fun preImeKey(event: KeyEvent): Boolean =
         it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event) ||
-            (isTrackpadMode() && DesktopSession.presentationHost?.windowKey(event) == true) ||
-            // Il resto alla pagina del browser (giochi: W tenuta = si cammina) o ai giochi interni.
-            // Solo tastiere vere: la croce di un controller la gestisce GamepadInput.
-            (isTrackpadMode() && isAlphabeticKeyboard(event) &&
-                DesktopSession.presentationHost?.keyboardKey(event) == true)
-
-    private fun isAlphabeticKeyboard(event: KeyEvent): Boolean {
-        val d = event.device ?: return false
-        return !d.isVirtual && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC
-    }
+            // Scorciatoie, poi il resto alla pagina del browser (giochi: W tenuta = si cammina) o ai giochi
+            // interni. Solo tastiere vere: la croce di un controller la gestisce GamepadInput.
+            (isTrackpadMode() && it.brm4t.desktopmode.desktop.PhysicalKeys.toDesktop(event))
 
     /** Vista invisibile che riceve i tasti (e il mouse catturato) prima della tastiera di Android. */
     private inner class KeyCatcherView : View(this) {
@@ -805,7 +796,7 @@ class MainActivity : ComponentActivity() {
                 } else if (it.brm4t.desktopmode.kde.KdeConnect.physicalKey(event)) {
                     // PC scelto con KDE Connect: la tastiera fisica va al PC anche a pannello chiuso.
                     true
-                } else if (DesktopSession.presentationHost?.windowKey(event) == true) {
+                } else if (it.brm4t.desktopmode.desktop.PhysicalKeys.toDesktop(event, toWindow = false)) {
                     // Tastiera fisica a pannello chiuso: Esc esce dallo schermo intero, Alt+Tab, Win+frecce.
                     true
                 } else if (keyCode == KeyEvent.KEYCODE_BACK) {

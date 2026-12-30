@@ -214,13 +214,13 @@ class PhoneDesktopActivity : ComponentActivity() {
             notePad()
             return true
         }
-        // Tastiera fisica con un gioco interno in primo piano: come sui monitor (frecce/WASD, Invio, Esc, P…).
-        // Solo nei giochi: nel browser i tasti restano alla pagina come sempre.
+        // Tastiera fisica come sui monitor: zoom con Ctrl, Alt+Tab, Win+frecce, Ctrl+Esc, Alt+F4 e i tasti a
+        // Sunflower. Il resto va alla finestra solo coi giochi interni (frecce/WASD, Invio, Esc, P…): il
+        // browser qui ha il focus vero e i tasti gli arrivano già da Android.
         val c = controller
-        val dev = event.device
-        if (c != null && c.topWindow?.state is it.brm4t.desktopmode.presentation.InternalGame &&
-            dev != null && !dev.isVirtual && dev.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC &&
-            c.keyboardKey(event)
+        if (c != null && it.brm4t.desktopmode.desktop.PhysicalKeys.toDesktop(
+                event, c, toWindow = c.topWindow?.state is it.brm4t.desktopmode.presentation.InternalGame,
+            )
         ) return true
         return super.dispatchKeyEvent(event)
     }
