@@ -22,6 +22,22 @@ niente invito ad attivare l'accessibilità.
 App e plugin si parlano tramite il modulo `:extensions-api`, protetto da un permesso **signature**
 (`it.brm4t.desktopmode.permission.EXTENSIONS`): funziona solo se i due APK hanno **la stessa firma**.
 
+## Aggiornare app e plugin da un solo zip
+
+- **Creare lo zip**: `.\gradlew.bat aggiornamentoZip` →
+  `build\aggiornamento\DesktopMode-aggiornamento-build-N.zip` (app, Estensioni, Sunflower, orologio). La CI lo
+  mette in ogni Release e, per gli altri branch, negli Artifacts del run.
+- **Usarlo sul telefono**: ⚙ → **Aggiornamento** → *Aggiorna da zip…*, oppure dalla schermata di Estensioni FDC.
+  Si vede versione installata e nuova di ogni parte, si sceglie cosa installare e parte tutto in fila; Estensioni
+  FDC è l'ultima, perché aggiornandosi chiude la schermata.
+- **La prima volta** il plugin con questa funzione va installato a mano. Android chiede anche di consentire
+  l'installazione di app a Estensioni FDC, e una conferma per ogni APK. Dalla volta dopo, da Android 12, le
+  conferme possono sparire (HyperOS potrebbe chiederle lo stesso: da verificare).
+- L'APK dell'orologio è nello zip ma sul telefono non si installa mai (ha lo stesso pacchetto dell'app).
+- **Play Store**: vieta alle sue app di aggiornarsi da sole. Per questo installa il plugin, e la voce in ⚙ non
+  compare senza plugin né se l'app è stata installata dal Play. Il testo della voce resta però nel codice dell'app.
+- Log: `adb logcat -d -s FdcExtUpdate`
+
 ## Cosa cambia per le installazioni già presenti
 
 Aggiornando l'app sopra quella attuale (stessa firma, numero di build più alto: si installa sopra senza

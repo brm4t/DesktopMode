@@ -16,6 +16,8 @@ Shizuku opzionale, KDE Connect integrato. ~30k righe.
   3. `adb install -r app\build\outputs\apk\release\app-release.apk` (niente copia dell'APK in Download).
      Se si tocca il plugin Estensioni: anche `:extensions:assembleRelease` e
      `adb install -r extensions\build\outputs\apk\release\extensions-release.apk`.
+  In alternativa, tutto insieme: `.\gradlew.bat aggiornamentoZip` → zip in `build\aggiornamento\`, da scegliere sul
+  telefono in ⚙ → Aggiornamento (lo installa il plugin: `UpdateActivity`, parte pura e testata in `UpdateZip`).
   Debug e release hanno la stessa firma (`keystore/`). Push su `main` solo quando l'utente conferma che va:
   la CI (`.github/workflows/build-apk.yml`) pubblica una Release con l'APK numerata col versionCode.
 - **Commit con accenti da PowerShell:** usare `git commit -F file.txt` (file UTF-8); `-m` rovina le lettere accentate.

@@ -32,7 +32,8 @@ class InfoActivity : Activity() {
                 "• Gestore file e lettori video e audio sul monitor (accesso a tutti i file)\n" +
                 "• Cursore e clic nelle app esterne (accessibilità)\n" +
                 "• Desktop sullo schermo dell'auto (icona Desktop Auto per Android Auto)\n" +
-                "• Installazione di APK dal gestore file\n\n" +
+                "• Installazione di APK dal gestore file\n" +
+                "• Aggiornamento di app e plugin da un solo zip\n\n" +
                 "Si usano dall'app: qui servono solo i permessi."
         }
         status = TextView(this).apply {
@@ -64,6 +65,9 @@ class InfoActivity : Activity() {
             refresh()
         }
         val autoSettings = button("Impostazioni di Android Auto") { CarEntryActivity.openAndroidAutoSettings(this) }
+        val update = button("Aggiorna app e plugin da zip…") {
+            startActivity(Intent(this, UpdateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
         val note = TextView(this).apply {
             textSize = 12f
             text = "\nL'accessibilità serve solo alla modalità App esterne. Su Android 13 e successivi, " +
@@ -80,6 +84,7 @@ class InfoActivity : Activity() {
                         setPadding(pad, pad, pad, pad)
                         addView(info)
                         addView(status)
+                        addView(update)
                         addView(files)
                         addView(a11y)
                         addView(details)

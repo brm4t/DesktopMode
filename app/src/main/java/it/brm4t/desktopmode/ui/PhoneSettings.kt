@@ -372,6 +372,8 @@ internal fun PhoneSettingsDialog(onDismiss: () -> Unit) {
                 }
             }
 
+            UpdateSection()
+
             // Proprio in fondo: facile da trovare scorrendo fino alla fine.
             BackupSection()
         }
@@ -516,6 +518,52 @@ private fun SpeedSlider(title: String, initial: Float, onDone: (Float) -> Unit) 
 private fun Section(title: String) {
     Text(title, color = Dim, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
 }
+
+/**
+ * Aggiornamento di app e plugin da uno zip: lo fa il plugin Estensioni, qui c'è solo il pulsante.
+ * Il Play Store vieta alle sue app di aggiornarsi da sole, quindi la voce manca senza plugin e
+ * anche quando l'app è stata installata dal Play. Basta che il plugin sia installato (non "pronto"):
+ * se ha un contratto diverso dall'app, aggiornare è proprio quello che serve.
+ */
+@Composable
+private fun UpdateSection() {
+    val context = LocalContext.current
+    val fromPlay = remember { installedFromPlay(context) }
+    if (!it.brm4t.desktopmode.plugin.Extensions.installed || fromPlay) return
+    var status by remember { mutableStateOf<String?>(null) }
+    val version = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+    }
+    Section("Aggiornamento")
+    Text(
+        "Versione $version. Con lo zip di una build si aggiornano insieme l'app e i plugin.",
+        color = Dim,
+        fontSize = 11.sp,
+    )
+    Grid(listOf("Aggiorna da zip…"), selected = -1, columns = 1) { _ ->
+        val intent = android.content.Intent().setClassName(
+            it.brm4t.desktopmode.extensions.api.ExtensionsApi.PLUGIN_PACKAGE,
+            it.brm4t.desktopmode.extensions.api.ExtensionsApi.PLUGIN_UPDATE_ACTIVITY,
+        )
+        status = if (it.brm4t.desktopmode.shizuku.openOnPhone(context, intent)) {
+            null
+        } else {
+            "Questo plugin Estensioni è troppo vecchio: installa una volta a mano il suo APK"
+        }
+    }
+    status?.let { Text(it, color = Dim, fontSize = 11.sp) }
+}
+
+private fun installedFromPlay(context: android.content.Context): Boolean = runCatching {
+    val pm = context.packageManager
+    val installer = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        pm.getInstallSourceInfo(context.packageName).installingPackageName
+    } else {
+        @Suppress("DEPRECATION")
+        pm.getInstallerPackageName(context.packageName)
+    }
+    installer == "com.android.vending"
+}.getOrDefault(false)
 
 /**
  * Backup della plancia: esporta in Download e importa da lì (es. dal telefono al tablet).

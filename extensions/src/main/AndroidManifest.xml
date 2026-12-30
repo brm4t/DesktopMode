@@ -22,10 +22,14 @@
         android:maxSdkVersion="29" />
     <!-- APK aperti dal gestore file dell'app: installer di Android -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Aggiornamento da zip: da Android 12 niente conferma per ciò che ha già installato il plugin. -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Il servizio dell'app per Android Auto e l'app stessa (pacchetto da vedere per collegarsi). -->
     <queries>
         <package android:name="it.brm4t.desktopmode" />
+        <!-- Plugin Sunflower: l'aggiornamento da zip mostra la versione installata. -->
+        <package android:name="it.brm4t.desktopmode.moonlight" />
     </queries>
 
     <!-- isGame + appCategory game (come DroidDeck): Android Auto, a macchina ferma, ammette nel suo
@@ -84,6 +88,22 @@
             android:permission="it.brm4t.desktopmode.permission.EXTENSIONS"
             android:taskAffinity="it.brm4t.desktopmode.extensions.install"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Aggiornamento di app e plugin da uno zip: la apre l'app da ⚙ o la schermata del plugin.
+             Task suo: Android chiude quello dell'app mentre la aggiorna. configChanges: ruotando il
+             telefono non si deve perdere un'installazione a metà. -->
+        <activity
+            android:name=".UpdateActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection"
+            android:label="Aggiorna da zip"
+            android:launchMode="singleTask"
+            android:permission="it.brm4t.desktopmode.permission.EXTENSIONS"
+            android:taskAffinity="it.brm4t.desktopmode.extensions.update" />
+
+        <receiver
+            android:name=".UpdateResultReceiver"
+            android:exported="false" />
 
         <!-- Android Auto (a macchina ferma, come app "gioco"): il desktop sullo schermo dell'auto.
              Qui c'è solo la superficie: lo schermo virtuale e la plancia li crea l'app. -->
