@@ -125,13 +125,7 @@ private fun PartyGameHost(g: PhoneGame, onClose: () -> Unit) {
         }
     }
     // Schermo intero finché si gioca: le barre tornano con uno scorrimento dal bordo.
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        val activity = context as? android.app.Activity
-        val insets = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
-        insets?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insets?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        onDispose { insets?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
-    }
+    it.brm4t.desktopmode.presentation.LandscapeFullscreenEffect(landscape = false)
     Box(Modifier.fillMaxSize().background(Color(0xFF0E0F14))) {
         PartyWebView(Modifier.fillMaxSize().displayCutoutPadding())
         // ☰: piccolo e semitrasparente, nell'angolo che i giochi lasciano libero (regola del README).

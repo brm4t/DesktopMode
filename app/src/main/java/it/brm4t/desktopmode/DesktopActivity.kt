@@ -25,6 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import it.brm4t.desktopmode.data.AppLauncher
 import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.desktop.ViewInputBackend
+import it.brm4t.desktopmode.desktop.windowDisplayId
 import it.brm4t.desktopmode.ui.DesktopScreen
 import it.brm4t.desktopmode.ui.TASKBAR_HEIGHT_DP
 import it.brm4t.desktopmode.ui.theme.DesktopModeTheme
@@ -175,13 +176,7 @@ class DesktopActivity : ComponentActivity() {
         return current.width() >= max.width() && current.height() >= max.height()
     }
 
-    private fun currentDisplayId(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display?.displayId ?: Display.DEFAULT_DISPLAY
-        } else {
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.displayId
-        }
+    private fun currentDisplayId(): Int = windowDisplayId
 
     companion object {
         private const val EXTRA_FRESH = "fresh"

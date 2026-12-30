@@ -1,8 +1,6 @@
 package it.brm4t.desktopmode.ui
 
 import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -16,7 +14,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,11 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import it.brm4t.desktopmode.desktop.DesktopSession
 import it.brm4t.desktopmode.presentation.MiniAppParty
 import it.brm4t.desktopmode.web.Party
 
@@ -78,7 +73,6 @@ private fun PadPill(label: String, onClick: () -> Unit) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 internal fun PhonePartyPadScreen(onClose: () -> Unit) {
-    val context = LocalContext.current
     val url = remember { Party.localUrl }
     // La festa finisce (o passa a Curva): si torna al touchpad.
     LaunchedEffect(PhonePartyPad.available) { if (!PhonePartyPad.available) onClose() }
@@ -86,20 +80,7 @@ internal fun PhonePartyPadScreen(onClose: () -> Unit) {
     // I pad si usano in orizzontale: finché è aperto il telefono gira da solo. Come il pad del browser
     // (BrowserPadUi) lo dice anche alla sessione, se no MainActivity rimette l'orientamento salvato.
     // Barre di sistema nascoste mentre il pad è aperto (come il pad del browser): il pad è già a tutto schermo.
-    DisposableEffect(Unit) {
-        val activity = context as? Activity
-        DesktopSession.padOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val insets = activity?.let { androidx.core.view.WindowCompat.getInsetsController(it.window, it.window.decorView) }
-        insets?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insets?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        onDispose {
-            DesktopSession.padOrientation = null
-            activity?.requestedOrientation =
-                if (DesktopSession.mirroring) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else DesktopSession.orientation
-            insets?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        }
-    }
+    it.brm4t.desktopmode.presentation.LandscapeFullscreenEffect()
     Box(Modifier.fillMaxSize().background(Color(0xFF07080B))) {
         if (url != null) {
             AndroidView(

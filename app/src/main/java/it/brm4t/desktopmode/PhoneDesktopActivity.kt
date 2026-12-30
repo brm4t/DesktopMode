@@ -38,9 +38,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import it.brm4t.desktopmode.desktop.CursorController
 import it.brm4t.desktopmode.desktop.DesktopSession
@@ -283,16 +280,8 @@ class PhoneDesktopActivity : ComponentActivity() {
     }
 
     /** Nasconde sempre la barra di stato sopra; nei video a schermo intero nasconde anche quella sotto. */
-    private fun applySystemBars() {
-        val insets = WindowCompat.getInsetsController(window, window.decorView)
-        insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insets.hide(WindowInsetsCompat.Type.statusBars())
-        if (immersiveVideo) {
-            insets.hide(WindowInsetsCompat.Type.navigationBars())
-        } else {
-            insets.show(WindowInsetsCompat.Type.navigationBars())
-        }
-    }
+    private fun applySystemBars() =
+        it.brm4t.desktopmode.desktop.SystemBars.apply(window, hideStatus = true, hideNav = immersiveVideo)
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)

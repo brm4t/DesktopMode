@@ -3,16 +3,14 @@ package it.brm4t.desktopmode.car
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import it.brm4t.desktopmode.MainActivity
+import it.brm4t.desktopmode.desktop.windowDisplayId
 
 /**
  * Android Auto, a macchina ferma: il desktop sullo schermo dell'auto. La apre [CarEntryActivity]
@@ -33,10 +31,7 @@ class CarDesktopActivity : Activity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
+        it.brm4t.desktopmode.desktop.SystemBars.apply(window, hideStatus = true)
         val view = SurfaceView(this)
         view.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) = Unit
@@ -74,11 +69,5 @@ class CarDesktopActivity : Activity() {
         }
     }
 
-    private fun displayIdOfWindow(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display?.displayId ?: Display.DEFAULT_DISPLAY
-        } else {
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.displayId
-        }
+    private fun displayIdOfWindow(): Int = windowDisplayId
 }

@@ -5,10 +5,10 @@ import android.app.ActivityOptions
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.widget.Toast
+import it.brm4t.desktopmode.desktop.windowDisplayId
 
 /**
  * Icona "Desktop Auto" (alias .CarLauncher con LAUNCHER + CAR_LAUNCHER, vedi [CarLauncher]):
@@ -46,13 +46,7 @@ class CarEntryActivity : Activity() {
         }
     }
 
-    private fun displayIdOfWindow(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display?.displayId ?: Display.DEFAULT_DISPLAY
-        } else {
-            @Suppress("DEPRECATION")
-            windowManager.defaultDisplay.displayId
-        }
+    private fun displayIdOfWindow(): Int = windowDisplayId
 
     companion object {
         private const val GEARHEAD = "com.google.android.projection.gearhead"

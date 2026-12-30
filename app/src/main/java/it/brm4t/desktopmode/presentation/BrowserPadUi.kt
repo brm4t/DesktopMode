@@ -52,10 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import it.brm4t.desktopmode.desktop.DesktopSession
+import it.brm4t.desktopmode.desktop.SystemBars
 
 /** Pulsante da personalizzare scelto con ✎. */
 private sealed interface PadSlot {
@@ -217,24 +215,29 @@ private fun XboxPad(pad: BrowserGamePad, s: SitePad, editing: Boolean, edit: (Pa
     }
 }
 
-/** Telefono in orizzontale e senza barre di sistema finché il composable è visibile (pad a tutto schermo). */
+/**
+ * Senza barre di sistema finché il composable è visibile e, con [landscape], telefono in orizzontale
+ * (pad a tutto schermo: del browser, della festa; la festa sul telefono solo senza barre).
+ */
 @Composable
-internal fun LandscapeFullscreenEffect() {
+internal fun LandscapeFullscreenEffect(landscape: Boolean = true) {
     val context = LocalContext.current
-    DisposableEffect(Unit) {
+    DisposableEffect(landscape) {
         val activity = context.findActivity()
-        // Lo ricorda anche la sessione: chi rimette l'orientamento (cambi del monitor) lascia l'orizzontale.
-        DesktopSession.padOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        val insets = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
-        insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        insets?.hide(WindowInsetsCompat.Type.systemBars())
+        if (landscape) {
+            // Lo ricorda anche la sessione: chi rimette l'orientamento (cambi del monitor) lascia l'orizzontale.
+            DesktopSession.padOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        activity?.window?.let { SystemBars.apply(it, hideStatus = true) }
         onDispose {
-            DesktopSession.padOrientation = null
-            // Mirroring: telefono libero; altrimenti l'orientamento delle impostazioni.
-            activity?.requestedOrientation =
-                if (DesktopSession.mirroring) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else DesktopSession.orientation
-            insets?.show(WindowInsetsCompat.Type.systemBars())
+            if (landscape) {
+                DesktopSession.padOrientation = null
+                // Mirroring: telefono libero; altrimenti l'orientamento delle impostazioni.
+                activity?.requestedOrientation =
+                    if (DesktopSession.mirroring) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else DesktopSession.orientation
+            }
+            activity?.window?.let { SystemBars.apply(it, hideStatus = false) }
         }
     }
 }

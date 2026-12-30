@@ -380,11 +380,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         // Schermo bloccato: niente barra di stato né barra di navigazione (tutto nero).
-        val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
-        val main = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-        main.systemBarsBehavior =
-            androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        if (screenLocked) main.hide(bars) else main.show(bars)
+        it.brm4t.desktopmode.desktop.SystemBars.apply(window, hideStatus = screenLocked)
         if (sink != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             sink.windowInsetsController?.let { c ->
                 c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
