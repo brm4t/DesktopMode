@@ -570,5 +570,7 @@ curve e gli oggetti sui rettilinei. Esempi nella cartella [`piste/`](piste/).
 ## Sviluppo
 
 - `.\gradlew.bat :app:assembleRelease` per l'APK, `.\gradlew.bat :app:testDebugUnitTest` per i test.
+- `.\gradlew.bat aggiornamentoZip` per uno zip con tutti gli APK (`build/aggiornamento/`): sul telefono si installa da
+  ⚙ → Aggiornamento → «Aggiorna da zip…» (serve il plugin Estensioni).
 - Regole di lavoro e mappa del codice: [`CLAUDE.md`](CLAUDE.md).
 - La CI (`.github/workflows/build-apk.yml`) pubblica una Release a ogni push su `main`.

@@ -76,7 +76,7 @@ jobs:
       - name: Test unitari
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :gyro:testDebugUnitTest :moonlight:testDebugUnitTest --stacktrace
+          ./gradlew :app:testDebugUnitTest :extensions:testDebugUnitTest :gyro:testDebugUnitTest :moonlight:testDebugUnitTest --stacktrace
 
       # Rapporto dei test da scaricare dagli Artifacts quando qualcosa non va.
       - uses: actions/upload-artifact@v4
@@ -89,9 +89,9 @@ jobs:
       - name: Build ${{ env.BUILD_TYPE }}
         run: |
           if [ "$BUILD_TYPE" = "release" ]; then
-            ./gradlew assembleRelease --stacktrace
+            ./gradlew assembleRelease aggiornamentoZip --stacktrace
           else
-            ./gradlew assembleDebug --stacktrace
+            ./gradlew assembleDebug aggiornamentoZipDebug --stacktrace
           fi
 
       - uses: actions/upload-artifact@v4
@@ -121,6 +121,15 @@ jobs:
           name: DesktopMode-estensioni-${{ env.BUILD_TYPE }}-${{ github.run_number }}
           path: extensions/build/outputs/apk/${{ env.BUILD_TYPE }}/*.apk
           if-no-files-found: warn
+
+      # Zip unico con tutti gli APK: si sceglie sul telefono da ⚙ → Aggiornamento → "Aggiorna da zip…".
+      # GitHub lo rimette in un altro zip: il plugin lo sa leggere lo stesso.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DesktopMode-aggiornamento-${{ env.BUILD_TYPE }}-${{ github.run_number }}
+          path: build/aggiornamento/*.zip
+          compression-level: 0
+          if-no-files-found: error
 
       # Release firmata compilata su main o su un branch di Claude mobile (claude…): Release
       # "Build N" con l'APK, scaricabile con un tocco da github.com/<repo>/releases (dal telefono,
@@ -153,6 +162,8 @@ jobs:
             cp "$EXT" "DesktopMode-estensioni-build-$N.apk"
             FILES+=("DesktopMode-estensioni-build-$N.apk")
           fi
+          # Zip unico per l'aggiornamento dall'interno dell'app (il nome ha già il numero di build).
+          FILES+=(build/aggiornamento/*.zip)
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then
             echo "Release build-$N già presente."

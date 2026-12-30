@@ -54,4 +54,5 @@ android {
 
 dependencies {
     implementation(project(":extensions-api"))
+    testImplementation(libs.junit)
 }

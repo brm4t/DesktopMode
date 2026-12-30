@@ -30,6 +30,9 @@ object ExtensionsApi {
     const val PLUGIN_INSTALL_ACTIVITY = "it.brm4t.desktopmode.extensions.InstallActivity"
     const val EXTRA_PATH = "path"
 
+    /** Activity del plugin che aggiorna app e plugin da uno zip (manca nei plugin fino alla build 402). */
+    const val PLUGIN_UPDATE_ACTIVITY = "it.brm4t.desktopmode.extensions.UpdateActivity"
+
     /** Servizio di accessibilità del plugin (per riattivarlo con Shizuku o WRITE_SECURE_SETTINGS). */
     const val PLUGIN_ACCESSIBILITY_SERVICE = "it.brm4t.desktopmode.extensions.AccessService"
 
