@@ -435,6 +435,9 @@ fun PresentationDesktop(
             // Barra che si nasconde da sola: schermo intero o, sul telefono, barra nascosta col tasto ▾
             // (esce dalla tacca in basso per qualche secondo, come nei video).
             val autoHide = immersive || phoneBarHidden
+            // Desktop sul telefono in modo Touchpad: c'è un cursore, quindi la barra nascosta esce portandolo
+            // sul bordo basso come sui monitor (niente tacca). Solo con le dita (modo Tocco) serve la tacca.
+            val pointer = !touchMode || controller.phoneTouchpad
             LaunchedEffect(immersive, touchMode, phoneBarHidden) {
                 if (autoHide) {
                     taskbarVisible = false
@@ -450,8 +453,11 @@ fun PresentationDesktop(
                 val h = cursor.displaySize.height
                 return if (h > 0) minOf(screenH, h) else screenH
             }
-            LaunchedEffect(screenH, barPx, touchMode) {
-                if (touchMode) return@LaunchedEffect
+            LaunchedEffect(screenH, barPx, pointer) {
+                if (!pointer) {
+                    cursorOverBar = false
+                    return@LaunchedEffect
+                }
                 snapshotFlow { cursorOn(cursor, displayId) && cursor.position.y >= bottomFor() - barPx }.collect { over ->
                     cursorOverBar = over
                 }
@@ -459,8 +465,8 @@ fun PresentationDesktop(
             LaunchedEffect(barLocked, autoHide) {
                 if (barLocked && !autoHide) taskbarVisible = true
             }
-            LaunchedEffect(screenH, touchMode, immersive, noEdgeReveal) {
-                if (touchMode || noEdgeReveal) return@LaunchedEffect
+            LaunchedEffect(screenH, pointer, immersive, noEdgeReveal) {
+                if (!pointer || noEdgeReveal) return@LaunchedEffect
                 snapshotFlow { cursorOn(cursor, displayId) && cursor.position.y >= bottomFor() - EDGE_PX }
                     .collectLatest { atEdge ->
                         if (!atEdge) return@collectLatest
@@ -566,7 +572,7 @@ fun PresentationDesktop(
 
             // In "Lancia su telefono" durante un video a schermo intero: tacca discreta in basso per far riapparire la barra.
             // Con Sunflower fa comparire anche la sua barra in alto (monitor del PC, Sospendi, Scollega, ✕).
-            if (touchMode && autoHide && !taskbarVisible && !panelsOpen) {
+            if (touchMode && !pointer && autoHide && !taskbarVisible && !panelsOpen) {
                 fun reveal() {
                     taskbarVisible = true
                     (top?.state as? RemoteStreamState)?.phoneBar = true

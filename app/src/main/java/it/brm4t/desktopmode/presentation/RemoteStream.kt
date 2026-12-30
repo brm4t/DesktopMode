@@ -1225,8 +1225,9 @@ fun RemoteStreamApp(window: InternalWindow, controller: PresentationController, 
  * monitor del PC (Alt+1, Alt+2 da tastiera) e, a schermo intero, ✕ per tornare in finestra.
  * Col mouse al PC il nostro cursore è fermo: restano le scorciatoie.
  *
- * Nel desktop sul telefono ([phone]): a schermo intero compare con la tacca in basso (insieme alla
- * barra delle app) o con tre dita in su, e resta qualche secondo; in finestra c'è sempre.
+ * Nel desktop sul telefono ([phone]): in modo Tocco, a schermo intero compare con la tacca in basso
+ * (insieme alla barra delle app) o con tre dita in su, e resta qualche secondo; in finestra c'è sempre.
+ * In modo Touchpad come sui monitor: col cursore sul bordo alto (o tre dita in su).
  * In finestra la barra ha «⛶ Schermo intero» anche sui monitor: per tornarci senza tastiera.
  * [hoverReveal] = compare anche col cursore sul bordo (monitor, e touchpad del telefono).
  */
@@ -1252,7 +1253,10 @@ private fun StreamTopBar(
     // stesse coordinate dei clic, mentre il confronto coi bordi può sbagliare di qualche pixel (sul
     // display simulato la ✕ in fondo cadeva fuori e la barra spariva appena ci si arrivava).
     var hoverOnBar by androidx.compose.runtime.remember { mutableStateOf(false) }
-    val shown = hoverShown || (phone && (state.phoneBar || !state.fullscreen))
+    // Sul telefono in finestra resta sempre solo col modo Tocco: col touchpad (hoverReveal) c'è il
+    // cursore, e come sui monitor la barra compare portandolo sul bordo alto.
+    val pinned = phone && !hoverReveal && !state.fullscreen
+    val shown = hoverShown || (phone && state.phoneBar) || pinned
     fun hide() {
         hoverShown = false
         state.phoneBar = false
@@ -1283,7 +1287,7 @@ private fun StreamTopBar(
             val fromCenter = kotlin.math.abs(p.x - b.center.x)
             // Sulla barra aperta (col suo margine) resta: sul telefono è più larga della metà
             // centrale dell'immagine e passando sulla ✕ in fondo spariva.
-            val open = hoverShown || (phone && (state.phoneBar || !state.fullscreen))
+            val open = hoverShown || (phone && state.phoneBar)
             val bar = barBounds?.takeIf { open }
             val onBar = bar != null && (
                 hoverOnBar || p.y >= b.top && p.y <= bar.bottom + marginPx &&
@@ -1342,7 +1346,6 @@ private fun StreamTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Monitor del PC", color = Muted, fontSize = 12.sp)
             // Con lo schermo virtuale di Apollo i monitor sono uno in più (il virtuale è di solito l'ultimo).
             for (n in 1..(if (state.virtualDisplay) 3 else 2)) Chip("🖥 $n", state.pcMonitor == n) { state.selectPcMonitor(n) }
             state.betterSize?.let { s ->
