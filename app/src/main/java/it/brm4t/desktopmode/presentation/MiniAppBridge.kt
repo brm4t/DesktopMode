@@ -276,8 +276,7 @@ addEventListener("unhandledrejection",function(e){var r=e.reason;rep("Promise ri
     // --- Aprire siti, file, app ---
 
     private fun open(app: WebApp, args: JSONObject): Boolean {
-        val controller = DesktopSession.presentationHost as? PresentationController
-            ?: throw BridgeError("Desktop non attivo")
+        val controller = DesktopSession.activeController ?: throw BridgeError("Desktop non attivo")
         when {
             args.has("url") -> {
                 val url = args.getString("url")

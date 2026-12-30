@@ -923,6 +923,14 @@ object DesktopSession {
     val phoneDesktopController: it.brm4t.desktopmode.presentation.PresentationController?
         get() = if (phoneDesktopVisible) savedPresentation else null
 
+    /**
+     * Plancia in uso: quella dei monitor (anche browser e auto) o, senza, quella aperta sul telefono.
+     * Per chi apre finestre o fa zoom "sul desktop": [presentationHost] da solo c'è solo con un monitor,
+     * e sul telefono le mini-app rispondevano "Desktop non attivo".
+     */
+    val activeController: it.brm4t.desktopmode.presentation.PresentationController?
+        get() = presentationHost as? it.brm4t.desktopmode.presentation.PresentationController ?: phoneDesktopController
+
     fun pausePresentation() {
         savedPresentation?.pauseAll()
         savePresentation()

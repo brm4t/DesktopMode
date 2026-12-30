@@ -343,8 +343,7 @@ object EnergyRecorder {
      * Plancia che si vede adesso. [DesktopSession.presentationHost] c'è solo con un monitor (o il browser):
      * col desktop aperto sul telefono si usa quella salvata, altrimenti le sue app non si registravano.
      */
-    private fun controller(): PresentationController? =
-        DesktopSession.presentationHost as? PresentationController ?: DesktopSession.phoneDesktopController
+    private fun controller(): PresentationController? = DesktopSession.activeController
 
     /** L'app è in uso: un monitor (o l'auto, o il browser web) oppure una nostra schermata accesa sul telefono. */
     private fun inUse(ctx: Context): Boolean {
@@ -380,6 +379,15 @@ object EnergyRecorder {
                     true -> EnergyStats.SUNFLOWER_FULL
                     false -> EnergyStats.SUNFLOWER_WINDOW
                     null -> "app:" + EnergyRow.cleanTag(w?.appId ?: "desktop")
+                }
+            }
+            // Sunflower col video anche dietro un'altra finestra: continua a ricevere (decine di MB al minuto)
+            // e a usare CPU, che altrimenti finivano sull'app davanti (30/12/2026: Attività con 64 MB/min).
+            if (keys.isNotEmpty()) pc.windows.forEach { w ->
+                when ((w.state as? it.brm4t.desktopmode.presentation.RemoteStreamState)?.videoOnSurfaceView) {
+                    true -> tags += EnergyStats.SUNFLOWER_FULL
+                    false -> tags += EnergyStats.SUNFLOWER_WINDOW
+                    null -> Unit
                 }
             }
         }

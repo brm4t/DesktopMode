@@ -101,7 +101,7 @@ object FireWebNotifications {
         val e = entries.firstOrNull { it.shown.key == key } ?: return
         entries.remove(e)
         cancelOnPhone(e.id)
-        val controller = DesktopSession.presentationHost as? PresentationController
+        val controller = DesktopSession.activeController
         if (controller != null) {
             controller.closePanels()
             controller.showSite(hostOf(e.web))

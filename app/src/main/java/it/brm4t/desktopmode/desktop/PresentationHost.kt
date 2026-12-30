@@ -39,7 +39,7 @@ object ZoomShortcuts {
             KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_NUMPAD_0 -> 0
             else -> return false
         }
-        val host = DesktopSession.presentationHost ?: return false
+        val host = DesktopSession.activeController ?: return false
         if (event.action != KeyEvent.ACTION_DOWN) return true
         return host.zoom(direction)
     }
@@ -47,7 +47,7 @@ object ZoomShortcuts {
     /** Ctrl + rotella: [steps] scatti (> 0 ingrandisce). true = usata per lo zoom. */
     fun wheel(steps: Int, ctrl: Boolean = ctrlHeld): Boolean {
         if (!ctrl || steps == 0) return false
-        val host = DesktopSession.presentationHost ?: return false
+        val host = DesktopSession.activeController ?: return false
         host.zoom(steps)
         return true
     }
