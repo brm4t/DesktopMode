@@ -83,7 +83,8 @@ class UpdateActivity : Activity() {
             textSize = 14f
             setPadding(0, pad / 3, 0, pad / 2)
             text = "Scegli lo zip di una build (DesktopMode-aggiornamento-build-N.zip): contiene l'app e i " +
-                "plugin. Mentre si aggiorna l'app, il desktop sul monitor si chiude."
+                "plugin. Se l'app viene dal Play Store si aggiornano solo i plugin. Mentre si aggiorna l'app, il " +
+                "desktop sul monitor si chiude."
         }
         fun button(label: String, onClick: () -> Unit) = Button(this).apply {
             text = label
@@ -202,7 +203,7 @@ class UpdateActivity : Activity() {
                     items = found
                     status.text = when {
                         found.isEmpty() -> "In questo zip non ci sono APK."
-                        found.none { it.verdict.preselected } -> "Niente di nuovo: è già tutto aggiornato."
+                        found.none { it.verdict.preselected } -> "Niente di nuovo da aggiornare."
                         else -> ""
                     }
                 }.onFailure { e ->
@@ -234,6 +235,7 @@ class UpdateActivity : Activity() {
                 installed = installed?.longVersionCode,
                 watch = info.reqFeatures.orEmpty().any { it.name == PackageManager.FEATURE_WATCH },
                 sameSignature = if (signed == null || own == null) null else signed == own,
+                fromPlay = installed != null && installedFromPlay(info.packageName),
             ),
             ExtensionsApi.APP_PACKAGE,
         )
@@ -250,6 +252,7 @@ class UpdateActivity : Activity() {
                 UpdateZip.Verdict.SAME -> "build $new, già installata"
                 UpdateZip.Verdict.NEW -> "build $new, non installata sul telefono"
                 UpdateZip.Verdict.OLDER -> "build $new, più vecchia di quella installata ($old)"
+                UpdateZip.Verdict.FROM_PLAY -> "installata dal Play Store (build $old): si aggiorna da lì"
                 UpdateZip.Verdict.WATCH -> "build $new per l'orologio, si installa a parte"
                 UpdateZip.Verdict.WRONG_SIGNATURE -> "build $new, firma diversa: non si può installare"
                 UpdateZip.Verdict.FOREIGN -> "non fa parte di Forced Desktop Caster"
@@ -257,6 +260,16 @@ class UpdateActivity : Activity() {
             verdict = verdict,
         )
     }
+
+    private fun installedFromPlay(pkg: String): Boolean = runCatching {
+        val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            packageManager.getInstallSourceInfo(pkg).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getInstallerPackageName(pkg)
+        }
+        installer == "com.android.vending"
+    }.getOrDefault(false)
 
     /** Firme di un APK o di un'app installata; null se Android non le ha lette. */
     @Suppress("DEPRECATION")

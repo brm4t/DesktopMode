@@ -37,7 +37,8 @@ class UpdateZipTest {
         installed: Long? = 9,
         watch: Boolean = false,
         sameSignature: Boolean? = true,
-    ) = UpdateZip.verdict(Candidate(pkg, version, installed, watch, sameSignature), app)
+        fromPlay: Boolean = false,
+    ) = UpdateZip.verdict(Candidate(pkg, version, installed, watch, sameSignature, fromPlay), app)
 
     @Test
     fun estraeSoloGliApk() {
@@ -71,6 +72,12 @@ class UpdateZipTest {
     @Test
     fun orologioMaiSulTelefono() {
         assertEquals(Verdict.WATCH, verdict(watch = true))
+    }
+
+    @Test
+    fun appDelPlaySoloIPlugin() {
+        assertEquals(Verdict.FROM_PLAY, verdict(fromPlay = true))
+        assertEquals(Verdict.UPDATE, verdict(pkg = plugin))
     }
 
     @Test

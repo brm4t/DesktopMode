@@ -35,7 +35,10 @@ App e plugin si parlano tramite il modulo `:extensions-api`, protetto da un perm
   conferme possono sparire (HyperOS potrebbe chiederle lo stesso: da verificare).
 - L'APK dell'orologio è nello zip ma sul telefono non si installa mai (ha lo stesso pacchetto dell'app).
 - **Play Store**: vieta alle sue app di aggiornarsi da sole. Per questo installa il plugin, e la voce in ⚙ non
-  compare senza plugin né se l'app è stata installata dal Play. Il testo della voce resta però nel codice dell'app.
+  compare senza plugin. Se l'app è stata installata dal Play, dallo zip si aggiornano **solo i plugin**: l'app è
+  mostrata ma non si può scegliere. Il testo della voce resta però nel codice dell'app.
+- **App dal Play e plugin da zip**: se cambia `ExtensionsApi.VERSION`, plugin nuovo e app vecchia non si parlano.
+  In quel caso pubblicare prima l'app sul Play e poi aggiornare i plugin.
 - Log: `adb logcat -d -s FdcExtUpdate`
 
 ## Cosa cambia per le installazioni già presenti

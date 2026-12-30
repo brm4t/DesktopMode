@@ -521,26 +521,31 @@ private fun Section(title: String) {
 
 /**
  * Aggiornamento di app e plugin da uno zip: lo fa il plugin Estensioni, qui c'è solo il pulsante.
- * Il Play Store vieta alle sue app di aggiornarsi da sole, quindi la voce manca senza plugin e
- * anche quando l'app è stata installata dal Play. Basta che il plugin sia installato (non "pronto"):
+ * Il Play Store vieta alle sue app di aggiornarsi da sole: se l'app viene dal Play si aggiornano
+ * solo i plugin (lo controlla anche il plugin). Senza plugin la voce non c'è.
+ * Basta che il plugin sia installato (non "pronto"):
  * se ha un contratto diverso dall'app, aggiornare è proprio quello che serve.
  */
 @Composable
 private fun UpdateSection() {
     val context = LocalContext.current
     val fromPlay = remember { installedFromPlay(context) }
-    if (!it.brm4t.desktopmode.plugin.Extensions.installed || fromPlay) return
+    if (!it.brm4t.desktopmode.plugin.Extensions.installed) return
     var status by remember { mutableStateOf<String?>(null) }
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
     }
-    Section("Aggiornamento")
+    Section(if (fromPlay) "Aggiornamento dei plugin" else "Aggiornamento")
     Text(
-        "Versione $version. Con lo zip di una build si aggiornano insieme l'app e i plugin.",
+        if (fromPlay) {
+            "L'app (versione $version) si aggiorna dal Play Store. Da uno zip si aggiornano i plugin installati."
+        } else {
+            "Versione $version. Con lo zip di una build si aggiornano insieme l'app e i plugin."
+        },
         color = Dim,
         fontSize = 11.sp,
     )
-    Grid(listOf("Aggiorna da zip…"), selected = -1, columns = 1) { _ ->
+    Grid(listOf(if (fromPlay) "Aggiorna i plugin da zip…" else "Aggiorna da zip…"), selected = -1, columns = 1) { _ ->
         val intent = android.content.Intent().setClassName(
             it.brm4t.desktopmode.extensions.api.ExtensionsApi.PLUGIN_PACKAGE,
             it.brm4t.desktopmode.extensions.api.ExtensionsApi.PLUGIN_UPDATE_ACTIVITY,

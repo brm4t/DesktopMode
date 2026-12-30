@@ -21,6 +21,8 @@ internal object UpdateZip {
         val watch: Boolean,
         /** Firmato con la nostra chiave. null = Android non ce lo ha saputo dire (succede su Android 10). */
         val sameSignature: Boolean?,
+        /** La versione installata viene dal Play Store. */
+        val fromPlay: Boolean = false,
     )
 
     enum class Verdict(val installable: Boolean, val preselected: Boolean) {
@@ -30,6 +32,8 @@ internal object UpdateZip {
         /** Parte mai installata (es. Sunflower): la sceglie l'utente. */
         NEW(true, false),
         OLDER(false, false),
+        /** App installata dal Play: la aggiorna solo lui. I plugin dello zip restano installabili. */
+        FROM_PLAY(false, false),
         WATCH(false, false),
         WRONG_SIGNATURE(false, false),
         FOREIGN(false, false),
@@ -38,6 +42,7 @@ internal object UpdateZip {
     fun verdict(c: Candidate, appPackage: String): Verdict = when {
         c.watch -> Verdict.WATCH
         c.packageName != appPackage && !c.packageName.startsWith("$appPackage.") -> Verdict.FOREIGN
+        c.fromPlay -> Verdict.FROM_PLAY
         c.sameSignature == false -> Verdict.WRONG_SIGNATURE
         // Su un'app già installata la firma la ricontrolla Android; su una nuova non lo farebbe nessuno.
         c.installed == null -> if (c.sameSignature == true) Verdict.NEW else Verdict.WRONG_SIGNATURE
