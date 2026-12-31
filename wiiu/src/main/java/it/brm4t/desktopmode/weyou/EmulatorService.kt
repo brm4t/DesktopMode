@@ -348,8 +348,9 @@ class EmulatorService : Service() {
         }
         NativeEmulation.setSurfaceSize(width, height, true)
         if (tvSet && !tvLost) {
-            // Stessa finestra: solo dimensioni nuove (la Surface nuova dopo uno spostamento arriva con null prima).
-            NativeEmulation.setSurface(surface, true)
+            // Stessa finestra, solo dimensioni nuove: una vista nuova arriva sempre dopo un null.
+            // Non si ridà la Surface a Cemu: arrivando dal binder è un oggetto nuovo, Cemu la
+            // prenderebbe per un'altra finestra e rifarebbe la superficie Vulkan per niente.
             return
         }
         NativeEmulation.setSurface(surface, true)
