@@ -229,8 +229,10 @@ class PhoneDesktopActivity : ComponentActivity() {
         // browser qui ha il focus vero e i tasti gli arrivano già da Android.
         val c = controller
         if (c != null && it.brm4t.desktopmode.desktop.PhysicalKeys.toDesktop(
-                // Anche col menu Start aperto: le lettere vanno nella sua ricerca.
-                event, c, toWindow = c.topWindow?.state is it.brm4t.desktopmode.presentation.InternalGame || c.drawerOpen,
+                // Anche col menu Start aperto (le lettere vanno nella sua ricerca) e sul desktop senza
+                // finestre (frecce sulle icone, Invio apre).
+                event, c, toWindow = c.topWindow?.state is it.brm4t.desktopmode.presentation.InternalGame ||
+                    c.drawerOpen || c.topWindow == null,
             )
         ) return true
         return super.dispatchKeyEvent(event)

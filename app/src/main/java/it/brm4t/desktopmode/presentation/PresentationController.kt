@@ -1158,6 +1158,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
             releaseHeldKeys()
             return false
         }
+        // Desktop senza finestre: frecce sulle icone, Invio apre.
+        if (desktopNavKey(event)) return true
         val s = topWindow?.state
         // Gioco dal PC: i tasti vanno al plugin di streaming (e da lì al PC).
         if (s is RemoteStreamState) {
@@ -1367,6 +1369,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
      * indirizzi e si clicca altrove, la barra esce dalla modifica e la tastiera si chiude.
      */
     fun onPointerDown(position: androidx.compose.ui.geometry.Offset) {
+        // Si torna al mouse: niente più icona scelta con le frecce.
+        keyIcon = null
         val url = pendingText as? FireUrlTarget ?: return
         if (!url.isEditing) return
         if (editingUrlBounds?.contains(position) == true) return
@@ -1380,6 +1384,100 @@ class PresentationController(private val context: Context) : PresentationHost, S
     fun requestKeyboard(target: TextTarget) {
         pendingText = target
         DesktopSession.keyboardRequest++
+    }
+
+    // --- Icone del desktop con le frecce (tastiera fisica, tastiera PC, croce del controller) ---
+
+    /** Icona scelta con le frecce (pacchetto) e schermo su cui sta; null = nessuna. */
+    var keyIcon by mutableStateOf<String?>(null)
+        private set
+    var keyIconScreen by mutableStateOf<String?>(null)
+        private set
+
+    /** Icone del desktop per schermo: ordine e centri (coordinate della plancia), scritti da PresentationDesktop. */
+    private val iconOrder = HashMap<String?, List<String>>()
+    private val iconCenters = HashMap<String?, HashMap<String, androidx.compose.ui.geometry.Offset>>()
+
+    fun setDesktopIcons(screenKey: String?, ids: List<String>?) {
+        if (ids == null) iconOrder.remove(screenKey) else iconOrder[screenKey] = ids
+    }
+
+    fun noteIconCenter(screenKey: String?, id: String, center: androidx.compose.ui.geometry.Offset) {
+        iconCenters.getOrPut(screenKey) { HashMap() }[id] = center
+    }
+
+    /** Icona scelta con le frecce: c'è ancora sul desktop (per il tasto A del controller). */
+    val hasKeyIcon: Boolean
+        get() = keyIcon != null && iconOrder[keyIconScreen]?.contains(keyIcon) == true &&
+            topWindowOn(keyIconScreen) == null
+
+    /** Apre l'icona scelta con le frecce. true = c'era. */
+    fun activateKeyIcon(): Boolean {
+        if (!hasKeyIcon) return false
+        val app = apps.firstOrNull { it.packageName == keyIcon } ?: return false
+        keyIcon = null
+        launch(app)
+        return true
+    }
+
+    /**
+     * Frecce sul desktop senza finestre in primo piano: la prima volta si sceglie la prima icona,
+     * poi ci si sposta sulla più vicina in quella direzione. Invio apre, Esc toglie la scelta.
+     * Un clic col mouse la toglie (onPointerDown).
+     */
+    private fun desktopNavKey(event: android.view.KeyEvent): Boolean {
+        val code = event.keyCode
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        // Schermo del cursore, o quello con le icone se sono su un monitor solo.
+        val screen = activeScreen?.key.takeIf { iconOrder[it].orEmpty().isNotEmpty() }
+            ?: iconOrder.entries.firstOrNull { it.value.isNotEmpty() }?.key
+        val ids = iconOrder[screen].orEmpty()
+        if (ids.isEmpty() || topWindowOn(screen) != null) return false
+        when (code) {
+            android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+                if (down) moveKeyIcon(screen, ids, code)
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER,
+            android.view.KeyEvent.KEYCODE_DPAD_CENTER -> {
+                if (!hasKeyIcon) return false
+                if (down && event.repeatCount == 0) activateKeyIcon()
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_ESCAPE -> {
+                if (keyIcon == null) return false
+                if (down) keyIcon = null
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun moveKeyIcon(screen: String?, ids: List<String>, code: Int) {
+        val current = keyIcon?.takeIf { keyIconScreen == screen && it in ids }
+        val centers = iconCenters[screen].orEmpty()
+        val from = current?.let { centers[it] }
+        if (current == null || from == null) {
+            keyIcon = ids.first()
+            keyIconScreen = screen
+            return
+        }
+        // La più vicina nella direzione della freccia, preferendo quelle allineate.
+        val next = ids.filter { it != current }.mapNotNull { id ->
+            val c = centers[id] ?: return@mapNotNull null
+            val dx = c.x - from.x
+            val dy = c.y - from.y
+            val (along, across) = when (code) {
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> dx to dy
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -dx to dy
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> dy to dx
+                else -> -dy to dx
+            }
+            if (along <= 1f) null else id to (along + 3f * kotlin.math.abs(across))
+        }.minByOrNull { it.second }?.first
+        if (next != null) keyIcon = next
     }
 
     /**
@@ -1593,6 +1691,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
      */
     override fun arrowKey(event: android.view.KeyEvent): Boolean {
         if (drawerOpen || notificationsOpen) return false
+        // Desktop senza finestre (controller, tastiera PC): frecce sulle icone, Invio apre.
+        if (switcherWindows == null && desktopNavKey(event)) return true
         (topWindow?.state as? InternalGame)?.let { g ->
             if (!android.view.KeyEvent.isGamepadButton(event.keyCode)) return gameKeyboard(g, event)
         }

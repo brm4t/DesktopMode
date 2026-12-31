@@ -85,6 +85,8 @@ class GamepadInput(
     private var ticking = false
 
     private var leftDown = false
+    /** A premuto su un'icona scelta con la croce: al rilascio la apre (niente clic). */
+    private var aOpensIcon = false
     private var dragging = false
     private var pressTravel = 0f
 
@@ -123,6 +125,17 @@ class GamepadInput(
                 if (up && heldArrow == e.keyCode) releaseArrow()
             }
             KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_BUTTON_A -> {
+                // Icona del desktop scelta con la croce: A la apre (come Invio) invece di cliccare
+                // sotto il cursore. R2 resta sempre il clic.
+                val controller = host as? PresentationController
+                if (e.keyCode == KeyEvent.KEYCODE_BUTTON_A && (aOpensIcon || (down && controller?.hasKeyIcon == true))) {
+                    if (down && e.repeatCount == 0) aOpensIcon = true
+                    if (up) {
+                        aOpensIcon = false
+                        controller?.activateKeyIcon()
+                    }
+                    return true
+                }
                 if (down && e.repeatCount == 0) primary(true, fromAxis = false)
                 if (up) primary(false)
             }

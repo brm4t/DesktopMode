@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.border
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -219,9 +220,12 @@ fun PresentationDesktop(
                     })
                 }
 
+                // Icone per le frecce della tastiera e del controller (vedi PresentationController.desktopNavKey).
+                val iconsHere = shows(ScreenLayout.iconsOn)
+                SideEffect { controller.setDesktopIcons(screenKey, if (iconsHere) desktopIcons.map { it.packageName } else null) }
                 // Icone delle app interne sul desktop, in alto a sinistra come su un PC.
                 // Finito lo spazio in basso (sopra la taskbar) si continua in una nuova colonna.
-                if (shows(ScreenLayout.iconsOn)) CompositionLocalProvider(
+                if (iconsHere) CompositionLocalProvider(
                     it.brm4t.desktopmode.ui.LocalIconBackdrop provides iconBackdrop,
                 ) { FlowColumn(
                     Modifier
@@ -241,13 +245,24 @@ fun PresentationDesktop(
                                 .size(width = 88.dp, height = 104.dp)
                                 .onGloballyPositioned {
                                     center = it.positionInRoot() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f)
+                                    controller.noteIconCenter(screenKey, app.packageName, center)
                                 }
+                                // Scelta con le frecce: bordo, oltre al velo.
+                                .then(
+                                    if (controller.keyIcon == app.packageName && controller.keyIconScreen == screenKey) {
+                                        Modifier.border(2.dp, Fdc.accent, RoundedCornerShape(8.dp))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 // Velo al passaggio del mouse (più marcato se premuta o col menu aperto).
                                 .hoverSurface(
                                     source,
                                     shape = RoundedCornerShape(8.dp),
                                     rest = when {
                                         selectedIcon == app.packageName -> Fdc.accent.copy(alpha = 0.22f)
+                                        controller.keyIcon == app.packageName && controller.keyIconScreen == screenKey ->
+                                            Fdc.accent.copy(alpha = 0.22f)
                                         iconMenu?.first == app -> Fdc.Pressed
                                         else -> Color.Transparent
                                     },
