@@ -86,8 +86,15 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
   cartella `:wiiu` non c'è (CI compresa). La parte nativa la compila Gradle con CMake+vcpkg (la prima volta ~1 ora;
   su Windows niente Visual Studio grazie al triplet host `x64-mingw-nocc` del ramo). Una partita per processo: a
   fine partita il plugin chiude il processo e l'app si ricollega. App: `presentation/WeYou.kt` (`WeYouState`,
-  finestra con elenco giochi e TV, GamePad sul telefono come comandi del gioco), `APP_WEYOU`.
-  Deploy: `.\gradlew.bat :wiiu:assembleRelease` e `adb install -r wiiu\build\outputs\apk\release\wiiu-release.apk`.
+  finestra con elenco giochi e TV, GamePad sul telefono come comandi del gioco), `WeYouControls.kt` (pannello
+  🎮 Comandi), `APP_WEYOU`. Plugin: `EmulatorService` (Surface, comandi, vibrazione), `SettingsActivity`
+  (cartelle dei giochi, keys.txt, barriere accurate, driver GPU), `CustomDrivers` (zip Turnip).
+  Deploy: `.\gradlew.bat :wiiu:assembleRelease` e `adb install -r wiiu\build\outputs\apk\release\wiiu-release.apk`
+  (cambiando `IWeYou` alzare `WeYouApi.VERSION` e installare plugin E app). Log di Cemu:
+  `adb shell cat /sdcard/Android/data/it.brm4t.desktopmode.weyou/files/log.txt`.
+  Build della parte nativa su Windows: llvm-mingw va in `../WeYou-cemu/dependencies/` (CMake non riesce a
+  scaricarlo per il proxy: farlo a mano); non cambiare il triplet `x64-mingw-nocc` (perderebbe la cache vcpkg).
+  Cemu tiene settings.xml in memoria: dopo ogni modifica `NativeSettings.saveSettings()`.
 
 **Aggiungere un'app interna:** costante `APP_X` in `PresentationController` → voce in `builtInApps` (o
 `viewerApps`) con icona `R.drawable.ic_app_*` → ramo nel `when` di `PresentationDesktop` → stato `XState` in
