@@ -301,7 +301,8 @@ private fun AssistantPage(controller: PresentationController) {
 private fun AdvancedPage() {
     AdvancedSettings()
 
-    // Versione e numero di build (stesso numero dell'artifact su GitHub): per capire quale APK è installato.
+    // Versione e numero di build dell'app (propri dell'app, diversi da quelli dei plugin; lo sha nel
+    // nome indica l'ultimo commit che l'ha cambiata): per capire quale APK è installato.
     val appContext = LocalContext.current
     val build = remember {
         runCatching {

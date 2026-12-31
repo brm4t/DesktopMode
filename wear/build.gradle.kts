@@ -5,14 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Stesso numero di build del telefono (106 + numero di commit, vedi app/build.gradle.kts):
-// nelle Release le due APK hanno lo stesso numero e si capisce subito quali vanno insieme.
-// Se cambia la base del telefono va cambiata anche qui e in .github/workflows/build-apk.yml.
-val gitCommitCount: Int = runCatching {
-    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
-        .standardOutput.asText.get().trim().toInt()
-}.getOrDefault(0)
-val buildNumber = 106 + gitCommitCount
+// Versione propria dell'orologio, calcolata nel build.gradle.kts della radice: sale solo coi commit
+// che toccano wear/ o gyro/. Lo stesso applicationId del telefono non obbliga a numeri uguali
+// (sono APK installati su dispositivi diversi).
+val fdcVersionCode = rootProject.extra["fdc.versionCode.wear"] as Int
+val fdcVersionName = rootProject.extra["fdc.versionName.wear"] as String
 
 android {
     namespace = "it.brm4t.desktopmode.wear"
@@ -26,8 +23,8 @@ android {
         applicationId = "it.brm4t.desktopmode"
         minSdk = 30
         targetSdk = 36
-        versionCode = buildNumber
-        versionName = "1.0.$buildNumber"
+        versionCode = fdcVersionCode
+        versionName = fdcVersionName
     }
 
     // Stessa chiave dell'app telefono (cartella /keystore alla radice)

@@ -9,12 +9,10 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// Stesso numero di build dell'app (106 + numero di commit, vedi app/build.gradle.kts).
-val gitCommitCount: Int = runCatching {
-    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
-        .standardOutput.asText.get().trim().toInt()
-}.getOrDefault(0)
-val buildNumber = 106 + gitCommitCount
+// Versione propria del plugin (non quella dell'app), calcolata nel build.gradle.kts della radice.
+// La compatibilità con l'app la controlla ExtensionsApi.VERSION, non il numero di build.
+val fdcVersionCode = rootProject.extra["fdc.versionCode.extensions"] as Int
+val fdcVersionName = rootProject.extra["fdc.versionName.extensions"] as String
 
 android {
     namespace = "it.brm4t.desktopmode.extensions"
@@ -27,8 +25,8 @@ android {
         minSdk = 29
         // 36 e non oltre: "Accesso a tutti i file" e l'installer restano come li conosciamo.
         targetSdk = 36
-        versionCode = buildNumber
-        versionName = "1.0.$buildNumber"
+        versionCode = fdcVersionCode
+        versionName = fdcVersionName
     }
 
     // Stessa chiave dell'app: il permesso "signature" vale solo fra app con la stessa firma.

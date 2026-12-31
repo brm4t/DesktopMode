@@ -10,16 +10,22 @@ Shizuku opzionale, KDE Connect integrato. ~30k righe.
 - **Lingua:** commenti nel codice, testi dell'interfaccia, messaggi di commit e risposte all'utente in **italiano**.
   Commenti che spiegano il *perché* (il codice ne è pieno: mantenerne lo stile).
 - **Deploy dopo ogni modifica, sempre in RELEASE** (mai il "Run"/deploy dell'IDE, che installa la debug TEST_ONLY):
-  1. **commit prima** (il `versionCode` = 106 + `git rev-list --count HEAD`, uguale in locale e nella CI;
-     106 e non 100 perché sei commit sono stati riuniti in uno: il numero non deve mai scendere);
+  1. **commit prima**. Ogni APK ha la **sua versione** (`build.gradle.kts` della radice): `versionCode` =
+     1000 + commit che toccano le sue cartelle, le librerie che usa e i file di build comuni; `versionName` =
+     `2.0.<code> (<sha>)`. Una modifica al solo plugin non cambia l'app (e non la fa ricompilare).
+     Se un modulo usa una cartella nuova va aggiunta in `modulePaths`. Il numero non deve mai scendere:
+     niente riunire/riscrivere commit già pubblicati. Il numero globale (106 + commit) resta solo nel nome
+     dello zip e delle Release;
   2. `.\gradlew.bat :app:assembleRelease --console=plain` (in background, ~1 min);
   3. `adb install -r app\build\outputs\apk\release\app-release.apk` (niente copia dell'APK in Download).
      Se si tocca il plugin Estensioni: anche `:extensions:assembleRelease` e
      `adb install -r extensions\build\outputs\apk\release\extensions-release.apk`.
   In alternativa, tutto insieme: `.\gradlew.bat aggiornamentoZip` → zip in `build\aggiornamento\`, da scegliere sul
-  telefono in ⚙ → Aggiornamento (lo installa il plugin: `UpdateActivity`, parte pura e testata in `UpdateZip`).
+  telefono in ⚙ → Aggiornamento (lo installa il plugin: `UpdateActivity`, parte pura e testata in `UpdateZip`;
+  le app non cambiate risultano "già installata" e si saltano).
   Debug e release hanno la stessa firma (`keystore/`). Push su `main` solo quando l'utente conferma che va:
-  la CI (`.github/workflows/build-apk.yml`) pubblica una Release con l'APK numerata col versionCode.
+  la CI (`.github/workflows/build-apk.yml`) ricompila solo le app cambiate (le altre le riprende uguali dalle
+  ultime Release, confrontando `build/versioni.txt`) e pubblica la Release "Build N" con tutti gli APK.
 - **Commit con accenti da PowerShell:** usare `git commit -F file.txt` (file UTF-8); `-m` rovina le lettere accentate.
 - **Comandi shell/adb:** un antivirus aziendale segnala alcuni comandi. NON usare `adb shell input` (tap/swipe/keyevent),
   `uiautomator`, `run-as`, `screencap`, né script lunghi con sleep/variabili/if. OK: comandi brevi in sola lettura

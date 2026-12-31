@@ -5,20 +5,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Numero di build = 106 + numero di commit, uguale su GitHub Actions (checkout con fetch-depth 0)
-// e in locale: le APK di GitHub e quelle compilate qui si installano una sopra l'altra.
-// (100 di partenza: le vecchie build di GitHub usavano il numero del run, fino a 29. +6: sei
-// commit di prova di Android Auto riuniti in uno, già installati fino alla 176; il numero non deve scendere.)
-val gitCommitCount: Int = runCatching {
-    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
-        .standardOutput.asText.get().trim().toInt()
-}.getOrDefault(0)
-val gitShortSha: String = runCatching {
-    providers.exec { commandLine("git", "rev-parse", "--short=7", "HEAD") }
-        .standardOutput.asText.get().trim()
-}.getOrDefault("?")
-val buildNumber = 106 + gitCommitCount
-val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+// Versione propria dell'app, calcolata nel build.gradle.kts della radice: sale solo coi commit che
+// toccano l'app o le librerie che usa. Uguale su GitHub Actions (fetch-depth 0) e in locale.
+val fdcVersionCode = rootProject.extra["fdc.versionCode.app"] as Int
+val fdcVersionName = rootProject.extra["fdc.versionName.app"] as String
 
 android {
     namespace = "it.brm4t.desktopmode"
@@ -33,8 +23,8 @@ android {
         applicationId = "it.brm4t.desktopmode"
         minSdk = 29
         targetSdk = 37
-        versionCode = buildNumber
-        versionName = "1.0.$buildNumber ($gitShortSha${if (ciBuildNumber == null) " locale" else ""})"
+        versionCode = fdcVersionCode
+        versionName = fdcVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

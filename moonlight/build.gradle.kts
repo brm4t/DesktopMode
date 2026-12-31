@@ -9,12 +9,10 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// Stesso numero di build del desktop (106 + numero di commit, vedi app/build.gradle.kts).
-val gitCommitCount: Int = runCatching {
-    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }
-        .standardOutput.asText.get().trim().toInt()
-}.getOrDefault(0)
-val buildNumber = 106 + gitCommitCount
+// Versione propria del plugin, calcolata nel build.gradle.kts della radice: sale solo coi commit
+// che toccano moonlight/ o remote-api/ (così la parte nativa non si ricompila per nulla).
+val fdcVersionCode = rootProject.extra["fdc.versionCode.moonlight"] as Int
+val fdcVersionName = rootProject.extra["fdc.versionName.moonlight"] as String
 
 android {
     namespace = "it.brm4t.desktopmode.moonlight"
@@ -26,8 +24,8 @@ android {
         applicationId = "it.brm4t.desktopmode.moonlight"
         minSdk = 29
         targetSdk = 36
-        versionCode = buildNumber
-        versionName = "0.2.$buildNumber"
+        versionCode = fdcVersionCode
+        versionName = fdcVersionName
 
         // Come il desktop: solo arm64.
         ndk {

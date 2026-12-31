@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      # Tutta la storia: il versionCode è 106 + numero di commit (vedi app/build.gradle.kts)
+      # Tutta la storia: le versioni contano i commit (vedi il build.gradle.kts della radice)
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -72,11 +72,58 @@ jobs:
           } > keystore/keystore.properties
           echo "Firma con la chiave fdc."
 
-      # Test unitari (logica pura, app/src/test): se uno fallisce non esce nessuna Release.
-      - name: Test unitari
+      # Ogni APK ha la sua versione e un'impronta del contenuto (build/versioni.txt, vedi il
+      # build.gradle.kts della radice). In release, se un'app ha versionCode e impronta uguali a
+      # quelli di una delle ultime Release, il suo APK si scarica da lì invece di ricompilarlo:
+      # è lo stesso file, con la stessa firma. Si ricompila solo ciò che è cambiato (COMPILA).
+      # Senza Release precedenti col file versioni.txt (o in debug) si ricompila tutto.
+      - name: Cosa ricompilare
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest :extensions:testDebugUnitTest :gyro:testDebugUnitTest :moonlight:testDebugUnitTest --stacktrace
+          ./gradlew -q versioniFdc
+          cat build/versioni.txt
+          mkdir -p prev
+          if [ "$BUILD_TYPE" = "release" ]; then
+            for TAG in $(gh release list --limit 10 --json tagName -q '.[].tagName'); do
+              gh release download "$TAG" -p versioni.txt -D "prev/$TAG" < /dev/null > /dev/null 2>&1 || true
+            done
+          fi
+          COMPILA=""
+          RIUSO=""
+          while read -r MOD CODE KEY; do
+            case "$MOD" in
+              app) NOME=DesktopMode-build ;;
+              extensions) NOME=DesktopMode-estensioni-build ;;
+              moonlight) NOME=DesktopMode-sunflower-build ;;
+              wear) NOME=DesktopMode-wear-build ;;
+            esac
+            TAG=$(grep -lx "$MOD $CODE $KEY" prev/*/versioni.txt 2>/dev/null | head -n 1 | cut -d/ -f2)
+            if [ -n "$TAG" ] && gh release download "$TAG" -p "$NOME-*.apk" -D "$MOD/build/outputs/apk/release" < /dev/null; then
+              echo "$MOD $CODE: uguale alla Release $TAG, riuso l'APK"
+              RIUSO="$RIUSO $MOD→$TAG"
+            else
+              echo "$MOD $CODE: da compilare"
+              COMPILA="$COMPILA,$MOD"
+            fi
+          done < build/versioni.txt
+          # Test dei moduli da compilare (gyro è la libreria di app e orologio).
+          TEST=""
+          case ",$COMPILA," in *,app,*) TEST="$TEST :app:testDebugUnitTest :gyro:testDebugUnitTest" ;; esac
+          case ",$COMPILA," in *,extensions,*) TEST="$TEST :extensions:testDebugUnitTest" ;; esac
+          case ",$COMPILA," in *,moonlight,*) TEST="$TEST :moonlight:testDebugUnitTest" ;; esac
+          case ",$COMPILA," in *,wear,*) TEST="$TEST :gyro:testDebugUnitTest" ;; esac
+          {
+            echo "COMPILA=${COMPILA#,}"
+            echo "RIUSO=${RIUSO# }"
+            echo "TEST=${TEST# }"
+          } >> "$GITHUB_ENV"
+
+      # Test unitari (logica pura, app/src/test): se uno fallisce non esce nessuna Release.
+      - name: Test unitari
+        if: env.TEST != ''
+        run: ./gradlew $TEST --stacktrace
 
       # Rapporto dei test da scaricare dagli Artifacts quando qualcosa non va.
       - uses: actions/upload-artifact@v4
@@ -89,7 +136,10 @@ jobs:
       - name: Build ${{ env.BUILD_TYPE }}
         run: |
           if [ "$BUILD_TYPE" = "release" ]; then
-            ./gradlew assembleRelease aggiornamentoZip --stacktrace
+            # Solo i moduli cambiati; lo zip prende gli altri APK già scaricati nelle cartelle.
+            TASKS=""
+            for M in ${COMPILA//,/ }; do TASKS="$TASKS :$M:assembleRelease"; done
+            ./gradlew $TASKS aggiornamentoZip "-Pfdc.compila=$COMPILA" --stacktrace
           else
             ./gradlew assembleDebug aggiornamentoZipDebug --stacktrace
           fi
@@ -133,10 +183,12 @@ jobs:
 
       # Release firmata compilata su main o su un branch di Claude mobile (claude…): Release
       # "Build N" con l'APK, scaricabile con un tocco da github.com/<repo>/releases (dal telefono,
-      # senza zip). N = versionCode dell'APK (106 + numero di commit, vedi app/build.gradle.kts):
-      # lo stesso numero che l'app mostra in Impostazioni (anche la base deve essere la stessa).
+      # senza zip). N = numero di build globale (106 + numero di commit, vedi il build.gradle.kts
+      # della radice); ogni APK dentro ha la sua versione, elencata nelle note e in versioni.txt
+      # (che serve anche ai run successivi per riusare gli APK non cambiati).
+      # Se nessuna app è cambiata (es. solo documentazione o CI) non esce una Release nuova.
       - name: Pubblica la Release
-        if: env.BUILD_TYPE == 'release' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude'))
+        if: env.BUILD_TYPE == 'release' && env.COMPILA != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -164,6 +216,8 @@ jobs:
           fi
           # Zip unico per l'aggiornamento dall'interno dell'app (il nome ha già il numero di build).
           FILES+=(build/aggiornamento/*.zip)
+          FILES+=(build/versioni.txt)
+          VERSIONI=$(awk '{printf "%s%s %s", (NR>1 ? ", " : ""), $1, $2}' build/versioni.txt)
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then
             echo "Release build-$N già presente."
@@ -172,5 +226,5 @@ jobs:
           gh release create "build-$N" "${FILES[@]}" \
             --target "${{ github.sha }}" \
             --title "Build $N" \
-            --notes "APK release firmato, commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME})" \
+            --notes "APK release firmati, commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME}). Versioni: $VERSIONI. Ricompilate: ${COMPILA//,/, }. Riprese uguali da Release precedenti: ${RIUSO:-nessuna}." \
             --prerelease
