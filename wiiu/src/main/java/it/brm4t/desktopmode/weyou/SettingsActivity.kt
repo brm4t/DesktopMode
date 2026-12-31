@@ -86,6 +86,19 @@ class SettingsActivity : Activity() {
             )
         }
 
+        section("Grafica")
+        val barriers = runCatching { NativeSettings.getAccurateBarriers() }.getOrDefault(true)
+        text(
+            "Barriere accurate: " + (if (barriers) "accese" else "spente") +
+                ". Consigliate: senza, alcuni giochi (Mario Kart 8 a schermo diviso) fanno perdere la GPU e l'emulatore si chiude. Spente può andare un po' più veloce.",
+            14f, dim = true,
+        )
+        button(if (barriers) "Spegni le barriere accurate" else "Accendi le barriere accurate") {
+            NativeSettings.setAccurateBarriers(!barriers)
+            NativeSettings.saveSettings()
+            render()
+        }
+
         section("Sistema")
         text("Su HyperOS conviene permettere l'avvio automatico e togliere le restrizioni della batteria: il desktop avvia il plugin quando apri un gioco.", 14f, dim = true)
         button("Impostazioni dell'app") {

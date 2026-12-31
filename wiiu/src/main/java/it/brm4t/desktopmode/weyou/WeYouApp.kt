@@ -8,6 +8,7 @@ import info.cemu.cemu.nativeinterface.NativeActiveSettings
 import info.cemu.cemu.nativeinterface.NativeEmulation
 import info.cemu.cemu.nativeinterface.NativeFiles
 import info.cemu.cemu.nativeinterface.NativeGraphicPacks
+import info.cemu.cemu.nativeinterface.NativeSettings
 import info.cemu.cemu.nativeinterface.NativeSwkbd
 import java.io.File
 
@@ -34,6 +35,24 @@ class WeYouApp : Application() {
         NativeEmulation.initializeEmulation()
         NativeSwkbd.initializeSwkbd()
         NativeGraphicPacks.refreshGraphicPacks()
+        applyDefaults()
+    }
+
+    /**
+     * Impostazioni di Cemu che vogliamo diverse da quelle di serie, applicate una volta sola (poi
+     * decide l'utente nelle impostazioni di WeYou).
+     * - Barriere accurate: senza, sull'Adreno 750 Mario Kart 8 a schermo diviso fa perdere la GPU
+     *   (VK_ERROR_DEVICE_LOST, provato dall'utente il 31/12 anche nell'app Cemu).
+     */
+    private fun applyDefaults() {
+        val p = getSharedPreferences(PREFS, MODE_PRIVATE)
+        if (!p.getBoolean("accurate_barriers_default", false)) {
+            runCatching {
+                NativeSettings.setAccurateBarriers(true)
+                NativeSettings.saveSettings()
+            }
+            p.edit().putBoolean("accurate_barriers_default", true).apply()
+        }
     }
 
     /**
@@ -65,6 +84,7 @@ class WeYouApp : Application() {
 
     companion object {
         private const val TAG = "WeYou"
+        private const val PREFS = "weyou"
 
         /** Cartella di Cemu (mlc01, settings.xml, keys.txt, cache degli shader). */
         fun userFolder(context: Context): File = context.getExternalFilesDir(null) ?: context.filesDir
