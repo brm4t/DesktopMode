@@ -44,6 +44,12 @@ interface IWeYou {
     oneway void touch(boolean down, int x, int y);
 
     /**
+     * Clic/tocco sull'immagine della TV, in pixel della sua Surface: Cemu lo usa come touchscreen del
+     * GamePad sull'immagine mostrata (come il mouse sulla finestra di Cemu per PC).
+     */
+    oneway void touchTv(boolean down, int x, int y);
+
+    /**
      * Giroscopio (rad/s) e accelerometro (in g) del telefono per i sensori del GamePad, con x e y già
      * ruotate come lo schermo (come fa il port di Cemu, DeviceMotionHandler).
      */

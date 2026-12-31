@@ -111,6 +111,11 @@ internal class RemotePads(
     private val slotFor: ((InputDevice?) -> Int?)? = null,
     /** Zona morta delle levette dei controller fisici (0..1). */
     private val deadzone: () -> Float = { STICK_DEADZONE },
+    /**
+     * true = vale almeno la zona morta dichiarata dal controller ("flat" di Android). false = solo
+     * [deadzone], anche 0 (WeYou: levette TMR senza deriva, scelta dell'utente).
+     */
+    private val deviceFlat: Boolean = true,
 ) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -201,7 +206,7 @@ internal class RemotePads(
         fun axis(a: Int): Float {
             val v = e.getAxisValue(a)
             val flat = dev?.getMotionRange(a, e.source)?.flat ?: 0f
-            val dead = maxOf(flat, deadzone())
+            val dead = if (deviceFlat) maxOf(flat, deadzone()) else deadzone()
             return if (abs(v) < dead) 0f else v
         }
         val hasTriggers = dev?.let { d ->

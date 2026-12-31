@@ -467,6 +467,14 @@ class WeYouState(context: Context) : InternalGame {
         call { it.touch(down, px, py) }
     }
 
+    /** Clic/tocco sull'immagine della TV, in pixel della sua Surface. */
+    fun tvTouch(down: Boolean, x: Float, y: Float) {
+        if (!running) return
+        val px = x.toInt().coerceIn(0, maxOf(0, surfaceW - 1))
+        val py = y.toInt().coerceIn(0, maxOf(0, surfaceH - 1))
+        call { it.touchTv(down, px, py) }
+    }
+
     fun motion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
         if (!running || !WeYouControls.gyro) return
         val s = service ?: return
@@ -564,7 +572,7 @@ class WeYouState(context: Context) : InternalGame {
             },
         )
         override fun startMenu() = openStartMenu()
-    }, slotFor = { WeYouControls.playerOf(it) }, deadzone = { WeYouControls.deadzone })
+    }, slotFor = { WeYouControls.playerOf(it) }, deadzone = { WeYouControls.deadzone }, deviceFlat = false)
 
     /** Cursore della plancia che mostra la finestra (sul telefono non è quello dei monitor). Lo mette la finestra. */
     var cursor: it.brm4t.desktopmode.desktop.CursorController = it.brm4t.desktopmode.desktop.DesktopSession.cursor
@@ -839,6 +847,24 @@ private fun WeYouScreen(state: WeYouState) {
             if (state.phase != WeYouState.Phase.ERROR) {
                 Box(Modifier.aspectRatio(16f / 9f)) {
                     key(state.tvOnSurfaceView) { WeYouSurface(surfaceView = state.tvOnSurfaceView, state = state) }
+                    // Clic del cursore e tocchi sull'immagine: touchscreen del GamePad (come Cemu per PC).
+                    Box(
+                        Modifier.fillMaxSize().pointerInput(state) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val p = ev.changes.firstOrNull() ?: continue
+                                    if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press ||
+                                        ev.type == androidx.compose.ui.input.pointer.PointerEventType.Release ||
+                                        (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Move && p.pressed)
+                                    ) {
+                                        state.tvTouch(p.pressed, p.position.x, p.position.y)
+                                        ev.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        },
+                    )
                 }
             }
             if (state.phase != WeYouState.Phase.RUNNING) {

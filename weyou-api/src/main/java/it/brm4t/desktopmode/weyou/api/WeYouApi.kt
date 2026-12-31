@@ -3,7 +3,7 @@ package it.brm4t.desktopmode.weyou.api
 /** Costanti del contratto fra desktop e plugin WeYou (vedi IWeYou). */
 object WeYouApi {
     /** Da alzare a ogni cambio di IWeYou/IWeYouCallback: il desktop rifiuta un plugin diverso. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     const val PLUGIN_PACKAGE = "it.brm4t.desktopmode.weyou"
     const val ACTION_BIND = "it.brm4t.desktopmode.weyou.EMULATOR"

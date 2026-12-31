@@ -213,6 +213,11 @@ class EmulatorService : Service() {
             if (down) NativeInput.onTouchMove(x, y, false) else NativeInput.onTouchUp(x, y, false)
         }
 
+        override fun touchTv(down: Boolean, x: Int, y: Int) {
+            if (state != WeYouApi.STATE_RUNNING) return
+            if (down) NativeInput.onTouchMove(x, y, true) else NativeInput.onTouchUp(x, y, true)
+        }
+
         override fun motion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
             if (state != WeYouApi.STATE_RUNNING) return
             NativeInput.onDeviceMotion(t, gx, gy, gz, ax, ay, az)

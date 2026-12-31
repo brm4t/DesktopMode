@@ -136,7 +136,7 @@ object WeYouControls {
     }
 
     fun changeByName(v: Boolean) { byName = v; save() }
-    fun changeDeadzone(v: Float) { deadzone = v.coerceIn(0.05f, 0.30f); save() }
+    fun changeDeadzone(v: Float) { deadzone = v.coerceIn(0f, 0.30f); save() }
     fun changeInvertLeftY(v: Boolean) { invertLeftY = v; save() }
     fun changeInvertRightY(v: Boolean) { invertRightY = v; save() }
     fun changeGyro(v: Boolean) { gyro = v; save() }
@@ -287,7 +287,8 @@ fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
 
         Section("Levette")
         Text("Zona morta: ${(c.deadzone * 100).toInt()}%", color = Color(0xFFDDE1EA), fontSize = 14.sp)
-        Slider(value = c.deadzone, onValueChange = { c.changeDeadzone(it) }, valueRange = 0.05f..0.30f)
+        // Da 0: le levette TMR/hall non derivano e non hanno bisogno di zona morta.
+        Slider(value = c.deadzone, onValueChange = { c.changeDeadzone(it) }, valueRange = 0f..0.30f)
         Toggle("Inverti Y della levetta destra (telecamera)", c.invertRightY) { c.changeInvertRightY(!c.invertRightY) }
         Toggle("Inverti Y della levetta sinistra", c.invertLeftY) { c.changeInvertLeftY(!c.invertLeftY) }
 
