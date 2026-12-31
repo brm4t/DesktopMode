@@ -244,6 +244,34 @@ fun TrackpadScreen(
             openKeyboard()
         }
     }
+    // Menu Start aperto con una tastiera già aperta (del telefono o PC): si scrive nella sua ricerca.
+    // A tastiera chiusa Start non la apre da sola. Richiudendo Start la tastiera lascia la ricerca:
+    // la tastiera PC resta aperta coi tasti alla finestra, quella di Android si chiude.
+    val startOpen = (presentation as? PresentationController)?.drawerOpen
+        ?: (control != null && DesktopSession.drawerOpen)
+    var startTarget by remember { mutableStateOf<TextTarget?>(null) }
+    LaunchedEffect(startOpen) {
+        if (startOpen) {
+            if (!pcKeyboardOpen && keyboardTarget == null) return@LaunchedEffect
+            val search = if (presentation != null) presentation.focusedTextField() else control?.focusedTextField()
+            if (search == null) return@LaunchedEffect
+            startTarget = search
+            if (pcKeyboardOpen) {
+                openPcKeyboard(search)
+            } else if (keyboardTarget !== search) {
+                keyboardTarget?.onKeyboardClosed()
+                keyboardTarget = search
+                openedAt = SystemClock.uptimeMillis()
+            }
+        } else {
+            // Anche se la tastiera è stata aperta a Start già aperto (allora startTarget è vuoto).
+            val search = startTarget ?: (presentation as? PresentationController)?.searchTarget ?: return@LaunchedEffect
+            startTarget = null
+            if (keyboardTarget === search) {
+                if (pcKeyboardOpen) detachTarget() else closeKeyboard()
+            }
+        }
+    }
     // Clic sulla TV fuori dalla barra indirizzi in modifica: chiudiamo la tastiera.
     val keyboardCloseRequest = DesktopSession.keyboardCloseRequest
     var handledClose by remember { mutableStateOf(keyboardCloseRequest) }

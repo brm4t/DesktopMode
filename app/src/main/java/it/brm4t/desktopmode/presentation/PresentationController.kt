@@ -1151,6 +1151,9 @@ class PresentationController(private val context: Context) : PresentationHost, S
      */
     override fun keyboardKey(event: android.view.KeyEvent): Boolean {
         if (event.isSystem || android.view.KeyEvent.isGamepadButton(event.keyCode)) return false
+        // Menu Start aperto: si scrive direttamente nella sua ricerca, come su Windows, senza dover
+        // aprire la tastiera del telefono.
+        if (drawerOpen && switcherWindows == null && panelHere(activeScreen?.key) && startSearchKey(event)) return true
         if (panelsOpenOn(activeScreen?.key) || switcherWindows != null) {
             releaseHeldKeys()
             return false
@@ -1377,6 +1380,36 @@ class PresentationController(private val context: Context) : PresentationHost, S
     fun requestKeyboard(target: TextTarget) {
         pendingText = target
         DesktopSession.keyboardRequest++
+    }
+
+    /**
+     * Tasto della tastiera fisica col menu Start aperto: lettere e numeri nella ricerca, Canc toglie,
+     * Invio apre la prima app trovata. Le scorciatoie (Ctrl, Alt, Win) restano alle finestre.
+     */
+    private fun startSearchKey(event: android.view.KeyEvent): Boolean {
+        if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return false
+        val down = event.action == android.view.KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_DEL -> {
+                if (down) {
+                    searchSelection = null
+                    searchTarget.backspace()
+                }
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (down && event.repeatCount == 0) searchTarget.submit()
+                return true
+            }
+        }
+        val ch = event.unicodeChar
+        if (ch == 0 || Character.isISOControl(ch)) return false
+        if (down) {
+            // Il cursore scelto dalla tastiera del telefono non vale più: si scrive in fondo.
+            searchSelection = null
+            searchTarget.typeText(String(Character.toChars(ch)))
+        }
+        return true
     }
 
     val searchTarget = object : TextTarget {
