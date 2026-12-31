@@ -369,7 +369,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
      */
     fun weYouPadTarget(): WeYouState? {
         if (switcherWindows != null || panelsOpenOn(activeScreen?.key)) return null
-        return (topWindow?.state as? WeYouState)?.takeIf { it.running }
+        // Anche nell'elenco dei giochi mentre il pannello Comandi aspetta un tasto da riassegnare.
+        return (topWindow?.state as? WeYouState)?.takeIf { it.running || it.capture != null }
     }
 
     /** Gioco in primo piano (senza menu o notifiche sopra): riceve controller e comandi del telefono. */

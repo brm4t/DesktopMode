@@ -144,6 +144,33 @@ class WeYouState(context: Context) : InternalGame {
     /** Avviso breve in sovrimpressione (null = nessuno). */
     var hint by mutableStateOf<String?>(null)
 
+    /** Pannello 🎮 Comandi aperto. */
+    var controlsOpen by mutableStateOf(false)
+        private set
+
+    /** Riassegnazione in corso nel pannello: il prossimo comando va a quel tasto. */
+    var capture by mutableStateOf<WeYouCapture?>(null)
+
+    /** Sale quando cambiano i controller collegati o i giocatori (il pannello rifà l'elenco). */
+    var devicesTick by mutableStateOf(0)
+        private set
+
+    fun openControls() {
+        devicesTick++
+        controlsOpen = true
+    }
+
+    fun closeControls() {
+        controlsOpen = false
+        capture = null
+    }
+
+    /** Giocatori cambiati nel pannello: si rilascia tutto e i controller ripartono col posto nuovo. */
+    fun playersChanged() {
+        pads.allGone()
+        devicesTick++
+    }
+
     val running get() = phase == Phase.RUNNING
     val immersive get() = running && fullscreen
 
@@ -239,10 +266,11 @@ class WeYouState(context: Context) : InternalGame {
 
         override fun onRumble(player: Int, amplitude: Int, durationMs: Long) {
             main.post {
+                if (player !in 0 until WeYouApi.MAX_PLAYERS) return@post
                 val v = amplitude.coerceIn(0, 255) * 257
-                pads.rumble(player, v, v)
-                main.removeCallbacks(stopRumble)
-                if (v > 0 && durationMs > 0) main.postDelayed(stopRumble, durationMs)
+                pads.rumble(player, v, v, phone = WeYouControls.phoneRumble, devices = WeYouControls.padRumble)
+                main.removeCallbacks(stopRumble[player])
+                if (v > 0 && durationMs > 0) main.postDelayed(stopRumble[player], durationMs)
             }
         }
 
@@ -258,10 +286,11 @@ class WeYouState(context: Context) : InternalGame {
         }
     }
 
-    private val stopRumble = Runnable { pads.rumble(0, 0, 0) }
+    private val stopRumble = Array(WeYouApi.MAX_PLAYERS) { p -> Runnable { pads.rumble(p, 0, 0) } }
 
     // Dopo connection e callback (servono già qui). Ci si collega subito: serve l'elenco dei giochi.
     init {
+        WeYouControls.load(appContext)
         if (!WeYou.bind(appContext, connection)) {
             loadingGames = false
             problem = "Il plugin WeYou non risponde: è installato?"
@@ -438,7 +467,7 @@ class WeYouState(context: Context) : InternalGame {
     }
 
     fun motion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
-        if (!running) return
+        if (!running || !WeYouControls.gyro) return
         val s = service ?: return
         // oneway: non blocca, niente coda sull'executor (arrivano ~100 volte al secondo).
         runCatching { s.motion(t, gx, gy, gz, ax, ay, az) }
@@ -447,21 +476,46 @@ class WeYouState(context: Context) : InternalGame {
     // --- Controller (GamepadInput) → GamePad / Pro Controller
 
     private val lastButtons = IntArray(WeYouApi.MAX_PLAYERS)
+    private val lastControls = arrayOfNulls<Set<PadControl>>(WeYouApi.MAX_PLAYERS)
+
+    /** Comandi del pad Xbox premuti in [s] (grilletti oltre metà corsa = premuti). */
+    private fun pressed(s: PadState): Set<PadControl> = PadControl.entries.filterTo(HashSet()) {
+        when (it) {
+            PadControl.LT -> s.lt > TRIGGER_ON
+            PadControl.RT -> s.rt > TRIGGER_ON
+            else -> s.buttons and it.flag != 0
+        }
+    }
 
     internal val pads = RemotePads(appContext, object : PadSink {
         override fun sendPad(controller: Int, activeMask: Int, s: PadState) {
+            val controls = pressed(s)
+            val before = lastControls[controller].orEmpty()
+            lastControls[controller] = controls
+            // Riassegnazione dal pannello: il primo comando premuto va al tasto scelto (e non al gioco).
+            capture?.takeIf { !it.keyboard }?.let { cap ->
+                val fresh = (controls - before).firstOrNull()
+                if (fresh != null) {
+                    main.post {
+                        WeYouControls.assignPad(fresh, cap.button)
+                        capture = null
+                    }
+                }
+                return
+            }
             val s0 = service ?: return
             if (!running) return
             var now = 0
-            for ((flag, btn) in PAD_MAP) if (s.buttons and flag != 0) now = now or (1 shl btn)
-            if (s.lt > TRIGGER_ON) now = now or (1 shl WeYouApi.BTN_ZL)
-            if (s.rt > TRIGGER_ON) now = now or (1 shl WeYouApi.BTN_ZR)
+            for (c in controls) {
+                val btn = WeYouControls.buttonFor(c)
+                if (btn > 0) now = now or (1 shl btn)
+            }
             val changed = now xor lastButtons[controller]
             lastButtons[controller] = now
             val lx = s.lsx / 32767f
-            val ly = -s.lsy / 32767f
+            val ly = -s.lsy / 32767f * (if (WeYouControls.invertLeftY) -1f else 1f)
             val rx = s.rsx / 32767f
-            val ry = -s.rsy / 32767f
+            val ry = -s.rsy / 32767f * (if (WeYouControls.invertRightY) -1f else 1f)
             runCatching {
                 for (b in 1..WeYouApi.BTN_HOME) if (changed and (1 shl b) != 0) s0.button(controller, b, now and (1 shl b) != 0)
                 s0.stick(controller, WeYouApi.STICK_LEFT, lx, ly)
@@ -491,7 +545,7 @@ class WeYouState(context: Context) : InternalGame {
         override fun pcKey(code: Int, down: Boolean) = Unit
         override fun hint(text: String) = showHint(text)
         override fun startMenu() = Unit
-    }, mouseMode = false)
+    }, mouseMode = false, slotFor = { WeYouControls.playerOf(it) }, deadzone = { WeYouControls.deadzone })
 
     fun padKey(e: KeyEvent): Boolean = pads.key(e)
 
@@ -502,15 +556,28 @@ class WeYouState(context: Context) : InternalGame {
 
     // --- Tastiera fisica → GamePad (giocatore 1)
 
-    private val heldKeys = HashSet<Int>()
+    /** Tasti premuti → tasto del GamePad che hanno premuto. */
+    private val heldKeys = HashMap<Int, Int>()
     private val stickKeys = HashSet<Int>()
 
     /** Tasto della tastiera con la finestra in primo piano. true = usato. */
     fun key(e: KeyEvent): Boolean {
-        if (!running) return false
         val code = e.keyCode
         val down = e.action == KeyEvent.ACTION_DOWN
         val up = e.action == KeyEvent.ACTION_UP
+        // Riassegnazione dal pannello (anche dall'elenco dei giochi): il tasto premuto va al tasto scelto.
+        capture?.takeIf { it.keyboard }?.let { cap ->
+            if (code == KeyEvent.KEYCODE_ESCAPE) {
+                if (down) capture = null
+                return true
+            }
+            if (down && e.repeatCount == 0 && code !in WeYouControls.STICK_KEYS && !KeyEvent.isModifierKey(code)) {
+                WeYouControls.assignKey(code, cap.button)
+                capture = null
+            }
+            return true
+        }
+        if (!running) return false
         // Tastiera della Wii U aperta: si scrive il testo (Invio conferma).
         keyboardText?.let { t -> return keyboardKey(e, t) }
         // Combinazioni e Esc restano al desktop (Ctrl+Esc, Alt+Tab…).
@@ -519,16 +586,18 @@ class WeYouState(context: Context) : InternalGame {
             if (down && e.repeatCount == 0) toggleSwap()
             return true
         }
-        if (code in STICK_KEYS) {
+        if (code in WeYouControls.STICK_KEYS) {
             if (down) stickKeys.add(code) else if (up) stickKeys.remove(code)
             applyStickKeys()
             return true
         }
-        val btn = KEY_MAP[code] ?: return false
         if (down && e.repeatCount == 0) {
-            heldKeys.add(code)
+            val btn = WeYouControls.buttonForKey(code) ?: return false
+            heldKeys[code] = btn
             call { it.button(0, btn, true) }
-        } else if (up && heldKeys.remove(code)) {
+        } else if (up) {
+            // Il tasto rilasciato è quello premuto allora, anche se nel frattempo è stato riassegnato.
+            val btn = heldKeys.remove(code) ?: return WeYouControls.buttonForKey(code) != null
             call { it.button(0, btn, false) }
         }
         return true
@@ -547,7 +616,7 @@ class WeYouState(context: Context) : InternalGame {
     }
 
     private fun releaseKeys() {
-        val held = heldKeys.mapNotNull { KEY_MAP[it] }
+        val held = heldKeys.values.toList()
         heldKeys.clear()
         val sticks = stickKeys.isNotEmpty()
         stickKeys.clear()
@@ -602,58 +671,6 @@ class WeYouState(context: Context) : InternalGame {
         private const val TAG = "WeYou"
         private const val HINT_MS = 5_000L
         private const val TRIGGER_ON = 100
-
-        /**
-         * Pad Xbox → GamePad Wii U per POSIZIONE (come i tasti stampati sul GamePad): quello in basso
-         * è B, a destra A, a sinistra Y, in alto X.
-         */
-        private val PAD_MAP = listOf(
-            RemoteStreamApi.PAD_A to WeYouApi.BTN_B,
-            RemoteStreamApi.PAD_B to WeYouApi.BTN_A,
-            RemoteStreamApi.PAD_X to WeYouApi.BTN_Y,
-            RemoteStreamApi.PAD_Y to WeYouApi.BTN_X,
-            RemoteStreamApi.PAD_LB to WeYouApi.BTN_L,
-            RemoteStreamApi.PAD_RB to WeYouApi.BTN_R,
-            RemoteStreamApi.PAD_START to WeYouApi.BTN_PLUS,
-            RemoteStreamApi.PAD_BACK to WeYouApi.BTN_MINUS,
-            RemoteStreamApi.PAD_GUIDE to WeYouApi.BTN_HOME,
-            RemoteStreamApi.PAD_LS_CLICK to WeYouApi.BTN_STICK_L,
-            RemoteStreamApi.PAD_RS_CLICK to WeYouApi.BTN_STICK_R,
-            RemoteStreamApi.PAD_UP to WeYouApi.BTN_UP,
-            RemoteStreamApi.PAD_DOWN to WeYouApi.BTN_DOWN,
-            RemoteStreamApi.PAD_LEFT to WeYouApi.BTN_LEFT,
-            RemoteStreamApi.PAD_RIGHT to WeYouApi.BTN_RIGHT,
-        )
-
-        /** WASD = levetta sinistra, IJKL = levetta destra. */
-        private val STICK_KEYS = setOf(
-            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D,
-            KeyEvent.KEYCODE_I, KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_K, KeyEvent.KEYCODE_L,
-        )
-
-        /** Tastiera: Invio/Spazio = A, Backspace = B, X, Y, Q/E = L/R, Z/C = ZL/ZR, frecce = croce, +/- , H = HOME. */
-        private val KEY_MAP = mapOf(
-            KeyEvent.KEYCODE_ENTER to WeYouApi.BTN_A,
-            KeyEvent.KEYCODE_NUMPAD_ENTER to WeYouApi.BTN_A,
-            KeyEvent.KEYCODE_SPACE to WeYouApi.BTN_A,
-            KeyEvent.KEYCODE_DEL to WeYouApi.BTN_B,
-            KeyEvent.KEYCODE_X to WeYouApi.BTN_X,
-            KeyEvent.KEYCODE_Y to WeYouApi.BTN_Y,
-            KeyEvent.KEYCODE_Q to WeYouApi.BTN_L,
-            KeyEvent.KEYCODE_E to WeYouApi.BTN_R,
-            KeyEvent.KEYCODE_Z to WeYouApi.BTN_ZL,
-            KeyEvent.KEYCODE_C to WeYouApi.BTN_ZR,
-            KeyEvent.KEYCODE_DPAD_UP to WeYouApi.BTN_UP,
-            KeyEvent.KEYCODE_DPAD_DOWN to WeYouApi.BTN_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT to WeYouApi.BTN_LEFT,
-            KeyEvent.KEYCODE_DPAD_RIGHT to WeYouApi.BTN_RIGHT,
-            KeyEvent.KEYCODE_PLUS to WeYouApi.BTN_PLUS,
-            KeyEvent.KEYCODE_NUMPAD_ADD to WeYouApi.BTN_PLUS,
-            KeyEvent.KEYCODE_EQUALS to WeYouApi.BTN_PLUS,
-            KeyEvent.KEYCODE_MINUS to WeYouApi.BTN_MINUS,
-            KeyEvent.KEYCODE_NUMPAD_SUBTRACT to WeYouApi.BTN_MINUS,
-            KeyEvent.KEYCODE_H to WeYouApi.BTN_HOME,
-        )
     }
 }
 
@@ -675,6 +692,7 @@ fun WeYouApp(window: InternalWindow, controller: PresentationController) {
             WeYouState.Phase.LIBRARY -> WeYouLibrary(state) { WeYou.openSettings(context) }
             else -> WeYouScreen(state)
         }
+        if (state.controlsOpen) WeYouControlsPanel(state, Modifier.align(Alignment.CenterEnd))
         state.hint?.let { h ->
             Box(
                 Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
@@ -694,6 +712,7 @@ private fun WeYouLibrary(state: WeYouState, onSettings: () -> Unit) {
                 Text("Emulatore Wii U (basato su Cemu, non ufficiale)", color = Color(0xFF9AA0AC), fontSize = 13.sp)
             }
             WeYouChip("↻ Aggiorna") { state.refreshGames() }
+            WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
             WeYouChip("⚙ Impostazioni (sul telefono)", onClick = onSettings)
         }
         state.problem?.let { p ->
@@ -759,6 +778,7 @@ private fun WeYouScreen(state: WeYouState) {
                 if (state.running) {
                     WeYouChip("⛶ Schermo intero (F11)") { state.fullscreen = true }
                     WeYouChip("⇄ Scambia TV e GamePad (Tab)") { state.toggleSwap() }
+                    WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
                 }
                 WeYouChip(if (state.phase == WeYouState.Phase.ERROR) "← Torna ai giochi" else "✕ Chiudi gioco") { state.closeGame() }
             }

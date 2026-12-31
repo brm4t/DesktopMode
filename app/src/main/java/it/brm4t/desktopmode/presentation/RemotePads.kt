@@ -104,6 +104,13 @@ internal class RemotePads(
      * quando lo si preme e rilascia, senza l'impulso breve né la pressione lunga.
      */
     private val mouseMode: Boolean = true,
+    /**
+     * Giocatore di un controller fisico deciso da chi usa i pad (WeYou: scelto nel pannello Comandi);
+     * null = come Sunflower (interni = 0, esterni = 1..3). Il risultato null = controller ignorato.
+     */
+    private val slotFor: ((InputDevice?) -> Int?)? = null,
+    /** Zona morta delle levette dei controller fisici (0..1). */
+    private val deadzone: () -> Float = { STICK_DEADZONE },
 ) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -176,7 +183,8 @@ internal class RemotePads(
 
     /** Giocatore di un controller fisico: interno = 0, esterno = 1..3; null = esterno oltre il terzo (ignorato). */
     private fun slotOf(d: InputDevice?): Int? =
-        if (PadDevices.isExternal(d)) PadDevices.slotOf(d).takeIf { it in 1 until RemoteStreamApi.MAX_PADS } else 0
+        if (slotFor != null) slotFor(d)?.takeIf { it in 0 until RemoteStreamApi.MAX_PADS }
+        else if (PadDevices.isExternal(d)) PadDevices.slotOf(d).takeIf { it in 1 until RemoteStreamApi.MAX_PADS } else 0
 
     private fun deviceSource(e: android.view.InputEvent, slot: Int): Source =
         sources.getOrPut(e.deviceId) { Source(e.deviceId) }.also { it.slot = slot }
@@ -193,7 +201,7 @@ internal class RemotePads(
         fun axis(a: Int): Float {
             val v = e.getAxisValue(a)
             val flat = dev?.getMotionRange(a, e.source)?.flat ?: 0f
-            val dead = maxOf(flat, STICK_DEADZONE)
+            val dead = maxOf(flat, deadzone())
             return if (abs(v) < dead) 0f else v
         }
         val hasTriggers = dev?.let { d ->
@@ -505,9 +513,14 @@ internal class RemotePads(
 
     private val vibrating = HashSet<Any>()
 
-    fun rumble(slot: Int, lowFreq: Int, highFreq: Int) {
+    /** [phone]/[devices] = false: niente vibrazione sul telefono / sui controller (impostazioni di WeYou). */
+    fun rumble(slot: Int, lowFreq: Int, highFreq: Int, phone: Boolean = true, devices: Boolean = true) {
         for (src in sources.values.filter { it.slot == slot }) {
-            if (src.key == PHONE) phoneVibrate(src.key, lowFreq, highFreq) else (src.key as? Int)?.let { deviceVibrate(it, lowFreq, highFreq) }
+            if (src.key == PHONE) {
+                if (phone) phoneVibrate(src.key, lowFreq, highFreq)
+            } else if (devices) {
+                (src.key as? Int)?.let { deviceVibrate(it, lowFreq, highFreq) }
+            }
         }
     }
 

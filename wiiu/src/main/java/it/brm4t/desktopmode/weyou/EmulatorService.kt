@@ -78,6 +78,19 @@ class EmulatorService : Service() {
             override fun vibrate(milliseconds: Long, amplitude: Int) = send { it.onRumble(0, amplitude.coerceIn(0, 255), milliseconds) }
             override fun cancelVibration() = send { it.onRumble(0, 0, 0) }
         })
+        // Vibrazione dei Pro Controller (giocatori 2-4): arriva ai controller "fittizi" col nome
+        // weyou-player-N agganciati in ensurePlayer, e da qui al desktop.
+        NativeInput.setControllerCallbacks(object : NativeInput.ControllerCallbacks {
+            override fun vibrateController(descriptor: String, milliseconds: Long, amplitude: Int) {
+                val p = playerOfDescriptor(descriptor) ?: return
+                send { it.onRumble(p, amplitude.coerceIn(0, 255), milliseconds) }
+            }
+
+            override fun cancelControllerVibration(descriptor: String) {
+                val p = playerOfDescriptor(descriptor) ?: return
+                send { it.onRumble(p, 0, 0) }
+            }
+        })
         // Tastiera della Wii U (nome del personaggio, ricerche): la scrive il desktop.
         scope.launch {
             NativeSwkbd.SwkbdState.data.collect { s ->
@@ -281,7 +294,25 @@ class EmulatorService : Service() {
         if (NativeInput.isControllerDisabled(player) || NativeInput.getControllerType(player) != NativeInput.EmulatedControllerType.PRO) {
             NativeInput.setControllerType(player, NativeInput.EmulatedControllerType.PRO)
         }
+        // Un controller Android "fittizio" sul Pro Controller, senza tasti: serve solo a ricevere la
+        // vibrazione (i comandi arrivano dall'overlay come per il GamePad).
+        runCatching {
+            NativeInput.setControllers(
+                Array(WeYouApi.MAX_PLAYERS - 1) { i ->
+                    NativeInput.ControllerInfo(RUMBLE_ID_BASE + i, rumbleDescriptor(i + 1), "WeYou ${i + 2}", hasRumble = true, hasMotion = false)
+                },
+            )
+            NativeInput.setControllerSettings(
+                player, rumbleDescriptor(player), "WeYou ${player + 1}",
+                NativeInput.ControllerSettings(rumble = 1f),
+            )
+        }.onFailure { Log.w(TAG, "Vibrazione del giocatore ${player + 1} non disponibile", it) }
     }
+
+    private fun rumbleDescriptor(player: Int) = "weyou-player-${player + 1}"
+
+    private fun playerOfDescriptor(d: String): Int? =
+        d.removePrefix("weyou-player-").toIntOrNull()?.minus(1)?.takeIf { it in 1 until WeYouApi.MAX_PLAYERS }
 
     /** Tasto del GamePad → stesso tasto del Pro Controller (numeri diversi da HOME in poi). */
     private fun proButton(b: Int): Int? = when (b) {
@@ -420,6 +451,8 @@ class EmulatorService : Service() {
         private const val GAMES_MAX_WAIT_MS = 8_000L
         private const val SURFACE_WAIT_S = 3L
         private const val QUIT_DELAY_MS = 400L
+        /** id dei controller "fittizi" per la vibrazione (fuori dagli id dei dispositivi veri). */
+        private const val RUMBLE_ID_BASE = 100_000
 
         private var instance: EmulatorService? = null
 
