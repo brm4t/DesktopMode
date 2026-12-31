@@ -144,5 +144,17 @@ internal object GlassGlyphs {
                 GlyphLayer(GlyphRole.D, true, "M9.6,12a2.4,2.4 0 1 0 4.8,0a2.4,2.4 0 1 0 -4.8,0z"),
             ),
         ),
+        "weyou" to Glyph(
+            Color(0xFF67E8F9), Color(0xFF2563EB),
+            listOf(
+                GlyphLayer(GlyphRole.M, false, "M5.5,6h13a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-13a4,4 0 0 1 -4,-4v-4a4,4 0 0 1 4,-4z"),
+                GlyphLayer(GlyphRole.T, false, "M2.7,10.2a1.4,1.4 0 1 0 2.8,0a1.4,1.4 0 1 0 -2.8,0z"),
+                GlyphLayer(GlyphRole.T, false, "M18.5,10.2a1.4,1.4 0 1 0 2.8,0a1.4,1.4 0 1 0 -2.8,0z"),
+                GlyphLayer(GlyphRole.D, false, "M7.8,8h8.4a1.2,1.2 0 0 1 1.2,1.2v5.6a1.2,1.2 0 0 1 -1.2,1.2h-8.4a1.2,1.2 0 0 1 -1.2,-1.2v-5.6a1.2,1.2 0 0 1 1.2,-1.2z"),
+                GlyphLayer(GlyphRole.D, false, "M18.55,14.9a0.65,0.65 0 1 0 1.3,0a0.65,0.65 0 1 0 -1.3,0z"),
+                GlyphLayer(GlyphRole.D, false, "M20.25,14.2a0.65,0.65 0 1 0 1.3,0a0.65,0.65 0 1 0 -1.3,0z"),
+                GlyphLayer(GlyphRole.D, true, "M3,14.6h2.3 M4.15,13.45v2.3"),
+            ),
+        ),
     )
 }

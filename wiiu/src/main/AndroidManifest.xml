@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Lo stesso permesso dichiarato dal desktop: solo app con la nostra firma si collegano al servizio. -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.WEYOU"
+        android:protectionLevel="signature" />
+
+    <!-- Cemu disegna con Vulkan 1.1. -->
+    <uses-feature
+        android:name="android.hardware.vulkan.version"
+        android:required="true"
+        android:version="0x401000" />
+
+    <!-- Mentre si gioca: servizio in primo piano (immagine e audio), così il sistema non lo chiude. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Giochi online e aggiornamenti dei graphic pack (come Cemu). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:name=".WeYouApp"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_plugin"
+        android:label="WeYou">
+
+        <!-- Icona nel launcher e "⚙" della finestra sul desktop: cartelle dei giochi e keys.txt. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="it.brm4t.desktopmode.weyou.SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".EmulatorService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            android:permission="it.brm4t.desktopmode.permission.WEYOU">
+            <intent-filter>
+                <action android:name="it.brm4t.desktopmode.weyou.EMULATOR" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

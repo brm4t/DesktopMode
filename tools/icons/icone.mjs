@@ -126,6 +126,13 @@ export const APPS = [
     m: [petals(12, 12, 3.8, 10, 10, 16, 0)],
     d: [circle(12, 12, 4.6)],
     dl: [circle(12, 12, 2.4)] },
+  // WeYou (emulatore Wii U): un GamePad largo con lo schermo al centro, levette ai lati, croce a
+  // sinistra e due tasti a destra. Disegno nostro, nessun marchio.
+  { id: 'weyou', label: 'WeYou', c: ['#67E8F9', '#2563EB'],
+    m: [rr(1.5, 6, 21, 12, 4)],
+    t: [circle(4.1, 10.2, 1.4), circle(19.9, 10.2, 1.4)],
+    d: [rr(6.6, 8, 10.8, 8, 1.2), circle(19.2, 14.9, 0.65), circle(20.9, 14.2, 0.65)],
+    dl: ['M3,14.6h2.3 M4.15,13.45v2.3'] },
 ]
 
 // ---------- colori ----------

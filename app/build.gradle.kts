@@ -130,6 +130,8 @@ dependencies {
     implementation(project(":gyro"))
     // Contratto coi plugin di streaming ("Gioco dal PC"): solo interfaccia, licenza Apache-2.0
     implementation(project(":remote-api"))
+    // Contratto col plugin WeYou (emulatore Wii U): solo interfaccia, licenza Apache-2.0
+    implementation(project(":weyou-api"))
     // Contratto col plugin "Estensioni" (accessibilità, tutti i file, Android Auto, installer APK)
     implementation(project(":extensions-api"))
     // La libreria Wear porta con sé un Fragment vecchio (1.1): il lint di release lo segnala come

@@ -96,7 +96,15 @@ internal interface PadSink {
  * La vibrazione chiesta dal PC va ai controller fisici di quel giocatore (se Android lo permette)
  * e al telefono se quel giocatore usa il pad del telefono.
  */
-internal class RemotePads(context: Context, private val sink: PadSink) {
+internal class RemotePads(
+    context: Context,
+    private val sink: PadSink,
+    /**
+     * false = niente modo Mouse (WeYou): Start è un tasto come gli altri, premuto e rilasciato
+     * quando lo si preme e rilascia, senza l'impulso breve né la pressione lunga.
+     */
+    private val mouseMode: Boolean = true,
+) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
 
@@ -239,7 +247,7 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
 
     private fun button(src: Source, code: Int, down: Boolean, repeat: Int): Boolean {
         if (down && repeat > 0) return true
-        if (code == KeyEvent.KEYCODE_BUTTON_START) {
+        if (code == KeyEvent.KEYCODE_BUTTON_START && mouseMode) {
             start(src, down)
             return true
         }
@@ -579,6 +587,8 @@ internal class RemotePads(context: Context, private val sink: PadSink) {
         KeyEvent.KEYCODE_BUTTON_THUMBR -> RemoteStreamApi.PAD_RS_CLICK
         KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BACK -> RemoteStreamApi.PAD_BACK
         KeyEvent.KEYCODE_BUTTON_MODE -> RemoteStreamApi.PAD_GUIDE
+        // Arriva qui solo senza modo Mouse (con il modo Mouse lo gestisce start()).
+        KeyEvent.KEYCODE_BUTTON_START -> RemoteStreamApi.PAD_START
         KeyEvent.KEYCODE_DPAD_UP -> RemoteStreamApi.PAD_UP
         KeyEvent.KEYCODE_DPAD_DOWN -> RemoteStreamApi.PAD_DOWN
         KeyEvent.KEYCODE_DPAD_LEFT -> RemoteStreamApi.PAD_LEFT

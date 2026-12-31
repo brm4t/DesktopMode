@@ -40,4 +40,17 @@ include(":moonlight")
 // installazione di APK. Contratto con l'app in :extensions-api.
 include(":extensions-api")
 include(":extensions")
+// Contratto (AIDL, Apache-2.0) fra il desktop e il plugin WeYou
+include(":weyou-api")
+// Plugin WeYou (emulatore Wii U, Cemu): APK separato con licenza MPL-2.0 sua (vedi wiiu/LICENSE).
+// Il sorgente di Cemu sta fuori dal repository (weyou.cemu in local.properties, di solito la
+// cartella ../WeYou-cemu): senza quella cartella il modulo non c'è (CI compresa) e l'app si
+// compila come sempre.
+val weyouCemu: String = java.util.Properties().apply {
+    file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}.getProperty("weyou.cemu") ?: file("../WeYou-cemu").path
+if (File(weyouCemu, "src/android/app/src/main/cpp").isDirectory) {
+    include(":wiiu")
+    gradle.rootProject { extra["weyou.cemu"] = weyouCemu }
+}
  

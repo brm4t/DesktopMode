@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icona della notifica di WeYou: la barra di stato usa solo la trasparenza, quindi solo la sagoma
+     del GamePad di ic_plugin, con lo schermo forato (evenOdd). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M5.5,6h13a4,4 0 0 1 4,4v4a4,4 0 0 1 -4,4h-13a4,4 0 0 1 -4,-4v-4a4,4 0 0 1 4,-4zM7.8,8h8.4a1.2,1.2 0 0 1 1.2,1.2v5.6a1.2,1.2 0 0 1 -1.2,1.2h-8.4a1.2,1.2 0 0 1 -1.2,-1.2v-5.6a1.2,1.2 0 0 1 1.2,-1.2z" />
+</vector>

@@ -30,6 +30,8 @@
         <package android:name="it.brm4t.desktopmode" />
         <!-- Plugin Sunflower: l'aggiornamento da zip mostra la versione installata. -->
         <package android:name="it.brm4t.desktopmode.moonlight" />
+        <!-- Plugin WeYou (emulatore Wii U): idem. -->
+        <package android:name="it.brm4t.desktopmode.weyou" />
     </queries>
 
     <!-- isGame + appCategory game (come DroidDeck): Android Auto, a macchina ferma, ammette nel suo

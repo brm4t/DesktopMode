@@ -55,6 +55,11 @@
         android:name="it.brm4t.desktopmode.permission.REMOTE_STREAM"
         android:protectionLevel="signature" />
     <uses-permission android:name="it.brm4t.desktopmode.permission.REMOTE_STREAM" />
+    <!-- Plugin WeYou (emulatore Wii U, APK separato, stessa firma): idem per il suo servizio. -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.WEYOU"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="it.brm4t.desktopmode.permission.WEYOU" />
     <!-- Plugin "Estensioni" (APK separato, stessa firma): permesso "signature" per il suo servizio,
          i suoi file e le sue activity, e per il nostro servizio di Android Auto che usa lui. -->
     <permission
@@ -75,6 +80,8 @@
         </intent>
         <!-- Plugin di streaming (Moonlight): senza questa voce il suo servizio non si vede. -->
         <package android:name="it.brm4t.desktopmode.moonlight" />
+        <!-- Plugin WeYou: idem. -->
+        <package android:name="it.brm4t.desktopmode.weyou" />
         <!-- Plugin Estensioni: idem. -->
         <package android:name="it.brm4t.desktopmode.extensions" />
     </queries>

@@ -27,12 +27,16 @@ val globalBuild = 106 + gitCommitCount
 val sharedPaths = listOf("gradle", "build.gradle.kts", "settings.gradle.kts", "gradle.properties")
 val modulePaths = mapOf(
     // README e miniapp-esempi finiscono negli asset dell'app (MiniAppAssetsTask).
-    "app" to listOf("app", "gyro", "remote-api", "extensions-api", "README.md", "miniapp-esempi"),
+    "app" to listOf("app", "gyro", "remote-api", "weyou-api", "extensions-api", "README.md", "miniapp-esempi"),
     "extensions" to listOf("extensions", "extensions-api"),
     "moonlight" to listOf("moonlight", "remote-api"),
     "wear" to listOf("wear", "gyro"),
-)
-val namePrefix = mapOf("app" to "2.0", "extensions" to "2.0", "moonlight" to "0.2", "wear" to "2.0")
+) + (
+    // WeYou solo se c'è il sorgente di Cemu (settings.gradle.kts). Il codice di Cemu sta fuori dal
+    // repository: un suo cambiamento non alza da solo la versione (serve un commit qui).
+    if (findProject(":wiiu") != null) mapOf("wiiu" to listOf("wiiu", "weyou-api")) else emptyMap()
+    )
+val namePrefix = mapOf("app" to "2.0", "extensions" to "2.0", "moonlight" to "0.2", "wear" to "2.0", "wiiu" to "0.1")
 
 // Per ogni modulo: versionCode, versionName e un'impronta del contenuto (hash git delle sue
 // cartelle): la CI riusa l'APK della Release precedente se codice e impronta sono uguali.
@@ -82,7 +86,8 @@ listOf("release", "debug").forEach { type ->
         // Solo l'ultimo zip nella cartella: quelli delle build precedenti pesano e confondono.
         val old = layout.buildDirectory.dir("aggiornamento")
         doFirst { old.get().asFile.listFiles()?.forEach { it.delete() } }
-        mapOf("app" to "app", "extensions" to "estensioni", "moonlight" to "sunflower", "wear" to "orologio")
+        (mapOf("app" to "app", "extensions" to "estensioni", "moonlight" to "sunflower", "wear" to "orologio") +
+            (if (findProject(":wiiu") != null) mapOf("wiiu" to "weyou") else emptyMap()))
             .forEach { (module, apk) ->
                 if (onlyModules == null || module in onlyModules) {
                     dependsOn(":$module:assemble${type.replaceFirstChar { it.uppercase() }}")

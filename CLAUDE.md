@@ -80,6 +80,14 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
   del plugin (senza plugin solo i file dell'app). File si vede solo col plugin. Android Auto: activity del plugin
   sull'auto → Surface a `car/CarHostService` → `CarDisplay`. Touchpad sopra le app e taskbar delle app esterne =
   finestre "sopra le altre app" (SYSTEM_ALERT_WINDOW). Dettagli e cosa cambia per chi aggiorna: `dasapere.md`.
+- **WeYou** (emulatore Wii U, Cemu): modulo **:wiiu** (APK `it.brm4t.desktopmode.weyou`, MPL-2.0) + contratto
+  **:weyou-api** (`IWeYou`, alzare `WeYouApi.VERSION` se cambia). Il sorgente di Cemu NON è nel repo: cartella
+  `../WeYou-cemu` (ramo `weyou` del port di SSimco; `weyou.cemu` in local.properties per cambiarla); senza quella
+  cartella `:wiiu` non c'è (CI compresa). La parte nativa la compila Gradle con CMake+vcpkg (la prima volta ~1 ora;
+  su Windows niente Visual Studio grazie al triplet host `x64-mingw-nocc` del ramo). Una partita per processo: a
+  fine partita il plugin chiude il processo e l'app si ricollega. App: `presentation/WeYou.kt` (`WeYouState`,
+  finestra con elenco giochi e TV, GamePad sul telefono come comandi del gioco), `APP_WEYOU`.
+  Deploy: `.\gradlew.bat :wiiu:assembleRelease` e `adb install -r wiiu\build\outputs\apk\release\wiiu-release.apk`.
 
 **Aggiungere un'app interna:** costante `APP_X` in `PresentationController` → voce in `builtInApps` (o
 `viewerApps`) con icona `R.drawable.ic_app_*` → ramo nel `when` di `PresentationDesktop` → stato `XState` in
