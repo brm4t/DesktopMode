@@ -216,7 +216,8 @@ fun TrackpadScreen(
     }
 
     fun openKeyboard() {
-        val target = presentation?.focusedTextField() ?: control?.focusedTextField()
+        // Con la plancia il campo lo sa lei; il plugin (campi delle altre app) solo in App esterne.
+        val target = if (presentation != null) presentation.focusedTextField() else control?.focusedTextField()
         if (DesktopSession.pcKeyboard) {
             openPcKeyboard(target ?: keyboardTarget)
             return
@@ -510,7 +511,7 @@ fun TrackpadScreen(
                             kdeActive -> openPcKeyboard(null)
                             // Tastiera PC: si apre anche senza un campo (i tasti vanno alla finestra).
                             DesktopSession.pcKeyboard ->
-                                openPcKeyboard(presentation?.pcKeyboardTarget() ?: control?.focusedTextField())
+                                openPcKeyboard(if (presentation != null) presentation.pcKeyboardTarget() else control?.focusedTextField())
                             // Pannello aperto: se la tastiera è abbassata la rimostra, altrimenti chiude.
                             keyboardTarget != null && imeVisible -> closeKeyboard()
                             keyboardTarget != null -> showImeRequest++
@@ -656,7 +657,9 @@ fun TrackpadScreen(
                 keyboardChooser = false
                 if (!pcKeyboardOpen) closeKeyboard()
                 DesktopSession.choosePcKeyboard(true)
-                openPcKeyboard(presentation?.pcKeyboardTarget() ?: control?.focusedTextField() ?: keyboardTarget)
+                openPcKeyboard(
+                    (if (presentation != null) presentation.pcKeyboardTarget() else control?.focusedTextField()) ?: keyboardTarget,
+                )
             },
             onSystem = {
                 keyboardChooser = false

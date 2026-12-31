@@ -106,8 +106,12 @@ class AccessService : AccessibilityService() {
     // ---------------------------------------------------------------- Campi di testo
 
     fun focusedField(displayId: Int): Int {
+        // Solo campi delle ALTRE app: nei campi dell'app (desktop, plancia) scrive già lei, e
+        // chiedere a un suo campo testo e selezione la fermerebbe (risponde dal thread principale).
         val node = windowsOf(displayId).firstNotNullOfOrNull { w ->
-            runCatching { w.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.takeIf { it.isEditable }
+            val root = runCatching { w.root }.getOrNull() ?: return@firstNotNullOfOrNull null
+            if (root.packageName?.toString() == ExtensionsApi.APP_PACKAGE) return@firstNotNullOfOrNull null
+            runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.takeIf { it.isEditable }
         } ?: return 0
         synchronized(fields) {
             // Stesso campo di prima: stesso numero (l'app lo chiede spesso).

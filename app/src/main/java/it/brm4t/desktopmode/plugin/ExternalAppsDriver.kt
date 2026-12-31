@@ -55,6 +55,8 @@ object ExternalAppsDriver : CursorController.Listener {
     private const val LEND_AFTER_BACK_MS = 400L
     /** Un "Indietro" che arriva al telefono entro questo tempo è il nostro, rimbalzato. */
     private const val BACK_ECHO_MS = 1_000L
+    /** Attesa massima del campo di testo dal plugin, dal thread principale. */
+    private const val FIELD_TIMEOUT_MS = 600L
 
     private val handler = Handler(Looper.getMainLooper())
     private val cursor = DesktopSession.cursor
@@ -75,6 +77,21 @@ object ExternalAppsDriver : CursorController.Listener {
      * nasce uno schermo, resta ferma fino a 5 secondi ("wait for adding window timeout").
      */
     private val windowsExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /**
+     * Campo di testo attivo: thread a parte anche questo (e non in coda all'elenco delle finestre).
+     *
+     * MAI chiamate al plugin che leggono le finestre dal thread principale: per rispondere il plugin
+     * interroga con l'accessibilità anche le NOSTRE finestre (desktop, plancia, taskbar), e quelle
+     * rispondono proprio dal nostro thread principale. Se è fermo ad aspettare il plugin si aspettano
+     * a vicenda fino al timeout: ANR aprendo la tastiera (31/12). Col servizio dentro l'app non
+     * succedeva perché Android, nello stesso thread, risponde direttamente.
+     */
+    private val fieldExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Modalità App esterne attiva con l'accessibilità del plugin (in Presentazione no). */
+    private val inExternalApps: Boolean get() = active && backend != null
+
     private val refreshWindows = Runnable {
         // Le app aperte servono solo alla taskbar delle app esterne: in Presentazione niente.
         if (shell == null) return@Runnable
@@ -138,12 +155,11 @@ object ExternalAppsDriver : CursorController.Listener {
                 // Col mouse esterno il focus sta sul telefono (per tenerlo catturato):
                 // lo prestiamo alla TV giusto il tempo di "Indietro", poi torna al telefono.
                 mouse.lendFocusToTv(FOCUS_DELAY_MS + LEND_AFTER_BACK_MS)
-                ensureExternalFocus(force = true)
-                handler.postDelayed({ injectBack() }, FOCUS_DELAY_MS)
-            } else if (ensureExternalFocus(force = DesktopSession.externalFocusLost)) {
-                handler.postDelayed({ injectBack() }, FOCUS_DELAY_MS)
+                ensureExternalFocus(force = true) { handler.postDelayed({ injectBack() }, FOCUS_DELAY_MS) }
             } else {
-                injectBack()
+                ensureExternalFocus(force = DesktopSession.externalFocusLost) { moved ->
+                    if (moved) handler.postDelayed({ injectBack() }, FOCUS_DELAY_MS) else injectBack()
+                }
             }
         }
 
@@ -157,8 +173,7 @@ object ExternalAppsDriver : CursorController.Listener {
                     if (DesktopSession.mouse.active) {
                         DesktopSession.mouse.lendFocusToTv(FOCUS_DELAY_MS + LEND_AFTER_BACK_MS)
                     }
-                    ensureExternalFocus(force = true)
-                    handler.postDelayed({ injectBack() }, FOCUS_DELAY_MS)
+                    ensureExternalFocus(force = true) { handler.postDelayed({ injectBack() }, FOCUS_DELAY_MS) }
                 }
                 return
             }
@@ -176,14 +191,17 @@ object ExternalAppsDriver : CursorController.Listener {
         }
 
         override fun focusExternalDisplay() {
-            ensureExternalFocus(force = true)
+            ensureExternalFocus(force = true) {}
         }
 
         override fun moveAppsToPhone() {
             val ctx = app ?: return
-            // Dal basso verso l'alto, così la finestra che era in cima resta in cima.
-            openWindows().asReversed().forEach {
-                AppLauncher.bringToFront(ctx, it.packageName, Display.DEFAULT_DISPLAY)
+            windowsExecutor.execute {
+                val list = runCatching { openWindows() }.getOrDefault(emptyList())
+                handler.post {
+                    // Dal basso verso l'alto, così la finestra che era in cima resta in cima.
+                    list.asReversed().forEach { AppLauncher.bringToFront(ctx, it.packageName, Display.DEFAULT_DISPLAY) }
+                }
             }
         }
 
@@ -202,8 +220,14 @@ object ExternalAppsDriver : CursorController.Listener {
         override fun focusedTextField(): TextTarget? {
             // Menu app aperto: si scrive nella sua ricerca.
             if (DesktopSession.drawerOpen) shell?.let { return it.searchTarget }
+            // Il plugin serve solo per i campi delle ALTRE app, cioè in App esterne.
+            if (!inExternalApps) return null
             val id = cursor.displayId ?: return null
-            val handle = Extensions.call { it.focusedField(id) } ?: 0
+            // Dal thread principale si aspetta poco: vedi fieldExecutor.
+            val handle = runCatching {
+                fieldExecutor.submit<Int> { Extensions.call { it.focusedField(id) } ?: 0 }
+                    .get(FIELD_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }.getOrDefault(0)
             return if (handle != 0) RemoteTextTarget(handle) else null
         }
     }
@@ -215,8 +239,8 @@ object ExternalAppsDriver : CursorController.Listener {
     private fun externalWindows(): List<Win> {
         val id = cursor.displayId ?: return emptyList()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
-        // In Presentazione (niente taskbar di sistema nostra) le finestre delle app non servono.
-        if (shell == null) return emptyList()
+        // In Presentazione le finestre delle app non servono.
+        if (!inExternalApps) return emptyList()
         val b = Extensions.call { it.windows(id) } ?: return emptyList()
         val titles = b.getStringArray(ExtensionsApi.WIN_TITLES) ?: return emptyList()
         val pkgs = b.getStringArray(ExtensionsApi.WIN_PACKAGES) ?: return emptyList()
@@ -227,22 +251,27 @@ object ExternalAppsDriver : CursorController.Listener {
     }
 
     /**
-     * Porta il focus di input sullo schermo esterno riportando in primo piano
-     * la finestra più in alto (o il desktop). Ritorna true se ha dovuto farlo.
+     * Porta il focus di input sullo schermo esterno riportando in primo piano la finestra più in
+     * alto (o il desktop). [done] riceve true se ha dovuto farlo. Le finestre si chiedono al plugin
+     * fuori dal thread principale (vedi fieldExecutor), il resto torna sul thread principale.
      */
-    private fun ensureExternalFocus(force: Boolean): Boolean {
-        val ctx = app ?: return false
-        val id = cursor.displayId ?: return false
-        val windows = externalWindows()
-        if (!force && windows.any { it.focused }) return false
-        val topPackage = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.packageName
-        if (!topPackage.isNullOrEmpty() && topPackage != ctx.packageName) {
-            AppLauncher.bringToFront(ctx, topPackage, id)
-        } else {
-            DesktopActivity.start(ctx, id)
+    private fun ensureExternalFocus(force: Boolean, done: (Boolean) -> Unit) {
+        val ctx = app ?: return done(false)
+        val id = cursor.displayId ?: return done(false)
+        windowsExecutor.execute {
+            val windows = runCatching { externalWindows() }.getOrDefault(emptyList())
+            handler.post {
+                if (!force && windows.any { it.focused }) return@post done(false)
+                val topPackage = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.packageName
+                if (!topPackage.isNullOrEmpty() && topPackage != ctx.packageName) {
+                    AppLauncher.bringToFront(ctx, topPackage, id)
+                } else {
+                    DesktopActivity.start(ctx, id)
+                }
+                DesktopSession.externalFocusLost = false
+                done(true)
+            }
         }
-        DesktopSession.externalFocusLost = false
-        return true
     }
 
     // ---------------------------------------------------------------- Cursore e taskbar
