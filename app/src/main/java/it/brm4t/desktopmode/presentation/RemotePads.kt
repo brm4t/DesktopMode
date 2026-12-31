@@ -116,6 +116,8 @@ internal class RemotePads(
      * [deadzone], anche 0 (WeYou: levette TMR senza deriva, scelta dell'utente).
      */
     private val deviceFlat: Boolean = true,
+    /** Tasto di un controller fisico come va letto (WeYou: A↔B e X↔Y scambiati per i pad scelti "per nome"). */
+    private val keyMap: (InputDevice?, Int) -> Int = { _, code -> code },
 ) {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -196,7 +198,7 @@ internal class RemotePads(
 
     fun key(e: KeyEvent): Boolean {
         val slot = slotOf(e.device) ?: return true
-        return button(deviceSource(e, slot), e.keyCode, e.action == KeyEvent.ACTION_DOWN, e.repeatCount)
+        return button(deviceSource(e, slot), keyMap(e.device, e.keyCode), e.action == KeyEvent.ACTION_DOWN, e.repeatCount)
     }
 
     fun motion(e: MotionEvent) {

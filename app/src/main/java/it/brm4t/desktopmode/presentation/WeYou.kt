@@ -560,8 +560,37 @@ class WeYouState(context: Context) : InternalGame {
     private fun sendMotion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
         if (!running) return
         val s = service ?: return
+        gyroDiag(t, gx, gy, gz, ax, ay, az)
         // oneway: non blocca, niente coda sull'executor (arrivano ~100 volte al secondo).
         runCatching { s.motion(t, gx, gy, gz, ax, ay, az) }
+    }
+
+    // TEMPORANEO (FDC-Gyro): angoli integrati e frequenza, per verificare scala e assi del giroscopio.
+    private var diagLast = 0L
+    private var diagLog = 0L
+    private var diagN = 0
+    private val diagAngle = FloatArray(3)
+
+    private fun gyroDiag(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
+        if (diagLast != 0L) {
+            val dt = (t - diagLast) / 1e9f
+            if (dt in 0f..0.5f) {
+                diagAngle[0] += Math.toDegrees(gx.toDouble()).toFloat() * dt
+                diagAngle[1] += Math.toDegrees(gy.toDouble()).toFloat() * dt
+                diagAngle[2] += Math.toDegrees(gz.toDouble()).toFloat() * dt
+            }
+        }
+        diagLast = t
+        diagN++
+        if (t - diagLog >= 500_000_000L) {
+            Log.i(
+                "FDC-Gyro",
+                "src=${WeYouControls.gyroSource} hz=${diagN * 2} gyro(rad/s)=%.2f %.2f %.2f acc(g)=%.2f %.2f %.2f angoli(°)=%.0f %.0f %.0f"
+                    .format(gx, gy, gz, ax, ay, az, diagAngle[0], diagAngle[1], diagAngle[2]),
+            )
+            diagLog = t
+            diagN = 0
+        }
     }
 
     // --- Controller (GamepadInput) → GamePad / Pro Controller
@@ -654,7 +683,8 @@ class WeYouState(context: Context) : InternalGame {
             },
         )
         override fun startMenu() = openStartMenu()
-    }, slotFor = { WeYouControls.playerOf(it) }, deadzone = { WeYouControls.deadzone }, deviceFlat = false)
+    }, slotFor = { WeYouControls.playerOf(it) }, deadzone = { WeYouControls.deadzone }, deviceFlat = false,
+        keyMap = WeYouControls::faceKey)
 
     /** Cursore della plancia che mostra la finestra (sul telefono non è quello dei monitor). Lo mette la finestra. */
     var cursor: it.brm4t.desktopmode.desktop.CursorController = it.brm4t.desktopmode.desktop.DesktopSession.cursor
@@ -1102,6 +1132,27 @@ private fun WeYouGamePad(state: WeYouState, onTouchpad: () -> Unit) {
         GamePadButton(label, color, modifier, fontSize = size, onRelease = { pads.phoneKey(code, false) }) { pads.phoneKey(code, true) }
     }
 
+    if (controllerHere) {
+        // Solo lo schermo del GamePad, a tutta altezza in 16:9 (niente barra sopra). Il telefono è più
+        // largo di 16:9: i tre tasti stanno nella banda che avanza a sinistra.
+        Row(
+            Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                Modifier.weight(1f).fillMaxHeight().padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            ) {
+                GameSmallButton("Touchpad", Modifier.fillMaxWidth().height(44.dp), onClick = onTouchpad)
+                GameSmallButton(if (state.swapped) "⇄ Scambiate" else "⇄ Scambia", Modifier.fillMaxWidth().height(44.dp)) { state.toggleSwap() }
+                GameSmallButton(if (confirmClose) "Ancora per chiudere" else "✕ Chiudi", Modifier.fillMaxWidth().height(44.dp)) {
+                    if (confirmClose) state.closeGame() else confirmClose = true
+                }
+            }
+            PadScreen(state, fullHeight = true)
+        }
+        return
+    }
     Column(
         Modifier.fillMaxSize().background(Color(0xFF0B0D14)).safeDrawingPadding().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1113,9 +1164,7 @@ private fun WeYouGamePad(state: WeYouState, onTouchpad: () -> Unit) {
                 if (confirmClose) state.closeGame() else confirmClose = true
             }
         }
-        if (controllerHere) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { PadScreen(state) }
-        } else {
+        run {
             // Tasti col nome e la posizione del GamePad (A a destra, B in basso…); a RemotePads arrivano
             // come i tasti Xbox nella stessa posizione (A Xbox = in basso = B Wii U).
             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1187,9 +1236,12 @@ private fun WeYouGamePad(state: WeYouState, onTouchpad: () -> Unit) {
 private fun phoneHasController(): Boolean =
     PadDevices.connected().any { d -> !PadDevices.isExternal(android.view.InputDevice.getDevice(d.id)) }
 
-/** Schermo del GamePad (854×480): SurfaceView, tocco = touchscreen del GamePad. */
+/**
+ * Schermo del GamePad (854×480): SurfaceView, tocco = touchscreen del GamePad. [fullHeight] = alto
+ * quanto lo spazio e largo di conseguenza (in una riga col resto accanto), senza angoli arrotondati.
+ */
 @Composable
-private fun PadScreen(state: WeYouState) {
+private fun PadScreen(state: WeYouState, fullHeight: Boolean = false) {
     AndroidView(
         factory = { ctx ->
             SurfaceView(ctx).apply {
@@ -1206,9 +1258,13 @@ private fun PadScreen(state: WeYouState) {
                 })
             }
         },
-        modifier = Modifier
-            .aspectRatio(WeYouApi.PAD_WIDTH.toFloat() / WeYouApi.PAD_HEIGHT)
-            .clip(RoundedCornerShape(6.dp))
+        modifier = (
+            if (fullHeight) {
+                Modifier.fillMaxHeight().aspectRatio(WeYouApi.PAD_WIDTH.toFloat() / WeYouApi.PAD_HEIGHT, matchHeightConstraintsFirst = true)
+            } else {
+                Modifier.aspectRatio(WeYouApi.PAD_WIDTH.toFloat() / WeYouApi.PAD_HEIGHT).clip(RoundedCornerShape(6.dp))
+            }
+            )
             .pointerInput(state) {
                 awaitPointerEventScope {
                     while (true) {

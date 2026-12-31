@@ -229,8 +229,11 @@ internal fun LandscapeFullscreenEffect(landscape: Boolean = true) {
             DesktopSession.padOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
+        // Anche per MainActivity, che rifà le barre quando abbassa o rialza la luminosità.
+        SystemBars.padFullscreen = true
         activity?.window?.let { SystemBars.apply(it, hideStatus = true) }
         onDispose {
+            SystemBars.padFullscreen = false
             if (landscape) {
                 DesktopSession.padOrientation = null
                 // Mirroring: telefono libero; altrimenti l'orientamento delle impostazioni.

@@ -64,9 +64,14 @@ enum class PadControl(val label: String, val flag: Int) {
 object WeYouControls {
     private const val PREFS = "weyou_controls"
 
-    /** false = tasti per posizione come sul GamePad (in basso = B), true = per nome come sul pad Xbox (A = A). */
-    var byName by mutableStateOf(false)
+    /**
+     * Disposizione A/B/X/Y per controller (descriptor): false = per posizione come sul GamePad (il tasto
+     * in basso fa B), true = per nome come sul pad Xbox (il tasto in basso fa A). Senza scelta vale
+     * [defaultByName] (la vecchia impostazione unica per tutti).
+     */
+    var faceByName by mutableStateOf<Map<String, Boolean>>(emptyMap())
         private set
+    private var defaultByName = false
     var deadzone by mutableStateOf(0.15f)
         private set
     var invertLeftY by mutableStateOf(false)
@@ -105,7 +110,8 @@ object WeYouControls {
         loaded = true
         appContext = context.applicationContext
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        byName = p.getBoolean("by_name", false)
+        defaultByName = p.getBoolean("by_name", false)
+        faceByName = readMap(p.getString("face_by_name", null)).mapValues { it.value != 0 }
         deadzone = p.getFloat("deadzone", 0.15f)
         invertLeftY = p.getBoolean("invert_left_y", false)
         invertRightY = p.getBoolean("invert_right_y", false)
@@ -128,7 +134,7 @@ object WeYouControls {
     private fun save() {
         val ctx = appContext ?: return
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean("by_name", byName)
+            .putString("face_by_name", JSONObject(faceByName.mapValues { if (it.value) 1 else 0 }).toString())
             .putFloat("deadzone", deadzone)
             .putBoolean("invert_left_y", invertLeftY)
             .putBoolean("invert_right_y", invertRightY)
@@ -141,7 +147,25 @@ object WeYouControls {
             .apply()
     }
 
-    fun changeByName(v: Boolean) { byName = v; save() }
+    /** Il controller [descriptor] ha A/B/X/Y per nome (il tasto in basso fa A). */
+    fun byNameOf(descriptor: String?): Boolean = descriptor?.let { faceByName[it] } ?: defaultByName
+
+    fun setByName(descriptor: String, v: Boolean) { faceByName = faceByName + (descriptor to v); save() }
+
+    /**
+     * Tasto di un controller fisico letto con la sua disposizione: per nome si scambiano A↔B e X↔Y,
+     * così il tasto A del pad (in basso) arriva come quello a destra, che per posizione è A del GamePad.
+     */
+    fun faceKey(d: InputDevice?, code: Int): Int {
+        if (!byNameOf(d?.descriptor)) return code
+        return when (code) {
+            KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
+            KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
+            KeyEvent.KEYCODE_BUTTON_X -> KeyEvent.KEYCODE_BUTTON_Y
+            KeyEvent.KEYCODE_BUTTON_Y -> KeyEvent.KEYCODE_BUTTON_X
+            else -> code
+        }
+    }
     fun changeDeadzone(v: Float) { deadzone = v.coerceIn(0f, 0.30f); save() }
     fun changeInvertLeftY(v: Boolean) { invertLeftY = v; save() }
     fun changeInvertRightY(v: Boolean) { invertRightY = v; save() }
@@ -165,11 +189,12 @@ object WeYouControls {
     fun buttonFor(c: PadControl): Int = padOverrides[c] ?: defaultButton(c)
 
     private fun defaultButton(c: PadControl): Int = when (c) {
-        // Per posizione: il tasto in basso del pad Xbox è B sul GamePad, quello a destra A…
-        PadControl.A -> if (byName) WeYouApi.BTN_A else WeYouApi.BTN_B
-        PadControl.B -> if (byName) WeYouApi.BTN_B else WeYouApi.BTN_A
-        PadControl.X -> if (byName) WeYouApi.BTN_X else WeYouApi.BTN_Y
-        PadControl.Y -> if (byName) WeYouApi.BTN_Y else WeYouApi.BTN_X
+        // Per posizione: il tasto in basso del pad Xbox è B sul GamePad, quello a destra A… I pad scelti
+        // "per nome" arrivano già con A↔B e X↔Y scambiati (faceKey).
+        PadControl.A -> WeYouApi.BTN_B
+        PadControl.B -> WeYouApi.BTN_A
+        PadControl.X -> WeYouApi.BTN_Y
+        PadControl.Y -> WeYouApi.BTN_X
         PadControl.LB -> WeYouApi.BTN_L
         PadControl.RB -> WeYouApi.BTN_R
         PadControl.LT -> WeYouApi.BTN_ZL
@@ -275,21 +300,30 @@ fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
         if (devices.isEmpty()) Hint("Nessun controller collegato.")
         for (d in devices) {
             val p = c.playerOf(InputDevice.getDevice(d.id))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(d.name, color = Color(0xFFDDE1EA), fontSize = 14.sp, modifier = Modifier.weight(1f))
-                // Clic = giocatore successivo: 1 (GamePad), 2, 3, 4 (Pro Controller), non usato.
-                PanelChip(playerLabel(p)) {
-                    val next = when (p) { null -> 0; 3 -> -1; else -> p + 1 }
-                    c.setPlayer(d.descriptor, next)
-                    state.playersChanged()
+            val byName = c.byNameOf(d.descriptor)
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFF1E222C))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(d.name, color = Color(0xFFDDE1EA), fontSize = 14.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Clic = giocatore successivo: 1 (GamePad), 2, 3, 4 (Pro Controller), non usato.
+                    PanelChip(playerLabel(p)) {
+                        val next = when (p) { null -> 0; 3 -> -1; else -> p + 1 }
+                        c.setPlayer(d.descriptor, next)
+                        state.playersChanged()
+                    }
+                    // Disposizione A/B/X/Y di questo controller: clic = l'altra.
+                    PanelChip(if (byName) "A B X Y per nome" else "A B X Y per posizione") {
+                        c.setByName(d.descriptor, !byName)
+                        state.playersChanged()
+                    }
                 }
             }
         }
         Hint("Giocatore 1 = GamePad (tastiera e pad del telefono compresi), 2-4 = Pro Controller: il gioco deve accettarli.")
-
-        Section("Disposizione A/B/X/Y")
-        Toggle("Per posizione, come il GamePad (in basso = B)", !c.byName) { c.changeByName(false) }
-        Toggle("Per nome, come sul pad Xbox (A = A)", c.byName) { c.changeByName(true) }
+        Hint("Per posizione: come sul GamePad, il tasto in basso fa B e quello a destra A. Per nome: ogni tasto fa quello scritto sopra (pad Xbox: A fa A).")
 
         Section("Levette")
         Text("Zona morta: ${(c.deadzone * 100).toInt()}%", color = Color(0xFFDDE1EA), fontSize = 14.sp)

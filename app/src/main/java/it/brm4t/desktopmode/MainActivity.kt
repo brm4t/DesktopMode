@@ -186,6 +186,13 @@ class MainActivity : ComponentActivity() {
                 // Nel lucchetto i controlli spariscono e ricompaiono: luminosità e Hz li seguono.
                 val lockControls = it.brm4t.desktopmode.desktop.PhoneScreenLock.controlsVisible
                 androidx.compose.runtime.LaunchedEffect(lockControls) { if (screenLocked) applyScreenLook() }
+                // Comandi di un gioco a tutto schermo (GamePad di WeYou, pad del browser): barre nascoste
+                // anche sulla focus sink e niente schermo abbassato (si guarda lo schermo del GamePad).
+                val padFullscreen = it.brm4t.desktopmode.desktop.SystemBars.padFullscreen
+                androidx.compose.runtime.LaunchedEffect(padFullscreen) {
+                    applyScreenLook()
+                    scheduleDim()
+                }
                 // Ruotando il telefono la schermata si assesta con un piccolo rimbalzo.
                 it.brm4t.desktopmode.ui.RotationSettle {
                     if (display != null && !DesktopSession.mirroring) {
@@ -381,13 +388,15 @@ class MainActivity : ComponentActivity() {
                 runCatching { windowManager.updateViewLayout(sink, lp) }
             }
         }
-        // Schermo bloccato: niente barra di stato né barra di navigazione (tutto nero).
-        it.brm4t.desktopmode.desktop.SystemBars.apply(window, hideStatus = screenLocked)
+        // Schermo bloccato: niente barra di stato né barra di navigazione (tutto nero). Lo stesso coi
+        // comandi di un gioco a tutto schermo: prima, abbassandosi lo schermo, le barre tornavano.
+        val hideBars = screenLocked || it.brm4t.desktopmode.desktop.SystemBars.padFullscreen
+        it.brm4t.desktopmode.desktop.SystemBars.apply(window, hideStatus = hideBars)
         if (sink != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             sink.windowInsetsController?.let { c ->
                 c.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 val t = android.view.WindowInsets.Type.systemBars()
-                if (screenLocked) c.hide(t) else c.show(t)
+                if (hideBars) c.hide(t) else c.show(t)
             }
         }
     }
@@ -395,7 +404,9 @@ class MainActivity : ComponentActivity() {
     /** Riparte il conto alla rovescia (solo in modalità trackpad, non in mirroring). */
     private fun scheduleDim() {
         handler.removeCallbacks(dimRunnable)
-        if (isTrackpadMode() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+        if (isTrackpadMode() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !it.brm4t.desktopmode.desktop.SystemBars.padFullscreen
+        ) {
             handler.postDelayed(dimRunnable, DIM_DELAY_MS)
         } else {
             setDimmed(false)
