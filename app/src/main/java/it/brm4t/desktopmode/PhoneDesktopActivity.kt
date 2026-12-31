@@ -177,7 +177,14 @@ class PhoneDesktopActivity : ComponentActivity() {
                                     cursor,
                                     onThreeFingerSwipe = { dir ->
                                         val s = controller.remotePadTarget()
-                                        if (s != null) streamSwipe(s, dir) else controller.threeFingerSwipe(dir)
+                                        val w = controller.weYouPadTarget()?.takeIf { it.running }
+                                        when {
+                                            s != null -> streamSwipe(s, dir)
+                                            // WeYou in partita: ↓ esce dallo schermo intero, ↑ barra in alto (in finestra: schermo intero).
+                                            w != null && dir == ThreeFingerSwipe.DOWN -> w.fullscreen = false
+                                            w != null && dir == ThreeFingerSwipe.UP -> if (w.fullscreen) w.showTopBar() else w.fullscreen = true
+                                            else -> controller.threeFingerSwipe(dir)
+                                        }
                                     },
                                     onClickFeedback = { view.lightTick() },
                                     pinch = controller,

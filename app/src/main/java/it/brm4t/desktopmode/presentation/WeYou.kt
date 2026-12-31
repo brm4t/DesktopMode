@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -534,18 +535,60 @@ class WeYouState(context: Context) : InternalGame {
             }
         }
 
-        // Niente modo Mouse in WeYou (RemotePads senza mouseMode): questi non arrivano.
-        override fun mouseButton(button: Int, down: Boolean) = Unit
-        override fun mouseScroll(dx: Float, dy: Float) = Unit
-        override fun mouseMove(d: Offset) = Unit
-        override fun nextPcMonitor() = Unit
+        // Modo Mouse (Start tenuto 1 s, come Sunflower): il controller muove il NOSTRO cursore, per
+        // uscire dallo schermo intero, usare la barra in alto o le altre finestre senza mouse.
+        override fun mouseButton(button: Int, down: Boolean) {
+            when (button) {
+                RemoteStreamApi.BUTTON_LEFT -> if (down) cursor.beginDrag() else cursor.endDrag()
+                RemoteStreamApi.BUTTON_RIGHT -> if (!down) cursor.secondaryClick()
+            }
+        }
+        override fun mouseScroll(dx: Float, dy: Float) {
+            cursor.beginScroll()
+            cursor.scrollBy(Offset(-dx * SCROLL_PX, dy * SCROLL_PX))
+            cursor.endScroll()
+        }
+        override fun mouseMove(d: Offset) = cursor.moveBy(d)
+        // LB in modo Mouse: la barra in alto (qui non ci sono monitor del PC da cambiare).
+        override fun nextPcMonitor() = showTopBar()
         override fun toggleFullscreen() {
             fullscreen = !fullscreen
         }
         override fun pcKey(code: Int, down: Boolean) = Unit
-        override fun hint(text: String) = showHint(text)
-        override fun startMenu() = Unit
-    }, mouseMode = false, slotFor = { WeYouControls.playerOf(it) }, deadzone = { WeYouControls.deadzone })
+        override fun hint(text: String) = showHint(
+            when {
+                text.startsWith("Controller in modo Mouse") ->
+                    "Controller in modo Mouse: levetta destra = cursore, A = clic, B = clic destro, LB = barra in alto, Start = schermo intero · Start tenuto per tornare al gioco"
+                text.startsWith("Controller in modo Gioco") -> "Controller al gioco · Start tenuto per il modo Mouse"
+                else -> text
+            },
+        )
+        override fun startMenu() = openStartMenu()
+    }, slotFor = { WeYouControls.playerOf(it) }, deadzone = { WeYouControls.deadzone })
+
+    /** Cursore della plancia che mostra la finestra (sul telefono non è quello dei monitor). Lo mette la finestra. */
+    var cursor: it.brm4t.desktopmode.desktop.CursorController = it.brm4t.desktopmode.desktop.DesktopSession.cursor
+
+    /** Apre/chiude il menu Start della plancia della finestra (View tenuto in modo Mouse). Lo mette la finestra. */
+    var openStartMenu: () -> Unit = {}
+
+    /** Barra in alto a schermo intero (cursore sul bordo, LB in modo Mouse, tre dita ↑ sul telefono). */
+    var topBar by mutableStateOf(false)
+        private set
+
+    fun showTopBar() {
+        topBar = true
+        main.removeCallbacks(hideTopBar)
+        main.postDelayed(hideTopBar, TOP_BAR_MS)
+    }
+
+    /** Il cursore è sulla barra: resta finché non se ne va. */
+    fun holdTopBar(on: Boolean) {
+        main.removeCallbacks(hideTopBar)
+        if (on) topBar = true else main.postDelayed(hideTopBar, TOP_BAR_LEAVE_MS)
+    }
+
+    private val hideTopBar = Runnable { topBar = false }
 
     fun padKey(e: KeyEvent): Boolean = pads.key(e)
 
@@ -671,15 +714,24 @@ class WeYouState(context: Context) : InternalGame {
         private const val TAG = "WeYou"
         private const val HINT_MS = 5_000L
         private const val TRIGGER_ON = 100
+        /** Rotella del modo Mouse: pixel per scatto. */
+        private const val SCROLL_PX = 40f
+        private const val TOP_BAR_MS = 5_000L
+        private const val TOP_BAR_LEAVE_MS = 1_200L
     }
 }
 
 // ---------------------------------------------------------------- Finestra sul monitor
 
 @Composable
-fun WeYouApp(window: InternalWindow, controller: PresentationController) {
+fun WeYouApp(window: InternalWindow, controller: PresentationController, cursor: it.brm4t.desktopmode.desktop.CursorController) {
     val state = window.state as? WeYouState ?: return
     val context = LocalContext.current
+    // Cursore di questa plancia (sul telefono non è quello dei monitor): lo muove il modo Mouse.
+    SideEffect {
+        state.cursor = cursor
+        state.openStartMenu = { controller.toggleWindows(controller.screenOf(window)) }
+    }
     LaunchedEffect(state.current, state.phase) {
         window.title = state.current?.takeIf { state.phase != WeYouState.Phase.LIBRARY }?.let { "WeYou – ${it.name}" } ?: "WeYou"
     }
@@ -798,6 +850,7 @@ private fun WeYouScreen(state: WeYouState) {
                     modifier = Modifier.padding(30.dp),
                 )
             }
+            if (state.immersive) WeYouTopBar(state, Modifier.align(Alignment.TopCenter))
             state.keyboardText?.let { t ->
                 Column(
                     Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xEE1A1D25)).padding(18.dp),
@@ -806,6 +859,47 @@ private fun WeYouScreen(state: WeYouState) {
                     Text("Il gioco chiede un testo: scrivi con la tastiera, Invio per confermare", color = Color(0xFFB8BCC8), fontSize = 13.sp)
                     Text(t.ifEmpty { " " } + "▏", color = Color.White, fontSize = 22.sp)
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Barra a schermo intero: compare col cursore sul bordo in alto (come Sunflower), con LB in modo
+ * Mouse o con tre dita ↑ sul desktop del telefono. Resta finché il cursore ci sta sopra.
+ */
+@Composable
+private fun WeYouTopBar(state: WeYouState, modifier: Modifier) {
+    Box(
+        modifier.fillMaxWidth().pointerInput(state) {
+            awaitPointerEventScope {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    when (ev.type) {
+                        androidx.compose.ui.input.pointer.PointerEventType.Enter,
+                        androidx.compose.ui.input.pointer.PointerEventType.Move -> state.holdTopBar(true)
+                        androidx.compose.ui.input.pointer.PointerEventType.Exit -> state.holdTopBar(false)
+                    }
+                }
+            }
+        },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        if (!state.topBar) {
+            // Striscia invisibile sul bordo: avvicinandosi col cursore la barra compare.
+            Box(Modifier.fillMaxWidth().height(14.dp))
+        } else {
+            Row(
+                Modifier.padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xE61A1D25))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
+                WeYouChip("❒ In finestra (F11)") { state.fullscreen = false }
+                WeYouChip("⇄ Scambia") { state.toggleSwap() }
+                WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
+                WeYouChip("✕ Chiudi gioco") { state.closeGame() }
             }
         }
     }
