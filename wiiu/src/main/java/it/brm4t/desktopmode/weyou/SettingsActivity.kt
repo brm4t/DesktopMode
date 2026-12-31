@@ -46,6 +46,11 @@ class SettingsActivity : Activity() {
         render()
     }
 
+    override fun onPause() {
+        super.onPause()
+        NativeSettings.saveSettings()
+    }
+
     private fun render() {
         list.removeAllViews()
         text("WeYou", 26f, bold = true)
@@ -57,6 +62,7 @@ class SettingsActivity : Activity() {
         for (p in paths) {
             row(Uri.decode(p).substringAfterLast(':').ifEmpty { p }, "Togli") {
                 NativeSettings.removeGamesPath(p)
+                NativeSettings.saveSettings()
                 runCatching {
                     contentResolver.releasePersistableUriPermission(Uri.parse(p), Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
@@ -102,6 +108,9 @@ class SettingsActivity : Activity() {
                 // Come il port (DocumentFile.fromTreeUri(...).uri): l'uri del documento radice dell'albero.
                 val doc = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri)).toString()
                 if (doc !in NativeSettings.getGamesPaths()) NativeSettings.addGamesPath(doc)
+                // Cemu tiene le impostazioni in memoria: senza salvare, la cartella si perde alla
+                // chiusura del processo (succede a ogni fine partita).
+                NativeSettings.saveSettings()
                 EmulatorService.gamesChanged()
             }
             REQ_KEYS -> {

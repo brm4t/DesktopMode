@@ -228,6 +228,7 @@ class EmulatorService : Service() {
 
     private fun launch(path: String, tv: Surface, width: Int, height: Int) {
         setState(WeYouApi.STATE_LOADING, "Caricamento…")
+        Log.i("FDC-WeYou", "launch $path ${width}x$height")
         try {
             NativeEmulation.setSurfaceSize(width, height, true)
             NativeEmulation.setSurface(tv, true)
@@ -252,6 +253,7 @@ class EmulatorService : Service() {
                 applyPad(s, w, h)
             }
             NativeEmulation.launchTitle()
+            Log.i("FDC-WeYou", "launchTitle fatto")
             setState(WeYouApi.STATE_RUNNING, null)
         } catch (t: Throwable) {
             Log.e(TAG, "Avvio non riuscito", t)
@@ -297,6 +299,7 @@ class EmulatorService : Service() {
     // --- Surface (sul worker, come i callback delle SurfaceView del port)
 
     private fun applyTv(surface: Surface?, width: Int, height: Int) {
+        Log.i("FDC-WeYou", "applyTv ${surface != null} ${width}x$height tvSet=$tvSet tvLost=$tvLost renderer=$rendererReady")
         if (!launched) return
         if (surface == null) {
             if (!tvSet) return
@@ -380,9 +383,11 @@ class EmulatorService : Service() {
 
     /** Fine partita: il processo termina (Cemu non si rimette a zero), dopo aver salvato le impostazioni. */
     private fun quitProcessSoon() {
+        Log.i("FDC-WeYou", "quitProcessSoon", Throwable())
         if (quitting) return
         quitting = true
         runCatching { NativeInput.saveInputs() }
+        runCatching { NativeSettings.saveSettings() }
         main.postDelayed({
             runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
             exitProcess(0)

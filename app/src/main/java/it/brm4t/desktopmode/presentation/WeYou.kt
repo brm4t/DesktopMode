@@ -147,6 +147,12 @@ class WeYouState(context: Context) : InternalGame {
     val running get() = phase == Phase.RUNNING
     val immersive get() = running && fullscreen
 
+    /**
+     * SurfaceView (schermo intero) o TextureView (finestra) per la TV. Decisa già dal caricamento:
+     * cambiare vista mentre Cemu prepara il disegno lo fa chiudere.
+     */
+    val tvOnSurfaceView get() = fullscreen && phase != Phase.LIBRARY && phase != Phase.ERROR
+
     private var service: IWeYou? = null
 
     /** start() già chiamato nel processo del plugin collegato (Cemu: una partita per processo). */
@@ -372,8 +378,13 @@ class WeYouState(context: Context) : InternalGame {
     // --- Surface della TV (finestra sul monitor)
 
     fun surfaceReady(s: Surface, width: Int, height: Int, owner: Any) {
-        // La vista nuova può arrivare prima che la vecchia se ne vada (schermo intero ↔ finestra).
-        if (surfaceOwner != null && surfaceOwner !== owner) releaseSurface()
+        // La vista nuova può arrivare prima che la vecchia se ne vada (schermo intero ↔ finestra):
+        // Cemu deve lasciare la Surface vecchia PRIMA che la liberiamo, sennò Vulkan disegna su una
+        // Surface morta e l'emulatore si chiude (successo al primo avvio, 31/12).
+        if (surfaceOwner != null && surfaceOwner !== owner) {
+            if (started) runCatching { service?.tvSurface(null, 0, 0) }
+            releaseSurface()
+        }
         surface = s
         surfaceOwner = owner
         surfaceW = width
@@ -755,7 +766,7 @@ private fun WeYouScreen(state: WeYouState) {
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
             if (state.phase != WeYouState.Phase.ERROR) {
                 Box(Modifier.aspectRatio(16f / 9f)) {
-                    key(state.immersive) { WeYouSurface(surfaceView = state.immersive, state = state) }
+                    key(state.tvOnSurfaceView) { WeYouSurface(surfaceView = state.tvOnSurfaceView, state = state) }
                 }
             }
             if (state.phase != WeYouState.Phase.RUNNING) {
