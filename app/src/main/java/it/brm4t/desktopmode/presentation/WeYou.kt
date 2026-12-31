@@ -159,6 +159,8 @@ class WeYouState(context: Context) : InternalGame {
     fun openControls() {
         devicesTick++
         controlsOpen = true
+        // Anche per ritrovare un controller collegato dopo l'avvio.
+        gyroChanged()
     }
 
     fun closeControls() {
@@ -170,6 +172,7 @@ class WeYouState(context: Context) : InternalGame {
     fun playersChanged() {
         pads.allGone()
         devicesTick++
+        gyroChanged()
     }
 
     val running get() = phase == Phase.RUNNING
@@ -245,6 +248,7 @@ class WeYouState(context: Context) : InternalGame {
                     WeYouApi.STATE_RUNNING -> {
                         pending = null
                         phase = Phase.RUNNING
+                        gyroChanged()
                         message = null
                         swapped = false
                         showHint("F11 = schermo intero sì/no · Tab = scambia TV e GamePad · Ctrl+Esc = menu Start")
@@ -372,6 +376,7 @@ class WeYouState(context: Context) : InternalGame {
     /** Chiude il gioco e torna all'elenco (il processo del plugin si riavvia per la prossima partita). */
     fun closeGame() {
         pending = null
+        stopControllerGyro()
         if (started) call { it.stop() }
         pads.allGone()
         releaseKeys()
@@ -467,6 +472,77 @@ class WeYouState(context: Context) : InternalGame {
         call { it.touch(down, px, py) }
     }
 
+    // --- Giroscopio del controller del giocatore 1 (Pro Controller, DualSense…)
+
+    /** Nome del controller da cui arrivano i sensori (null = nessuno), per il pannello. */
+    var gyroControllerName by mutableStateOf<String?>(null)
+        private set
+
+    private var padSensors: Pair<android.hardware.SensorManager, android.hardware.SensorEventListener>? = null
+
+    /** Fonte del giroscopio, giocatori o controller cambiati: si riaggancia ai sensori giusti. */
+    fun gyroChanged() {
+        stopControllerGyro()
+        if (!running || WeYouControls.gyroSource != WeYouControls.GYRO_CONTROLLER) {
+            gyroControllerName = controllerWithGyro()?.name
+            return
+        }
+        startControllerGyro()
+    }
+
+    /** Primo controller del giocatore 1 che ha giroscopio e accelerometro (i sensori dei controller: Android 12). */
+    private fun controllerWithGyro(): android.view.InputDevice? {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return null
+        return PadDevices.connected().mapNotNull { android.view.InputDevice.getDevice(it.id) }.firstOrNull { d ->
+            WeYouControls.playerOf(d) == 0 &&
+                d.sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE) != null &&
+                d.sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) != null
+        }
+    }
+
+    private fun startControllerGyro() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+        val d = controllerWithGyro()
+        gyroControllerName = d?.name
+        if (d == null) return
+        val sm = d.sensorManager
+        val gyro = sm.getDefaultSensor(android.hardware.Sensor.TYPE_GYROSCOPE) ?: return
+        val accel = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+        val g = FloatArray(3)
+        val a = FloatArray(3)
+        var haveG = false
+        var haveA = false
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(e: android.hardware.SensorEvent) {
+                if (e.sensor.type == android.hardware.Sensor.TYPE_GYROSCOPE) {
+                    e.values.copyInto(g, 0, 0, 3)
+                    haveG = true
+                } else {
+                    e.values.copyInto(a, 0, 0, 3)
+                    haveA = true
+                }
+                if (haveG && haveA) {
+                    haveG = false
+                    haveA = false
+                    // Assi del controller come li dà Android (tenuto in mano come un pad), accelerometro in g
+                    // come per il telefono.
+                    val k = android.hardware.SensorManager.GRAVITY_EARTH
+                    sendMotion(e.timestamp, g[0], g[1], g[2], a[0] / k, a[1] / k, a[2] / k)
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+        sm.registerListener(listener, gyro, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        sm.registerListener(listener, accel, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        padSensors = sm to listener
+    }
+
+    private fun stopControllerGyro() {
+        padSensors?.let { (sm, l) -> runCatching { sm.unregisterListener(l) } }
+        padSensors = null
+    }
+
     /** Clic/tocco sull'immagine della TV, in pixel della sua Surface. */
     fun tvTouch(down: Boolean, x: Float, y: Float) {
         if (!running) return
@@ -475,8 +551,14 @@ class WeYouState(context: Context) : InternalGame {
         call { it.touchTv(down, px, py) }
     }
 
+    /** Giroscopio del telefono (schermo del GamePad aperto): solo se è la fonte scelta. */
     fun motion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
-        if (!running || !WeYouControls.gyro) return
+        if (WeYouControls.gyroSource != WeYouControls.GYRO_PHONE) return
+        sendMotion(t, gx, gy, gz, ax, ay, az)
+    }
+
+    private fun sendMotion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
+        if (!running) return
         val s = service ?: return
         // oneway: non blocca, niente coda sull'executor (arrivano ~100 volte al secondo).
         runCatching { s.motion(t, gx, gy, gz, ax, ay, az) }

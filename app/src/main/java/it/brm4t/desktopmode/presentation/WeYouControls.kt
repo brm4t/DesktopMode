@@ -73,8 +73,13 @@ object WeYouControls {
         private set
     var invertRightY by mutableStateOf(false)
         private set
-    var gyro by mutableStateOf(true)
+    /** Sensori del GamePad: GYRO_OFF, GYRO_PHONE (con lo schermo del GamePad aperto sul telefono) o GYRO_CONTROLLER. */
+    var gyroSource by mutableStateOf(GYRO_PHONE)
         private set
+
+    const val GYRO_OFF = 0
+    const val GYRO_PHONE = 1
+    const val GYRO_CONTROLLER = 2
     var phoneRumble by mutableStateOf(true)
         private set
     var padRumble by mutableStateOf(true)
@@ -104,7 +109,8 @@ object WeYouControls {
         deadzone = p.getFloat("deadzone", 0.15f)
         invertLeftY = p.getBoolean("invert_left_y", false)
         invertRightY = p.getBoolean("invert_right_y", false)
-        gyro = p.getBoolean("gyro", true)
+        // Prima era un interruttore ("gyro"): spento = GYRO_OFF.
+        gyroSource = p.getInt("gyro_source", if (p.getBoolean("gyro", true)) GYRO_PHONE else GYRO_OFF)
         phoneRumble = p.getBoolean("phone_rumble", true)
         padRumble = p.getBoolean("pad_rumble", true)
         padOverrides = readMap(p.getString("pad_overrides", null)).mapNotNull { (k, v) ->
@@ -126,7 +132,7 @@ object WeYouControls {
             .putFloat("deadzone", deadzone)
             .putBoolean("invert_left_y", invertLeftY)
             .putBoolean("invert_right_y", invertRightY)
-            .putBoolean("gyro", gyro)
+            .putInt("gyro_source", gyroSource)
             .putBoolean("phone_rumble", phoneRumble)
             .putBoolean("pad_rumble", padRumble)
             .putString("pad_overrides", JSONObject(padOverrides.mapKeys { it.key.name }).toString())
@@ -139,7 +145,7 @@ object WeYouControls {
     fun changeDeadzone(v: Float) { deadzone = v.coerceIn(0f, 0.30f); save() }
     fun changeInvertLeftY(v: Boolean) { invertLeftY = v; save() }
     fun changeInvertRightY(v: Boolean) { invertRightY = v; save() }
-    fun changeGyro(v: Boolean) { gyro = v; save() }
+    fun changeGyroSource(v: Int) { gyroSource = v; save() }
     fun changePhoneRumble(v: Boolean) { phoneRumble = v; save() }
     fun changePadRumble(v: Boolean) { padRumble = v; save() }
 
@@ -329,7 +335,20 @@ fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
         }
 
         Section("Giroscopio e vibrazione")
-        Toggle("Giroscopio del telefono (GamePad)", c.gyro) { c.changeGyro(!c.gyro) }
+        Text("Giroscopio e accelerometro del GamePad:", color = Color(0xFFDDE1EA), fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PanelChip("Spento", selected = c.gyroSource == WeYouControls.GYRO_OFF) { c.changeGyroSource(WeYouControls.GYRO_OFF); state.gyroChanged() }
+            PanelChip("Telefono", selected = c.gyroSource == WeYouControls.GYRO_PHONE) { c.changeGyroSource(WeYouControls.GYRO_PHONE); state.gyroChanged() }
+            PanelChip("Controller", selected = c.gyroSource == WeYouControls.GYRO_CONTROLLER) { c.changeGyroSource(WeYouControls.GYRO_CONTROLLER); state.gyroChanged() }
+        }
+        Hint(
+            when (c.gyroSource) {
+                WeYouControls.GYRO_PHONE -> "Inclinare il telefono con lo schermo del GamePad aperto (🎮)."
+                WeYouControls.GYRO_CONTROLLER -> state.gyroControllerName?.let { name -> "Sensori di: $name" }
+                    ?: "Nessun controller del giocatore 1 con giroscopio (Pro Controller e DualSense di solito li hanno)."
+                else -> "Niente sensori al gioco."
+            },
+        )
         Toggle("Vibrazione del telefono", c.phoneRumble) { c.changePhoneRumble(!c.phoneRumble) }
         Toggle("Vibrazione dei controller", c.padRumble) { c.changePadRumble(!c.padRumble) }
     }

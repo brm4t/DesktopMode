@@ -99,6 +99,32 @@ class SettingsActivity : Activity() {
             render()
         }
 
+        section("Driver GPU")
+        val selected = CustomDrivers.selected()
+        val drivers = CustomDrivers.installed(this)
+        text(
+            "Il driver Turnip (zip per Adreno 7xx, lo stesso dell'app Cemu) evita i crash della GPU che il driver di serie ha in alcuni giochi (Mario Kart 8 a schermo diviso). " +
+                "Vale dalla prossima partita.",
+            14f, dim = true,
+        )
+        row("Driver di sistema" + if (selected == null) "  ✓" else "", if (selected == null) "In uso" else "Usa") {
+            CustomDrivers.select(null)
+            render()
+        }
+        for (d in drivers) {
+            val inUse = selected == d.dir.path
+            row("${d.name} ${d.version}" + if (inUse) "  ✓" else "", if (inUse) "Elimina" else "Usa") {
+                if (inUse) CustomDrivers.delete(d) else CustomDrivers.select(d)
+                render()
+            }
+        }
+        button("Importa driver (zip)…") {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                REQ_DRIVER,
+            )
+        }
+
         section("Sistema")
         text("Su HyperOS conviene permettere l'avvio automatico e togliere le restrizioni della batteria: il desktop avvia il plugin quando apri un gioco.", 14f, dim = true)
         button("Impostazioni dell'app") {
@@ -133,6 +159,14 @@ class SettingsActivity : Activity() {
                     }
                 }.isSuccess
                 Toast.makeText(this, if (ok) "keys.txt importato" else "Non riesco a leggere il file", Toast.LENGTH_SHORT).show()
+            }
+            REQ_DRIVER -> {
+                // Lo zip è piccolo (pochi MB): va bene qui; installato si sceglie subito, è il motivo dell'import.
+                val why = CustomDrivers.install(this, uri)
+                if (why == null) {
+                    CustomDrivers.installed(this).maxByOrNull { it.dir.lastModified() }?.let { CustomDrivers.select(it) }
+                }
+                Toast.makeText(this, why ?: "Driver installato e scelto", Toast.LENGTH_LONG).show()
             }
         }
         render()
@@ -188,5 +222,6 @@ class SettingsActivity : Activity() {
     private companion object {
         const val REQ_FOLDER = 1
         const val REQ_KEYS = 2
+        const val REQ_DRIVER = 3
     }
 }
