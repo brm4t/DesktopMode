@@ -54,7 +54,10 @@ android {
                     "-DENABLE_WAYLAND=OFF",
                     "-DENABLE_HIDAPI=OFF",
                 )
-                targets("CemuAndroid")
+                // Oltre a Cemu servono le librerie "hook" di adrenotools: senza, il driver GPU
+                // personalizzato (Turnip) non si carica ("Failed to load custom driver") e resta quello
+                // di sistema. Sono EXCLUDE_FROM_ALL e non dipendenze di CemuAndroid: vanno chieste a mano.
+                targets("CemuAndroid", "main_hook", "hook_impl", "file_redirect_hook", "gsl_alloc_hook")
             }
         }
     }
