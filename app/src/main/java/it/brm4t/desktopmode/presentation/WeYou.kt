@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -377,10 +378,14 @@ class WeYouState(context: Context) : InternalGame {
             }
         }
 
+        // Arriva anche a ogni testo aggiornato (il plugin rimanda quello che gli scriviamo): la tastiera
+        // del telefono si chiede solo all'apertura della richiesta.
         override fun onKeyboard(text: String?, maxLength: Int) {
             main.post {
+                val opening = keyboardText == null
                 keyboardText = text ?: ""
                 keyboardMax = maxLength
+                if (opening) requestTextInput()
             }
         }
 
@@ -941,6 +946,46 @@ class WeYouState(context: Context) : InternalGame {
         call { it.keyboardText(t) }
     }
 
+    /** Testo tagliato alla lunghezza massima chiesta dal gioco (0 = nessun limite). */
+    private fun clipKeyboard(t: String): String =
+        if (keyboardMax > 0 && t.codePointCount(0, t.length) > keyboardMax) t.substring(0, t.offsetByCodePoints(0, keyboardMax)) else t
+
+    /** Testo scritto dalla riga sullo schermo del GamePad (tastiera del telefono). */
+    fun typeKeyboard(t: String) {
+        if (keyboardText == null) return
+        updateKeyboardText(clipKeyboard(t))
+    }
+
+    /** Invio: il gioco riceve il testo e chiude la sua tastiera. */
+    fun submitKeyboard() {
+        if (keyboardText != null) call { it.keyboardDone() }
+    }
+
+    /**
+     * Il riquadro della tastiera della Wii U come campo di testo: ci scrivono il tasto ⌨ del touchpad,
+     * la tastiera PC integrata e la tastiera del desktop sul telefono, come nei campi delle altre app.
+     */
+    val textTarget: it.brm4t.desktopmode.desktop.TextTarget = object : it.brm4t.desktopmode.desktop.TextTarget {
+        override val text: String get() = keyboardText.orEmpty()
+
+        override fun setText(text: String): Boolean {
+            if (keyboardText == null) return false
+            updateKeyboardText(clipKeyboard(text))
+            return true
+        }
+
+        override fun submit(): Boolean {
+            if (keyboardText == null) return false
+            submitKeyboard()
+            return true
+        }
+
+        override val closeOnSubmit: Boolean get() = true
+    }
+
+    /** Il gioco ha aperto la sua tastiera: apre quella del telefono dove serve. La mette la finestra. */
+    var requestTextInput: () -> Unit = {}
+
     // --- InternalGame: solo per i comandi sul telefono (GamePad)
 
     override var padMove: Offset = Offset.Zero
@@ -991,6 +1036,9 @@ fun WeYouApp(window: InternalWindow, controller: PresentationController, cursor:
     SideEffect {
         state.cursor = cursor
         state.openStartMenu = { controller.toggleWindows(controller.screenOf(window)) }
+        // Tastiera della Wii U sul desktop del telefono: si apre da sola quella del telefono. Col monitor
+        // la riga per scrivere sta sullo schermo del GamePad (e dal touchpad c'è il tasto ⌨).
+        state.requestTextInput = { if (controller.touchMode) controller.requestKeyboard(state.textTarget) }
     }
     LaunchedEffect(state.current, state.phase) {
         window.title = state.current?.takeIf { state.phase != WeYouState.Phase.LIBRARY }?.let { "WeYou – ${it.name}" } ?: "WeYou"
@@ -1275,6 +1323,56 @@ private fun WeYouSurface(surfaceView: Boolean, state: WeYouState) {
  */
 @Composable
 private fun WeYouGamePad(state: WeYouState, onTouchpad: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        WeYouGamePadContent(state, onTouchpad)
+        // Il gioco chiede un testo: riga in alto con la tastiera del telefono (questa schermata copre
+        // tutto, anche il pannello della tastiera del touchpad).
+        if (state.keyboardText != null) WeYouTextBar(state, Modifier.align(Alignment.TopCenter))
+    }
+}
+
+/**
+ * Riga per la tastiera della Wii U sullo schermo del GamePad: si apre da sola la tastiera del telefono,
+ * Invio (o ✓) manda il testo al gioco. Segue anche quello scritto dalla tastiera fisica.
+ */
+@Composable
+private fun WeYouTextBar(state: WeYouState, modifier: Modifier) {
+    val gameText = state.keyboardText.orEmpty()
+    var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(gameText, androidx.compose.ui.text.TextRange(gameText.length))) }
+    LaunchedEffect(gameText) {
+        if (gameText != field.text) field = androidx.compose.ui.text.input.TextFieldValue(gameText, androidx.compose.ui.text.TextRange(gameText.length))
+    }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Row(
+        modifier.fillMaxWidth().safeDrawingPadding().padding(8.dp)
+            .clip(RoundedCornerShape(12.dp)).background(Color(0xF01A1D25))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Il gioco chiede un testo", color = Color(0xFFB8BCC8), fontSize = 13.sp)
+        androidx.compose.foundation.text.BasicTextField(
+            value = field,
+            onValueChange = { v ->
+                field = v
+                if (v.text != gameText) state.typeKeyboard(v.text)
+            },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 18.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { state.submitKeyboard() }),
+            modifier = Modifier.weight(1f).focusRequester(focus)
+                .clip(RoundedCornerShape(8.dp)).background(Color(0xFF262A34))
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+        )
+        WeYouChip("✓ Invio") { state.submitKeyboard() }
+    }
+}
+
+@Composable
+private fun WeYouGamePadContent(state: WeYouState, onTouchpad: () -> Unit) {
     LandscapeFullscreenEffect()
     val context = LocalContext.current
     val pads = state.pads

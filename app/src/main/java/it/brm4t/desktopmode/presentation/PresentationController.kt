@@ -1707,6 +1707,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 requestKeyboard(if (tab.fieldFocused) tab.fieldTarget else FireUrlTarget(tab))
             }
             is AssistantState -> requestKeyboard(AssistantTextTarget(s))
+            // WeYou: scrive nella tastiera della Wii U, se il gioco l'ha aperta.
+            is WeYouState -> if (s.keyboardText != null) requestKeyboard(s.textTarget) else noField()
             else -> noField()
         }
     }
@@ -1718,6 +1720,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
             is FireState -> s.active?.takeIf { it.fieldFocused }?.fieldTarget
             // L'Assistente ha una riga sola: ci si scrive sempre, senza doverci cliccare.
             is AssistantState -> AssistantTextTarget(s)
+            is WeYouState -> s.textTarget.takeIf { s.keyboardText != null }
             // Altre app (Terminale…): il campo su cui si è cliccato, se è ancora quello.
             else -> pendingText?.takeIf { s != null && it !== replyTarget }
         }
