@@ -248,12 +248,7 @@
             android:name=".web.WebShareStopReceiver"
             android:exported="false" />
 
-        <!-- Tasto "Chiudi gioco" della notifica di WeYou in pausa (monitor scollegato) -->
-        <receiver
-            android:name=".presentation.WeYouNotificationReceiver"
-            android:exported="false" />
-
-        <!-- Tasto "Chiudi gioco" della notifica degli altri emulatori a plugin in pausa (FunCenter2) -->
+        <!-- Tasto "Chiudi gioco" della notifica degli emulatori a plugin in pausa (WeYou, FunCenter2; monitor scollegato) -->
         <receiver
             android:name=".presentation.emu.EmuNotificationReceiver"
             android:exported="false" />

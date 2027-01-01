@@ -101,7 +101,6 @@ class InternalWindow(val id: Int, val appId: String, val state: Any?) {
     val immersive: Boolean
         get() = (state as? FireState)?.active?.immersive == true || (state as? MediaState)?.fullscreen == true ||
             (state as? KartGame)?.fullscreen == true || (state as? RemoteStreamState)?.immersive == true ||
-            (state as? WeYouState)?.immersive == true ||
             (state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.immersive == true
 }
 
@@ -372,18 +371,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
     }
 
     /**
-     * WeYou in primo piano con un gioco avviato (senza menu, notifiche o selettore sopra): i
-     * controller vanno all'emulatore (interni = GamePad, esterni = Pro Controller 2-4).
+     * Emulatore a plugin (WeYou, FunCenter2) in primo piano con un gioco avviato (senza menu, notifiche o
+     * selettore sopra): i controller vanno ai giocatori (scelti nel pannello Comandi).
      */
-    fun weYouPadTarget(): WeYouState? {
-        if (switcherWindows != null || panelsOpenOn(activeScreen?.key)) return null
-        // Anche nell'elenco dei giochi mentre il pannello Comandi aspetta un tasto da riassegnare.
-        return (topWindow?.state as? WeYouState)?.takeIf { it.running || it.capture != null }
-    }
-
-    /** Come [weYouPadTarget] per gli altri emulatori a plugin (FunCenter2): i controller vanno ai giocatori. */
     fun emuPadTarget(): it.brm4t.desktopmode.presentation.emu.EmuState<*>? {
         if (switcherWindows != null || panelsOpenOn(activeScreen?.key)) return null
+        // Anche nell'elenco dei giochi mentre il pannello Comandi aspetta un tasto da riassegnare.
         return (topWindow?.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.takeIf { it.running || it.capture != null }
     }
 
@@ -392,8 +385,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         get() {
             if (panelsOpenOn(activeScreen?.key)) return null
             val s = topWindow?.state
-            // WeYou è un "gioco" (comandi sul telefono) solo a partita avviata, non nell'elenco dei giochi.
-            if (s is WeYouState && !s.running) return null
+            // Gli emulatori (WeYou, FunCenter2) sono un "gioco" (comandi sul telefono) solo a partita avviata.
             if (s is it.brm4t.desktopmode.presentation.emu.EmuState<*> && !s.running) return null
             // FireBrowser in modalità gioco: il controller e il pad del telefono vanno alla pagina.
             return s as? InternalGame ?: (s as? FireState)?.active?.takeIf { it.gameMode && it.editingUrl == null }?.gamePad
@@ -987,10 +979,6 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 s.fullscreen = false
                 return true
             }
-            is WeYouState -> if (s.immersive) {
-                s.fullscreen = false
-                return true
-            }
             is it.brm4t.desktopmode.presentation.emu.EmuState<*> -> if (s.immersive) {
                 s.fullscreen = false
                 return true
@@ -1079,13 +1067,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
             if (down && event.repeatCount == 0) stream.fullscreen = !stream.fullscreen
             return true
         }
-        // WeYou in partita: F11 (o Ctrl+Alt+Invio) entra/esce dallo schermo intero, come Sunflower.
-        val weYou = (topWindow?.state as? WeYouState)?.takeIf { it.running }
-        if (weYou != null && fullscreenKey && switcherWindows == null && !panelsOpenOn(activeScreen?.key)) {
-            if (down && event.repeatCount == 0) weYou.fullscreen = !weYou.fullscreen
-            return true
-        }
-        // Idem per gli altri emulatori a plugin (FunCenter2).
+        // Emulatori a plugin (WeYou, FunCenter2) in partita: F11 (o Ctrl+Alt+Invio) entra/esce dallo schermo intero.
         val emu = (topWindow?.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.takeIf { it.running }
         if (emu != null && fullscreenKey && switcherWindows == null && !panelsOpenOn(activeScreen?.key)) {
             if (down && event.repeatCount == 0) emu.fullscreen = !emu.fullscreen
@@ -1225,13 +1207,8 @@ class PresentationController(private val context: Context) : PresentationHost, S
             releaseGameKeys()
             return s.key(event)
         }
-        // WeYou: la tastiera fa da GamePad (o scrive il testo che chiede il gioco).
-        if (s is WeYouState) {
-            releasePageKeys()
-            releaseGameKeys()
-            return s.key(event)
-        }
-        // Gli altri emulatori a plugin (FunCenter2): la tastiera fa da controller del primo giocatore.
+        // Emulatori a plugin: la tastiera fa da controller del primo giocatore (WeYou: o scrive il testo
+        // che chiede il gioco).
         if (s is it.brm4t.desktopmode.presentation.emu.EmuState<*>) {
             releasePageKeys()
             releaseGameKeys()
@@ -1375,8 +1352,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         (w.state as? KartGame)?.close()
         // Gioco dal PC: chiude la connessione e lascia andare il plugin.
         (w.state as? RemoteStreamState)?.close()
-        // WeYou: chiude il gioco (il processo del plugin termina) e il collegamento.
-        (w.state as? WeYouState)?.close()
+        // Emulatori a plugin (WeYou, FunCenter2): chiude il gioco e il collegamento.
         (w.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.close()
         // Mini-app con la festa: chiusa la sua ultima finestra la festa finisce subito (prima gli amici
         // aspettavano il controllo dello stream, 10-15 s). Ricaricare la pagina non passa di qui.

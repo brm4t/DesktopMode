@@ -594,7 +594,6 @@ fun PresentationDesktop(
                 fun reveal() {
                     taskbarVisible = true
                     (top?.state as? RemoteStreamState)?.phoneBar = true
-                    (top?.state as? WeYouState)?.takeIf { it.immersive }?.showTopBar(WeYouState.TOP_BAR_PHONE_MS)
                     (top?.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.takeIf { it.immersive }
                         ?.showTopBar(it.brm4t.desktopmode.presentation.emu.EmuState.TOP_BAR_PHONE_MS)
                 }

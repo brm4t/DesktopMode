@@ -360,8 +360,8 @@ object EnergyRecorder {
 
     /** Fasi di WeYou con l'emulatore al lavoro. */
     private val weyouBusy = setOf(
-        it.brm4t.desktopmode.presentation.WeYouState.Phase.LOADING,
-        it.brm4t.desktopmode.presentation.WeYouState.Phase.RUNNING,
+        it.brm4t.desktopmode.presentation.emu.EmuState.Phase.LOADING,
+        it.brm4t.desktopmode.presentation.emu.EmuState.Phase.RUNNING,
     )
 
     private fun currentTags(ctx: Context): Set<String> {

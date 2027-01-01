@@ -12,7 +12,6 @@ import it.brm4t.desktopmode.presentation.GameButton
 import it.brm4t.desktopmode.presentation.InternalGame
 import it.brm4t.desktopmode.presentation.PresentationController
 import it.brm4t.desktopmode.presentation.RemoteStreamState
-import it.brm4t.desktopmode.presentation.WeYouState
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -108,9 +107,7 @@ class GamepadInput(
         if (!isGamepad(e.source, e.device, e.keyCode)) return false
         // Gioco dal PC in primo piano: tutti i controller al PC (interni = giocatore 1, esterni = 2-4).
         remoteStream()?.let { return it.padKey(e) }
-        // WeYou in partita: interni = GamePad, esterni = Pro Controller dei giocatori 2-4.
-        weYou()?.let { return it.padKey(e) }
-        // Altri emulatori a plugin (FunCenter2): come WeYou, ogni controller al suo giocatore.
+        // Emulatori a plugin in partita (WeYou, FunCenter2): ogni controller al suo giocatore.
         emu()?.let { return it.padKey(e) }
         // Controller esterno (⚙ del telefono): solo un pad in più della pagina, mai il desktop.
         if (PadDevices.isExternal(e.device)) {
@@ -180,10 +177,6 @@ class GamepadInput(
         if (e.actionMasked != MotionEvent.ACTION_MOVE) return false
         if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false
         remoteStream()?.let {
-            it.padMotion(e)
-            return true
-        }
-        weYou()?.let {
             it.padMotion(e)
             return true
         }
@@ -437,26 +430,14 @@ class GamepadInput(
     private var gameLt = false
     private var lastGame: InternalGame? = null
     private var lastRemote: RemoteStreamState? = null
-    private var lastWeYou: WeYouState? = null
     private var lastEmu: it.brm4t.desktopmode.presentation.emu.EmuState<*>? = null
 
-    /** Emulatore a plugin (FunCenter2) in partita in primo piano: come [weYou]. */
+    /** Emulatore a plugin (WeYou, FunCenter2) in partita in primo piano: come Gioco dal PC, al cambio rilascia tutto. */
     private fun emu(): it.brm4t.desktopmode.presentation.emu.EmuState<*>? {
         val s = (host as? PresentationController)?.emuPadTarget()
         if (s !== lastEmu) {
             lastEmu?.padStateGone()
             lastEmu = s
-            if (s != null) releaseCursorInputs()
-        }
-        return s
-    }
-
-    /** WeYou in partita in primo piano: come Gioco dal PC, al cambio l'emulatore rilascia tutto. */
-    private fun weYou(): WeYouState? {
-        val s = (host as? PresentationController)?.weYouPadTarget()
-        if (s !== lastWeYou) {
-            lastWeYou?.padStateGone()
-            lastWeYou = s
             if (s != null) releaseCursorInputs()
         }
         return s
