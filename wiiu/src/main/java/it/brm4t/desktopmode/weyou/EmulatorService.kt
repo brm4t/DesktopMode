@@ -75,8 +75,14 @@ class EmulatorService : Service() {
         }
         reloadGames()
         NativeInput.setDeviceCallbacks(object : NativeInput.DeviceCallbacks {
-            override fun vibrate(milliseconds: Long, amplitude: Int) = send { it.onRumble(0, amplitude.coerceIn(0, 255), milliseconds) }
-            override fun cancelVibration() = send { it.onRumble(0, 0, 0) }
+            override fun vibrate(milliseconds: Long, amplitude: Int) {
+                Log.d("FDC-WeYou", "vibrate $milliseconds ms amp=$amplitude callback=${callback != null}")
+                send { it.onRumble(0, amplitude.coerceIn(0, 255), milliseconds) }
+            }
+            override fun cancelVibration() {
+                Log.d("FDC-WeYou", "cancelVibration")
+                send { it.onRumble(0, 0, 0) }
+            }
         })
         // Vibrazione dei Pro Controller (giocatori 2-4): arriva ai controller "fittizi" col nome
         // weyou-player-N agganciati in ensurePlayer, e da qui al desktop.
