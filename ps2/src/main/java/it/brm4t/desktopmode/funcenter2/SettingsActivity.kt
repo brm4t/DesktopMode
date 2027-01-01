@@ -51,7 +51,8 @@ class SettingsActivity : Activity() {
         list.removeAllViews()
         text("FunCenter2", 26f, bold = true)
         text(
-            "Giochi PS2 per il desktop, basato su ARMSX2 (software libero, GPL-3.0; non ufficiale). I giochi si avviano dal desktop: icona FunCenter2 nel menu Start del monitor.",
+            "Giochi PS2 per il desktop, basato su ARMSX2 (software libero, GPL-3.0; non ufficiale). È gratuito: come chiedono gli autori di ARMSX2, non va venduto né distribuito dentro altre app. " +
+                "I giochi si avviano dal desktop: icona FunCenter2 nel menu Start del monitor.",
             14f, dim = true,
         )
 

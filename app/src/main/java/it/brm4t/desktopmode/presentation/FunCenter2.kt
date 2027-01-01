@@ -180,7 +180,7 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
     override val tag = "FunCenter2"
     override val title = "FunCenter2"
     override val subtitle = "Giochi PS2 (basato su ARMSX2, non ufficiale)"
-    override val runningHint = "F11 schermo intero · F6 16:9 · F1 salva · F3 carica · F2 slot"
+    override val runningHint = "F11 schermo intero · F6 16:9 · F7 risoluzione · F1 salva · F3 carica · F2 slot"
     override val pauseNotice get() = FunCenter2.pauseNotice
     override val expectedVersion = FunCenter2Api.VERSION
     override val onePerProcess = false
@@ -191,6 +191,10 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
 
     /** Immagine 16:9 (patch widescreen) per il gioco in corso: la scelta la ricorda il plugin, per gioco. */
     var widescreen by mutableStateOf(false)
+        private set
+
+    /** Risoluzione interna (1x nativa, 2x, 3x) del gioco in corso: anche questa la ricorda il plugin, per gioco. */
+    var resolution by mutableStateOf(1)
         private set
 
     private val callback = object : IFunCenter2Callback.Stub() {
@@ -229,8 +233,24 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
     override fun onGameRunning() {
         call { s ->
             val w = runCatching { s.widescreen() }.getOrDefault(false)
-            main.post { widescreen = w }
+            val r = runCatching { s.resolution() }.getOrDefault(1)
+            main.post {
+                widescreen = w
+                resolution = r
+            }
         }
+    }
+
+    /**
+     * 1x → 2x → 3x → 1x. Più alta = immagine più nitida sul monitor ma GPU più carica (e batteria):
+     * se il gioco rallenta si torna a 1x.
+     */
+    fun nextResolution() {
+        if (!running) return
+        val r = resolution % FunCenter2Api.RESOLUTION_MAX + 1
+        resolution = r
+        call { it.setResolution(r) }
+        showHint("Risoluzione ${r}x" + if (r == 1) " (nativa)" else "")
     }
 
     fun toggleWidescreen() {
@@ -265,7 +285,7 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
         showHint("Slot $slot")
     }
 
-    /** F1/F2/F3 come PCSX2: salva, cambia slot, carica; F6 (proporzioni in PCSX2) = 16:9 sì/no. */
+    /** F1/F2/F3 come PCSX2: salva, cambia slot, carica; F6 (proporzioni in PCSX2) = 16:9 sì/no; F7 = risoluzione. */
     override fun specialKey(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
         when (e.keyCode) {
@@ -273,6 +293,7 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
             KeyEvent.KEYCODE_F2 -> if (down) nextSlot()
             KeyEvent.KEYCODE_F3 -> if (down) loadState()
             KeyEvent.KEYCODE_F6 -> if (down) toggleWidescreen()
+            KeyEvent.KEYCODE_F7 -> if (down) nextResolution()
             else -> return false
         }
         return true
@@ -301,6 +322,7 @@ fun FunCenter2App(window: InternalWindow, controller: PresentationController, cu
             EmuChip("📂 Carica") { state.loadState() }
             EmuChip("#${state.slot}") { state.nextSlot() }
             EmuChip(if (state.widescreen) "▭ 16:9" else "▭ 4:3") { state.toggleWidescreen() }
+            EmuChip("▦ ${state.resolution}x") { state.nextResolution() }
         },
     )
 }
@@ -373,6 +395,7 @@ private fun FunCenter2PadBody(state: FunCenter2State, onTouchpad: () -> Unit) {
                 EmuSideIcon("💾", "Salva nello slot ${state.slot}") { state.saveState() }
                 EmuSideIcon("📂", "Carica lo slot ${state.slot}") { state.loadState() }
                 EmuSideIcon("▭", if (state.widescreen) "16:9 acceso" else "16:9 spento", active = state.widescreen) { state.toggleWidescreen() }
+                EmuSideIcon("${state.resolution}x", "Risoluzione ${state.resolution}x (tocca per cambiare)", active = state.resolution > 1) { state.nextResolution() }
                 EmuGuestsIcon(state.guests)
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -403,6 +426,7 @@ private fun FunCenter2PadBody(state: FunCenter2State, onTouchpad: () -> Unit) {
             GameSmallButton("💾 Salva (${state.slot})", Modifier.weight(1f)) { state.saveState() }
             GameSmallButton("📂 Carica (${state.slot})", Modifier.weight(1f)) { state.loadState() }
             GameSmallButton(if (state.widescreen) "▭ 16:9" else "▭ 4:3", Modifier.weight(0.7f)) { state.toggleWidescreen() }
+            GameSmallButton("▦ ${state.resolution}x", Modifier.weight(0.6f)) { state.nextResolution() }
             GameSmallButton(state.guests.chipLabel(), Modifier.weight(0.8f)) { state.guests.toggle() }
             GameSmallButton(if (confirmClose) "Tocca ancora per chiudere" else "✕ Chiudi gioco", Modifier.weight(1.2f)) {
                 if (confirmClose) state.closeGame() else confirmClose = true

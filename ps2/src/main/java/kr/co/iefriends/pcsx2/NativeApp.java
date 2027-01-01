@@ -62,6 +62,12 @@ public final class NativeApp {
 	/** Proporzioni durante i filmati (0 = come il resto, 1 = Auto 4:3/3:2). */
 	public static native void setFmvAspectRatio(int type);
 
+	/** Risoluzione interna (moltiplicatore di quella della PS2): nel livello di base e subito nel GS, anche a gioco avviato. */
+	public static native void renderUpscalemultiplier(float value);
+
+	/** Avviso "software libero" per 10 s all'avvio del gioco (acceso di serie). */
+	public static native void setFreeSoftwareNotice(boolean show);
+
 	/** Driver Vulkan personalizzato (Turnip) per la prossima partita; quattro stringhe vuote = quello di sistema. */
 	public static native void setCustomVulkanDriver(String driverDir, String driverName, String redirectDir, String hookLibDir);
 

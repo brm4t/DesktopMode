@@ -56,6 +56,14 @@ interface IFunCenter2 {
 
     oneway void setWidescreen(boolean on);
 
+    /**
+     * Risoluzione interna del gioco in corso: moltiplicatore di quella della PS2 (1 = nativa, 2, 3).
+     * Come [widescreen] la scelta resta legata al gioco; si applica subito, a partita avviata.
+     */
+    int resolution();
+
+    oneway void setResolution(int scale);
+
     /** Consumi del processo del plugin: [pid, ms di CPU]. */
     long[] usage();
 }

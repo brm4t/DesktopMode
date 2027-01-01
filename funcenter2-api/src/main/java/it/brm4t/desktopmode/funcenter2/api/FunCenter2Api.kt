@@ -3,7 +3,7 @@ package it.brm4t.desktopmode.funcenter2.api
 /** Costanti del contratto fra desktop e plugin FunCenter2 (vedi IFunCenter2). */
 object FunCenter2Api {
     /** Da alzare a ogni cambio di IFunCenter2/IFunCenter2Callback: il desktop rifiuta un plugin diverso. */
-    const val VERSION = 2
+    const val VERSION = 3
 
     const val PLUGIN_PACKAGE = "it.brm4t.desktopmode.funcenter2"
     const val ACTION_BIND = "it.brm4t.desktopmode.funcenter2.EMULATOR"
@@ -51,6 +51,9 @@ object FunCenter2Api {
 
     const val STICK_LEFT = 0
     const val STICK_RIGHT = 1
+
+    /** Risoluzioni interne proposte (IFunCenter2.setResolution): nativa, doppia, tripla. */
+    const val RESOLUTION_MAX = 3
 
     /** Giocatori: le due porte della PS2. */
     const val MAX_PLAYERS = 2

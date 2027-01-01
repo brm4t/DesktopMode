@@ -66,7 +66,11 @@ class EmulatorService : Service() {
                 return
             }
             // La macchina nasce in pausa e parte subito: il primo "non in pausa" è il gioco avviato.
-            if (state == FunCenter2Api.STATE_LOADING) setState(FunCenter2Api.STATE_RUNNING, null)
+            if (state == FunCenter2Api.STATE_LOADING) {
+                setState(FunCenter2Api.STATE_RUNNING, null)
+                // L'avviso "software libero" è comparso con questo gioco: dal prossimo non più.
+                Core.prefs(this@EmulatorService).edit().putBoolean(NOTICE_SHOWN, true).apply()
+            }
         }
 
         override fun onRumble(pad: Int, large: Int, small: Int) {
@@ -146,10 +150,30 @@ class EmulatorService : Service() {
             control.execute { if (vmBusy) applyWide(on, live = true) }
         }
 
+        override fun resolution(): Int = currentPath?.let { scaleOf(it) } ?: 1
+
+        override fun setResolution(scale: Int) {
+            val path = currentPath ?: return
+            val s = scale.coerceIn(1, FunCenter2Api.RESOLUTION_MAX)
+            Core.prefs(this@EmulatorService).edit().putInt(SCALE_PREFIX + path, s).apply()
+            control.execute { if (vmBusy) applyScale(s, live = true) }
+        }
+
         override fun usage(): LongArray = longArrayOf(Process.myPid().toLong(), Process.getElapsedCpuTime())
     }
 
     private fun isWide(path: String) = Core.prefs(this).getBoolean(WIDE_PREFIX + path, false)
+
+    private fun scaleOf(path: String) = Core.prefs(this).getInt(SCALE_PREFIX + path, 1).coerceIn(1, FunCenter2Api.RESOLUTION_MAX)
+
+    /**
+     * Risoluzione interna: moltiplicatore di quella della PS2. renderUpscalemultiplier la mette nel livello
+     * base delle impostazioni (quello che legge l'avvio) e, a partita avviata, la passa subito al GS.
+     */
+    private fun applyScale(scale: Int, live: Boolean) {
+        if (live) NativeApp.renderUpscalemultiplier(scale.toFloat())
+        else NativeApp.setSetting("EmuCore/GS", "upscale_multiplier", "float", scale.toFloat().toString())
+    }
 
     /**
      * 16:9 sì/no: patch widescreen (il gioco disegna davvero più largo, dove c'è la patch) e proporzioni
@@ -222,8 +246,12 @@ class EmulatorService : Service() {
             NativeApp.setSetting("Pad2", "Type", "string", "DualShock2")
             NativeApp.setSetting("Pad1", "Deadzone", "float", "0")
             NativeApp.setSetting("Pad2", "Deadzone", "float", "0")
+            // Avviso di ARMSX2 "software libero, non va venduto né messo dentro altre app" (10 s): solo alla
+            // prima partita, scelta dell'utente (1/1/2027). La licenza resta scritta nelle impostazioni.
+            NativeApp.setFreeSoftwareNotice(!Core.prefs(this).getBoolean(NOTICE_SHOWN, false))
             currentPath = path
             applyWide(isWide(path), live = false)
+            applyScale(scaleOf(path), live = false)
             // Driver GPU scelto nelle impostazioni (Turnip) o quello di sistema: prima che il nucleo apra Vulkan.
             Drivers.apply(this)
         } catch (t: Throwable) {
@@ -311,6 +339,8 @@ class EmulatorService : Service() {
         private const val VM_EXIT_WAIT_MS = 8_000
         private const val AXIS_MAX = 32767
         private const val WIDE_PREFIX = "wide:"
+        private const val SCALE_PREFIX = "scale:"
+        private const val NOTICE_SHOWN = "free_notice_shown"
         // Indici di AspectRatioNames e FMVAspectRatioSwitchNames del nucleo (Pcsx2Config.cpp).
         private const val ASPECT_AUTO = 1
         private const val ASPECT_16_9 = 3
