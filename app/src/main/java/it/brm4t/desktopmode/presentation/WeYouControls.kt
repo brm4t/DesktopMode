@@ -385,7 +385,7 @@ fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
         }
         Hint(
             when (c.gyroSource) {
-                WeYouControls.GYRO_PHONE -> "Inclinare il telefono con lo schermo del GamePad aperto (🎮)."
+                WeYouControls.GYRO_PHONE -> "Inclinare il telefono: col monitor con lo schermo del GamePad aperto (🎮), sul desktop del telefono sempre."
                 WeYouControls.GYRO_CONTROLLER -> state.gyroControllerName?.let { name -> "Sensori di: $name" }
                     ?: "Nessun controller del giocatore 1 con giroscopio (Pro Controller e DualSense di solito li hanno)."
                 else -> "Niente sensori al gioco."

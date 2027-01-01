@@ -546,13 +546,14 @@ class WeYouState(context: Context) : InternalGame {
                 if (haveG && haveA) {
                     haveG = false
                     haveA = false
-                    // Android dà gli assi del controller come quelli di un telefono: piatto in mano = gravità
-                    // su Z. Il GamePad per Cemu (come il telefono in orizzontale) è "dritto" tenuto in piedi,
-                    // gravità su Y: col controller piatto bisognava alzarlo di 90° per andare dritti.
-                    // Rotazione di 90° attorno a X: pad(x, y, z) = controller(x, z, −y). Così piatto = dritto e
-                    // inclinarlo a destra/sinistra sterza (come il Pro Controller su Switch).
+                    // Android dà gli assi del controller come un telefono in orizzontale appoggiato: X verso i
+                    // grilletti, Y a sinistra, Z in su (piatto = gravità su Z). Il GamePad per Cemu (come il
+                    // telefono in orizzontale in mano) ha X a destra, Y in su, Z verso chi gioca ed è "dritto"
+                    // tenuto in piedi. Quindi pad(x, y, z) = controller(−y, z, −x): piatto = GamePad dritto,
+                    // inclinarlo a destra/sinistra sterza (come il Pro Controller su Switch). Rotazione vera
+                    // (determinante +1): giroscopio e accelerometro restano d'accordo.
                     val k = android.hardware.SensorManager.GRAVITY_EARTH
-                    sendMotion(e.timestamp, g[0], g[2], -g[1], a[0] / k, a[2] / k, -a[1] / k)
+                    sendMotion(e.timestamp, -g[1], g[2], -g[0], -a[1] / k, a[2] / k, -a[0] / k)
                 }
             }
 
@@ -735,6 +736,12 @@ class WeYouState(context: Context) : InternalGame {
 
     private val hideTopBar = Runnable { topBar = false }
 
+    /** Tocco o clic fuori dalla barra: se ne va subito. */
+    fun hideTopBarNow() {
+        main.removeCallbacks(hideTopBar)
+        topBar = false
+    }
+
     fun padKey(e: KeyEvent): Boolean = pads.key(e)
 
     fun padMotion(e: MotionEvent) = pads.motion(e)
@@ -883,6 +890,9 @@ fun WeYouApp(window: InternalWindow, controller: PresentationController, cursor:
     // Finestra in secondo piano, menu Start o notifiche sopra: i controller tornano al desktop.
     val foreground = controller.isForeground(window)
     LaunchedEffect(foreground) { if (!foreground) state.padStateGone() }
+    // Desktop sul telefono: il telefono stesso è lo schermo, niente schermata del GamePad che accenda i
+    // sensori. Li si accende qui in partita (valgono solo se la fonte scelta è il telefono).
+    if (controller.touchMode && state.running) PhoneMotionEffect(state)
 
     Box(Modifier.fillMaxSize().background(Color(0xFF0E1016))) {
         when (state.phase) {
@@ -1008,6 +1018,12 @@ private fun WeYouScreen(state: WeYouState) {
                                 while (true) {
                                     val ev = awaitPointerEvent()
                                     val p = ev.changes.firstOrNull() ?: continue
+                                    // Barra in alto aperta: il tocco (o clic) fuori la chiude e basta.
+                                    if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press && state.topBar) {
+                                        state.hideTopBarNow()
+                                        ev.changes.forEach { it.consume() }
+                                        continue
+                                    }
                                     if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Press ||
                                         ev.type == androidx.compose.ui.input.pointer.PointerEventType.Release ||
                                         (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Move && p.pressed)
@@ -1055,6 +1071,9 @@ private fun WeYouTopBar(state: WeYouState, modifier: Modifier) {
             awaitPointerEventScope {
                 while (true) {
                     val ev = awaitPointerEvent()
+                    // Solo il cursore la tiene: col dito non arriva mai l'uscita e la barra restava per sempre
+                    // (col tocco se ne va da sola dopo qualche secondo, o toccando fuori).
+                    if (ev.changes.firstOrNull()?.type == androidx.compose.ui.input.pointer.PointerType.Touch) continue
                     when (ev.type) {
                         androidx.compose.ui.input.pointer.PointerEventType.Enter,
                         androidx.compose.ui.input.pointer.PointerEventType.Move -> state.holdTopBar(true)

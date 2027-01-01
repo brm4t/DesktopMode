@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -1317,6 +1318,18 @@ private fun StreamTopBar(
         state.exitCircleShown = shown
         // Barra tolta mentre il cursore c'era sopra: l'uscita non arriva.
         if (!shown) hoverOnBar = false
+    }
+    // Chiesta dal telefono (tacca, tre dita): toccando (o cliccando) fuori se ne va subito, senza
+    // aspettare i 5 secondi. Quel tocco chiude la barra e basta, non arriva al PC.
+    if (phone && state.phoneBar && !pinned) {
+        Box(
+            Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false).consume()
+                    hide()
+                }
+            },
+        )
     }
     androidx.compose.animation.AnimatedVisibility(
         visible = shown,
