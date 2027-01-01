@@ -43,7 +43,7 @@ class EmuGame(val id: Long, val path: String, val name: String, val detail: Stri
  * Le differenze fra i plugin (interfaccia AIDL, tasti, schermi in più) stanno nelle sottoclassi:
  * qui solo le chiamate astratte al servizio [S].
  */
-abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : InternalGame {
+abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : InternalGame, EmuGuestConsole {
     protected val appContext: Context = context.applicationContext
     protected val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { Thread(it, "$tag-binder") }
@@ -151,6 +151,43 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
     open fun playersChanged() {
         pads.allGone()
         devicesTick++
+        // Un controller messo sul giocatore di un amico vince: l'amico passa a un altro giocatore.
+        guests.refresh()
+    }
+
+    // --- 👥 Amici: controller dal browser del telefono degli amici (EmuGuests)
+
+    val guests by lazy { EmuGuests(appContext, this) }
+
+    override val guestTitle: String get() = title
+    override val guestPad: String get() = controls.spec.guestPad
+    override val guestMaxPlayers: Int get() = controls.spec.maxPlayers
+    override fun guestControllers(): Map<Int, String> = controls.controllersByPlayer()
+
+    /** Tasti premuti da ogni amico (giocatore → tasti della console), per rilasciarli quando esce. */
+    private val guestHeld = HashMap<Int, Set<Int>>()
+
+    override fun guestInput(player: Int, pressed: Set<PadControl>, lx: Float, ly: Float, rx: Float, ry: Float) {
+        if (!running || service == null) return
+        // Stessa traduzione dei controller fisici (disposizione per posizione, riassegnazioni del pannello).
+        val now = pressed.mapNotNullTo(HashSet()) { c -> controls.buttonFor(c).takeIf { it > 0 } }
+        val old = guestHeld[player].orEmpty()
+        guestHeld[player] = now
+        call { s ->
+            for (b in old - now) pluginButton(s, player, b, false)
+            for (b in now - old) pluginButton(s, player, b, true)
+            pluginStick(s, player, 0, lx, ly)
+            pluginStick(s, player, 1, rx, ry)
+        }
+    }
+
+    override fun guestRelease(player: Int) {
+        val held = guestHeld.remove(player) ?: return
+        call { s ->
+            held.forEach { pluginButton(s, player, it, false) }
+            pluginStick(s, player, 0, 0f, 0f)
+            pluginStick(s, player, 1, 0f, 0f)
+        }
     }
 
     val running get() = phase == Phase.RUNNING
@@ -210,6 +247,8 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
             // Il plugin manda le vibrazioni senza durata (finché non arriva lo spento): se muore, si ferma qui.
             stopAllRumble()
             pads.allGone()
+            // Plugin morto: niente da rilasciare di là, ma gli amici ripartono da zero.
+            guestHeld.clear()
             if (phase == Phase.RUNNING || (phase == Phase.LOADING && pending == null)) {
                 phase = Phase.ERROR
                 message = "L'emulatore si è chiuso."
@@ -250,6 +289,8 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
                     message = msg ?: "Errore dell'emulatore."
                 }
                 STATE_CLOSED -> if (pending == null) {
+                    // Partita finita dal gioco stesso: finisce anche la festa.
+                    guests.stop()
                     if (phase != Phase.ERROR) {
                         phase = Phase.LIBRARY
                         current = null
@@ -271,12 +312,20 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
         main.post {
             if (player !in 0 until controls.spec.maxPlayers) return@post
             pads.rumble(player, low, high, phone = controls.phoneRumble, devices = controls.padRumble)
+            guests.rumble(player, low, high, durationMs)
             main.removeCallbacks(stopRumble[player])
             if ((low > 0 || high > 0) && durationMs > 0) main.postDelayed(stopRumble[player], durationMs)
         }
     }
 
-    private val stopRumble by lazy { Array(controls.spec.maxPlayers) { p -> Runnable { pads.rumble(p, 0, 0) } } }
+    private val stopRumble by lazy {
+        Array(controls.spec.maxPlayers) { p ->
+            Runnable {
+                pads.rumble(p, 0, 0)
+                guests.rumble(p, 0, 0, 0)
+            }
+        }
+    }
 
     private fun stopAllRumble() {
         for (p in 0 until controls.spec.maxPlayers) main.removeCallbacks(stopRumble[p])
@@ -349,6 +398,8 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
     fun closeGame() {
         main.removeCallbacks(pauseNoticeTask)
         pauseNotice.hide(appContext, this)
+        // Prima del plugin: i tasti degli amici si rilasciano finché il gioco c'è ancora.
+        guests.stop()
         pending = null
         onGameClosed()
         if (started) call { pluginStop(it) }
@@ -359,7 +410,7 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
         phase = Phase.LIBRARY
     }
 
-    fun showHint(text: String) {
+    override fun showHint(text: String) {
         hint = text
         main.removeCallbacks(clearHint)
         main.postDelayed(clearHint, HINT_MS)

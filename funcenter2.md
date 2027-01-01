@@ -139,5 +139,13 @@ sorgente pubblicato), ma è una richiesta degli autori: l'avviso resta acceso, e
   - 6c5ec8f: 16:9 per gioco (contratto v2, patch widescreen + AspectRatio 16:9, filmati 4:3; pulsante ▭ e F6) e
     driver Turnip importabile nelle impostazioni del plugin (files/drivers, setCustomVulkanDriver a ogni partita).
     APK senza libsavers/libflurry. Installato.
+  - 👥 Amici (WeYou e FunCenter2): QR nel riquadro in alto a destra (e sul telefono) e gli amici, dal browser,
+    diventano i giocatori liberi. `presentation/emu/EmuGuests.kt` (PartyHost, interfaccia `EmuGuestConsole` che
+    implementano EmuState e, per ora a parte, WeYouState), `EmuGuestSeats.kt` (assegnazione, testata: giocatore 1 mai
+    agli amici, vince il controller fisico, chi rientra entro un minuto ritrova il suo giocatore), `EmuGuestsUi.kt`,
+    pagina `assets/party/emu-pad.html` (Pro Controller / DualShock 2, comandi in binario tipo 5 nella posizione del
+    pad Xbox, tradotti con `buttonFor` come i controller). Corretto anche `phoneHasController`: ora segue il giocatore
+    scelto nel pannello Comandi, non solo Interno/Esterno. Quando WeYou passa a EmuState: `guestPad = "wiiu"` nel suo
+    EmuPadSpec e si tolgono da WeYouState i metodi guest*.
   - Rimandati: consumi di FunCenter2 (EnergyRecorder/EnergyStats come WeYou), copertine, driver Turnip, icona definitiva
     (ora provvisoria, da fare con tools/icons/icone.mjs dopo un'anteprima).

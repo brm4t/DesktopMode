@@ -60,6 +60,8 @@ class EmuPadSpec(
     val faceHint: String,
     /** Nome del controller emulato nei suggerimenti ("GamePad", "DualShock 2"). */
     val padName: String,
+    /** Pad sul telefono degli amici (👥 Amici, emu-pad.html): "wiiu" o "ps2". */
+    val guestPad: String,
 )
 
 /**
@@ -203,6 +205,19 @@ open class EmuControls(private val prefsName: String, val spec: EmuPadSpec) {
         players[d.descriptor]?.let { return it.takeIf { p -> p >= 0 } }
         return if (PadDevices.isExternal(d)) PadDevices.slotOf(d).takeIf { it in 1 until spec.maxPlayers } else 0
     }
+
+    /** Controller fisici collegati per giocatore (nomi, se più d'uno sullo stesso). */
+    fun controllersByPlayer(): Map<Int, String> = PadDevices.connected()
+        .mapNotNull { dev -> InputDevice.getDevice(dev.id)?.let { d -> playerOf(d)?.let { it to dev.name } } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { it.value.joinToString(" + ") }
+
+    /**
+     * C'è un controller sul giocatore 1: il telefono mostra solo le icone invece del pad sullo schermo.
+     * Con la scelta del pannello Comandi (prima contava solo Interno/Esterno: un controller interno
+     * messo sul giocatore 2 lasciava il giocatore 1 senza comandi).
+     */
+    fun phoneHasController(): Boolean = controllersByPlayer().containsKey(0)
 
     companion object {
         /** WASD = levetta sinistra, IJKL = levetta destra (fisse). */

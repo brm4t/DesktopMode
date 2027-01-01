@@ -228,6 +228,19 @@ object WeYouControls {
         return if (PadDevices.isExternal(d)) PadDevices.slotOf(d).takeIf { it in 1 until WeYouApi.MAX_PLAYERS } else 0
     }
 
+    /** Controller fisici collegati per giocatore (nomi, se più d'uno sullo stesso). Come EmuControls. */
+    fun controllersByPlayer(): Map<Int, String> = PadDevices.connected()
+        .mapNotNull { dev -> InputDevice.getDevice(dev.id)?.let { d -> playerOf(d)?.let { it to dev.name } } }
+        .groupBy({ it.first }, { it.second })
+        .mapValues { it.value.joinToString(" + ") }
+
+    /**
+     * C'è un controller sul giocatore 1 (GamePad): il telefono mostra solo lo schermo del GamePad. Con la
+     * scelta del pannello Comandi (prima contava solo Interno/Esterno: un controller interno messo sul
+     * giocatore 2 lasciava il GamePad senza comandi).
+     */
+    fun phoneHasController(): Boolean = controllersByPlayer().containsKey(0)
+
     /** WASD = levetta sinistra, IJKL = levetta destra (fisse). */
     val STICK_KEYS = setOf(
         KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_D,

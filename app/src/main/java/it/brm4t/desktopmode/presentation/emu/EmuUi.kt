@@ -93,6 +93,13 @@ fun EmuWindow(
             EmuState.Phase.LIBRARY -> EmuLibrary(state, onSettings)
             else -> EmuScreen(state, aspect, screenChips, tvOverlay, onTvPointer)
         }
+        // 👥 Amici: in alto a destra sopra il gioco, che continua (sotto la barra in alto a schermo intero).
+        if (state.guests.panelOpen && state.running) {
+            EmuGuestsPanel(
+                state.guests,
+                Modifier.align(Alignment.TopEnd).padding(top = if (state.immersive) 64.dp else 56.dp, end = 16.dp, start = 16.dp).widthIn(max = 300.dp),
+            )
+        }
         if (state.controlsOpen) {
             // Sfondo scurito: un tocco o clic fuori dal pannello lo chiude.
             Box(
@@ -212,6 +219,7 @@ private fun EmuScreen(
                     EmuChip("⛶ Intero") { state.fullscreen = true }
                     screenChips(false)
                     EmuChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
+                    EmuChip(state.guests.chipLabel()) { state.guests.toggle() }
                 }
                 EmuChip(if (state.phase == EmuState.Phase.ERROR) "← Giochi" else "✕ Chiudi") { state.closeGame() }
             }
@@ -298,6 +306,7 @@ private fun EmuTopBar(state: EmuState<*>, modifier: Modifier, screenChips: @Comp
                 EmuChip("❒ Finestra") { state.fullscreen = false }
                 screenChips(true)
                 EmuChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
+                EmuChip(state.guests.chipLabel()) { state.guests.toggle() }
                 EmuChip("✕ Chiudi") { state.closeGame() }
             }
         }

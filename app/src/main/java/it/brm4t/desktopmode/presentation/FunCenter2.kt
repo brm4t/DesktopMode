@@ -40,13 +40,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import it.brm4t.desktopmode.R
-import it.brm4t.desktopmode.desktop.PadDevices
 import it.brm4t.desktopmode.funcenter2.api.FunCenter2Api
 import it.brm4t.desktopmode.funcenter2.api.IFunCenter2
 import it.brm4t.desktopmode.funcenter2.api.IFunCenter2Callback
 import it.brm4t.desktopmode.presentation.emu.EmuChip
 import it.brm4t.desktopmode.presentation.emu.EmuControls
 import it.brm4t.desktopmode.presentation.emu.EmuGame
+import it.brm4t.desktopmode.presentation.emu.EmuGuestsIcon
+import it.brm4t.desktopmode.presentation.emu.EmuGuestsPhoneOverlay
+import it.brm4t.desktopmode.presentation.emu.chipLabel
 import it.brm4t.desktopmode.presentation.emu.EmuPadSpec
 import it.brm4t.desktopmode.presentation.emu.EmuPauseNotice
 import it.brm4t.desktopmode.presentation.emu.EmuSideIcon
@@ -163,6 +165,7 @@ private val DualShock2 = EmuPadSpec(
     faceHint = "Per posizione: come sul DualShock, il tasto in basso fa ✕ e quello a destra ○ (pad Xbox: A = ✕). " +
         "Per nome: per i controller con A a destra (Nintendo), così A fa ○ e B fa ✕.",
     padName = "DualShock 2",
+    guestPad = "ps2",
 )
 
 /** Impostazioni dei comandi di FunCenter2 (pannello 🎮 Comandi), salvate a parte da quelle di WeYou. */
@@ -308,16 +311,26 @@ fun FunCenter2App(window: InternalWindow, controller: PresentationController, cu
  */
 @Composable
 private fun FunCenter2Pad(state: FunCenter2State, onTouchpad: () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        FunCenter2PadBody(state, onTouchpad)
+        EmuGuestsPhoneOverlay(state.guests)
+    }
+}
+
+@Composable
+private fun FunCenter2PadBody(state: FunCenter2State, onTouchpad: () -> Unit) {
     LandscapeFullscreenEffect()
     val context = LocalContext.current
     val pads = state.pads
-    var controllerHere by remember { mutableStateOf(phoneHasController()) }
+    // Rifatto anche quando cambiano i giocatori nel pannello Comandi (devicesTick).
+    var devChange by remember { mutableStateOf(0) }
+    val controllerHere = remember(devChange, state.devicesTick) { FunCenter2Controls.phoneHasController() }
     DisposableEffect(Unit) {
         val im = context.getSystemService(InputManager::class.java)
         val l = object : InputManager.InputDeviceListener {
-            override fun onInputDeviceAdded(deviceId: Int) { controllerHere = phoneHasController() }
-            override fun onInputDeviceRemoved(deviceId: Int) { controllerHere = phoneHasController() }
-            override fun onInputDeviceChanged(deviceId: Int) { controllerHere = phoneHasController() }
+            override fun onInputDeviceAdded(deviceId: Int) { devChange++ }
+            override fun onInputDeviceRemoved(deviceId: Int) { devChange++ }
+            override fun onInputDeviceChanged(deviceId: Int) { devChange++ }
         }
         im?.registerInputDeviceListener(l, Handler(Looper.getMainLooper()))
         onDispose {
@@ -357,6 +370,7 @@ private fun FunCenter2Pad(state: FunCenter2State, onTouchpad: () -> Unit) {
                 EmuSideIcon("💾", "Salva nello slot ${state.slot}") { state.saveState() }
                 EmuSideIcon("📂", "Carica lo slot ${state.slot}") { state.loadState() }
                 EmuSideIcon("▭", if (state.widescreen) "16:9 acceso" else "16:9 spento", active = state.widescreen) { state.toggleWidescreen() }
+                EmuGuestsIcon(state.guests)
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Text(
@@ -386,6 +400,7 @@ private fun FunCenter2Pad(state: FunCenter2State, onTouchpad: () -> Unit) {
             GameSmallButton("💾 Salva (${state.slot})", Modifier.weight(1f)) { state.saveState() }
             GameSmallButton("📂 Carica (${state.slot})", Modifier.weight(1f)) { state.loadState() }
             GameSmallButton(if (state.widescreen) "▭ 16:9" else "▭ 4:3", Modifier.weight(0.7f)) { state.toggleWidescreen() }
+            GameSmallButton(state.guests.chipLabel(), Modifier.weight(0.8f)) { state.guests.toggle() }
             GameSmallButton(if (confirmClose) "Tocca ancora per chiudere" else "✕ Chiudi gioco", Modifier.weight(1.2f)) {
                 if (confirmClose) state.closeGame() else confirmClose = true
             }
@@ -461,7 +476,3 @@ private fun FunCenter2Pad(state: FunCenter2State, onTouchpad: () -> Unit) {
         }
     }
 }
-
-/** Controller collegato al telefono (non quelli segnati come "esterni", che sono altri giocatori). */
-private fun phoneHasController(): Boolean =
-    PadDevices.connected().any { d -> !PadDevices.isExternal(android.view.InputDevice.getDevice(d.id)) }

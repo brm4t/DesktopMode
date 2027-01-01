@@ -74,6 +74,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import it.brm4t.desktopmode.desktop.PadDevices
+import it.brm4t.desktopmode.presentation.emu.EmuGuestConsole
+import it.brm4t.desktopmode.presentation.emu.EmuGuests
+import it.brm4t.desktopmode.presentation.emu.EmuGuestsIcon
+import it.brm4t.desktopmode.presentation.emu.EmuGuestsPanel
+import it.brm4t.desktopmode.presentation.emu.EmuGuestsPhoneOverlay
+import it.brm4t.desktopmode.presentation.emu.chipLabel
 import it.brm4t.desktopmode.remote.api.RemoteStreamApi
 import it.brm4t.desktopmode.weyou.api.IWeYou
 import it.brm4t.desktopmode.weyou.api.IWeYouCallback
@@ -204,7 +210,7 @@ class WeYouGame(val titleId: Long, val path: String, val name: String, val minut
  * È anche un "gioco interno" (InternalGame) solo per avere i comandi sul telefono al posto del
  * touchpad: i comandi veri (controller, tastiera) arrivano da GamepadInput e keyboardKey.
  */
-class WeYouState(context: Context) : InternalGame {
+class WeYouState(context: Context) : InternalGame, EmuGuestConsole {
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor { Thread(it, "WeYou-binder") }
@@ -267,6 +273,47 @@ class WeYouState(context: Context) : InternalGame {
         pads.allGone()
         devicesTick++
         gyroChanged()
+        // Un controller messo sul giocatore di un amico vince: l'amico passa a un altro giocatore.
+        guests.refresh()
+    }
+
+    // --- 👥 Amici: Pro Controller dal browser del telefono degli amici (EmuGuests, come gli emulatori
+    // su EmuState: quando WeYou ci passa, questa parte sparisce)
+
+    val guests by lazy { EmuGuests(appContext, this) }
+
+    override val guestTitle: String get() = "WeYou"
+    override val guestPad: String get() = "wiiu"
+    override val guestMaxPlayers: Int get() = WeYouApi.MAX_PLAYERS
+    override fun guestControllers(): Map<Int, String> = WeYouControls.controllersByPlayer()
+
+    /** Tasti premuti da ogni amico (giocatore → bit dei tasti del GamePad), per rilasciarli quando esce. */
+    private val guestHeld = HashMap<Int, Int>()
+
+    override fun guestInput(player: Int, pressed: Set<PadControl>, lx: Float, ly: Float, rx: Float, ry: Float) {
+        if (!running || service == null) return
+        // Stessa traduzione dei controller fisici (disposizione per posizione, riassegnazioni del pannello).
+        var now = 0
+        for (c in pressed) {
+            val btn = WeYouControls.buttonFor(c)
+            if (btn > 0) now = now or (1 shl btn)
+        }
+        val changed = now xor (guestHeld[player] ?: 0)
+        guestHeld[player] = now
+        call { s ->
+            for (b in 1..WeYouApi.BTN_HOME) if (changed and (1 shl b) != 0) s.button(player, b, now and (1 shl b) != 0)
+            s.stick(player, WeYouApi.STICK_LEFT, lx, ly)
+            s.stick(player, WeYouApi.STICK_RIGHT, rx, ry)
+        }
+    }
+
+    override fun guestRelease(player: Int) {
+        val held = guestHeld.remove(player) ?: return
+        call { s ->
+            for (b in 1..WeYouApi.BTN_HOME) if (held and (1 shl b) != 0) s.button(player, b, false)
+            s.stick(player, WeYouApi.STICK_LEFT, 0f, 0f)
+            s.stick(player, WeYouApi.STICK_RIGHT, 0f, 0f)
+        }
     }
 
     val running get() = phase == Phase.RUNNING
@@ -326,6 +373,8 @@ class WeYouState(context: Context) : InternalGame {
             // Il plugin manda le vibrazioni senza durata (finché non arriva lo spento): se muore, si ferma qui.
             for (p in 0 until WeYouApi.MAX_PLAYERS) main.removeCallbacks(stopRumble[p])
             pads.allGone()
+            // Plugin chiuso: niente da rilasciare di là, gli amici ripartono da zero.
+            guestHeld.clear()
             if (phase == Phase.RUNNING || (phase == Phase.LOADING && pending == null)) {
                 phase = Phase.ERROR
                 message = "L'emulatore si è chiuso."
@@ -358,6 +407,8 @@ class WeYouState(context: Context) : InternalGame {
                         message = msg ?: "Errore dell'emulatore."
                     }
                     WeYouApi.STATE_CLOSED -> if (pending == null) {
+                        // Partita finita dal gioco stesso: finisce anche la festa degli amici.
+                        guests.stop()
                         phase = Phase.LIBRARY
                         current = null
                     } else {
@@ -373,6 +424,7 @@ class WeYouState(context: Context) : InternalGame {
                 if (player !in 0 until WeYouApi.MAX_PLAYERS) return@post
                 val v = amplitude.coerceIn(0, 255) * 257
                 pads.rumble(player, v, v, phone = WeYouControls.phoneRumble, devices = WeYouControls.padRumble)
+                guests.rumble(player, v, v, durationMs)
                 main.removeCallbacks(stopRumble[player])
                 if (v > 0 && durationMs > 0) main.postDelayed(stopRumble[player], durationMs)
             }
@@ -394,7 +446,12 @@ class WeYouState(context: Context) : InternalGame {
         }
     }
 
-    private val stopRumble = Array(WeYouApi.MAX_PLAYERS) { p -> Runnable { pads.rumble(p, 0, 0) } }
+    private val stopRumble = Array(WeYouApi.MAX_PLAYERS) { p ->
+        Runnable {
+            pads.rumble(p, 0, 0)
+            guests.rumble(p, 0, 0, 0)
+        }
+    }
 
     // Dopo connection e callback (servono già qui). Ci si collega subito: serve l'elenco dei giochi.
     init {
@@ -480,6 +537,8 @@ class WeYouState(context: Context) : InternalGame {
     fun closeGame() {
         main.removeCallbacks(pauseNotice)
         WeYouPauseNotice.hide(appContext, this)
+        // Prima del plugin: i tasti degli amici si rilasciano finché il gioco c'è ancora.
+        guests.stop()
         pending = null
         stopControllerGyro()
         if (started) call { it.stop() }
@@ -497,7 +556,7 @@ class WeYouState(context: Context) : InternalGame {
         call { it.swapScreens(s) }
     }
 
-    fun showHint(text: String) {
+    override fun showHint(text: String) {
         hint = text
         main.removeCallbacks(clearHint)
         main.postDelayed(clearHint, HINT_MS)
@@ -1055,6 +1114,13 @@ fun WeYouApp(window: InternalWindow, controller: PresentationController, cursor:
             WeYouState.Phase.LIBRARY -> WeYouLibrary(state) { WeYou.openSettings(context) }
             else -> WeYouScreen(state)
         }
+        // 👥 Amici: in alto a destra sopra il gioco, che continua (sotto la barra in alto a schermo intero).
+        if (state.guests.panelOpen && state.running) {
+            EmuGuestsPanel(
+                state.guests,
+                Modifier.align(Alignment.TopEnd).padding(top = if (state.immersive) 64.dp else 56.dp, end = 16.dp, start = 16.dp).widthIn(max = 300.dp),
+            )
+        }
         if (state.controlsOpen) {
             // Sfondo scurito: un tocco o clic fuori dal pannello lo chiude.
             Box(
@@ -1168,6 +1234,7 @@ private fun WeYouScreen(state: WeYouState) {
                     WeYouChip("⛶ Intero") { state.fullscreen = true }
                     WeYouChip("⇄ Scambia") { state.toggleSwap() }
                     WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
+                    WeYouChip(state.guests.chipLabel()) { state.guests.toggle() }
                 }
                 WeYouChip(if (state.phase == WeYouState.Phase.ERROR) "← Giochi" else "✕ Chiudi") { state.closeGame() }
             }
@@ -1264,6 +1331,7 @@ private fun WeYouTopBar(state: WeYouState, modifier: Modifier) {
                 WeYouChip("❒ Finestra") { state.fullscreen = false }
                 WeYouChip("⇄ Scambia") { state.toggleSwap() }
                 WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
+                WeYouChip(state.guests.chipLabel()) { state.guests.toggle() }
                 WeYouChip("✕ Chiudi") { state.closeGame() }
             }
         }
@@ -1330,6 +1398,7 @@ private fun WeYouGamePad(state: WeYouState, onTouchpad: () -> Unit) {
         // Il gioco chiede un testo: riga in alto con la tastiera del telefono (questa schermata copre
         // tutto, anche il pannello della tastiera del touchpad).
         if (state.keyboardText != null) WeYouTextBar(state, Modifier.align(Alignment.TopCenter))
+        EmuGuestsPhoneOverlay(state.guests)
     }
 }
 
@@ -1378,13 +1447,15 @@ private fun WeYouGamePadContent(state: WeYouState, onTouchpad: () -> Unit) {
     LandscapeFullscreenEffect()
     val context = LocalContext.current
     val pads = state.pads
-    var controllerHere by remember { mutableStateOf(phoneHasController()) }
+    // Rifatto anche quando cambiano i giocatori nel pannello Comandi (devicesTick).
+    var devChange by remember { mutableStateOf(0) }
+    val controllerHere = remember(devChange, state.devicesTick) { WeYouControls.phoneHasController() }
     DisposableEffect(Unit) {
         val im = context.getSystemService(InputManager::class.java)
         val l = object : InputManager.InputDeviceListener {
-            override fun onInputDeviceAdded(deviceId: Int) { controllerHere = phoneHasController() }
-            override fun onInputDeviceRemoved(deviceId: Int) { controllerHere = phoneHasController() }
-            override fun onInputDeviceChanged(deviceId: Int) { controllerHere = phoneHasController() }
+            override fun onInputDeviceAdded(deviceId: Int) { devChange++ }
+            override fun onInputDeviceRemoved(deviceId: Int) { devChange++ }
+            override fun onInputDeviceChanged(deviceId: Int) { devChange++ }
         }
         im?.registerInputDeviceListener(l, Handler(Looper.getMainLooper()))
         onDispose {
@@ -1424,6 +1495,7 @@ private fun WeYouGamePadContent(state: WeYouState, onTouchpad: () -> Unit) {
             ) {
                 WeYouSideIcon("🖱", "Touchpad", onClick = onTouchpad)
                 WeYouSideIcon("⇄", if (state.swapped) "Immagini scambiate" else "Scambia TV e GamePad", active = state.swapped) { state.toggleSwap() }
+                EmuGuestsIcon(state.guests)
             }
             PadScreen(state, fullHeight = true)
             Column(
@@ -1446,6 +1518,7 @@ private fun WeYouGamePadContent(state: WeYouState, onTouchpad: () -> Unit) {
         Row(Modifier.fillMaxWidth().height(36.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GameSmallButton("Touchpad", Modifier.weight(1f), onClick = onTouchpad)
             GameSmallButton(if (state.swapped) "⇄ Immagini scambiate" else "⇄ Scambia TV e GamePad", Modifier.weight(1.4f)) { state.toggleSwap() }
+            GameSmallButton(state.guests.chipLabel(), Modifier.weight(0.8f)) { state.guests.toggle() }
             GameSmallButton(if (confirmClose) "Tocca ancora per chiudere" else "✕ Chiudi gioco", Modifier.weight(1.2f)) {
                 if (confirmClose) state.closeGame() else confirmClose = true
             }
@@ -1542,10 +1615,6 @@ private fun WeYouSideIcon(symbol: String, label: String, active: Boolean = false
         Text(symbol, color = Color(0xFFE2E5EA), fontSize = 22.sp)
     }
 }
-
-/** Controller collegato al telefono (non quelli segnati come "esterni", che sono altri giocatori). */
-private fun phoneHasController(): Boolean =
-    PadDevices.connected().any { d -> !PadDevices.isExternal(android.view.InputDevice.getDevice(d.id)) }
 
 /**
  * Schermo del GamePad (854×480): SurfaceView, tocco = touchscreen del GamePad. [fullHeight] = alto

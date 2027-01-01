@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#07080b">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Pad</title>
+<!-- Pad degli amici per gli emulatori (👥 Amici di WeYou e FunCenter2): due levette, croce, tasti della
+     console giusta. Il telefono col gioco manda { t: "emu", pad: "wiiu"|"ps2", player, color, title } e
+     { t: "rumble", on, ms }; la pagina manda i comandi in binario (EmuGuestSeats.parse):
+     [5, tasti in 3 byte (bit = posizione sul pad Xbox, ordine di PadControl), lx, ly, rx, ry]. -->
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; color: #e8eaee;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; -webkit-user-select: none;
+    -webkit-touch-callout: none; overscroll-behavior: none; touch-action: none; }
+  button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+  .hidden { display: none !important; }
+  .dot { width: 14px; height: 14px; border-radius: 50%; background: #888; flex: none; display: inline-block; }
+  .muted { color: #9aa0aa; }
+
+  /* Sala d'attesa */
+  #lobby { position: fixed; inset: 0; display: flex; gap: 18px; padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) 16px max(18px, env(safe-area-inset-left)); overflow: auto; touch-action: pan-y; }
+  #lobby .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+  h1 { margin: 0; font-size: 24px; display: flex; align-items: center; gap: 10px; }
+  .card { background: #12141b; border: 1px solid #23262f; border-radius: 16px; padding: 12px 14px; }
+  #msg { font-size: 18px; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  li { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+  li .r { margin-left: auto; font-size: 13px; color: #9aa0aa; }
+  li.off { opacity: .45; }
+  .btn { background: #1d2029; border-radius: 12px; padding: 12px 16px; font-size: 16px; font-weight: 600; }
+  .btn.main { background: #3d7be0; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input[type=text] { font: inherit; font-size: 16px; padding: 9px 11px; border-radius: 10px; border: 1px solid #2e3138; background: #1b1d22; color: #fff; flex: 1; min-width: 0; user-select: text; -webkit-user-select: text; }
+  .chip { background: #1d2029; border-radius: 999px; padding: 8px 16px; font-size: 15px; }
+  .chip.sel { background: #3d7be0; }
+
+  /* Pad */
+  #pad { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px;
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+  #bar { height: 34px; display: flex; gap: 8px; align-items: center; flex: none; }
+  #bar .info { flex: 1; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bar .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; font-size: 15px; }
+  #controls { flex: 1; display: flex; gap: 12px; min-height: 0; }
+  .side { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .centre { flex: .55; display: flex; flex-direction: column; gap: 10px; justify-content: center; min-width: 0; }
+  .sh { display: flex; gap: 8px; height: 44px; flex: none; }
+  .zone { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .pb { border-radius: 14px; background: #12141b; border: 2px solid var(--b, #555); color: var(--b, #ccc);
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; flex: 1; }
+  .pb.on { background: var(--b, #555); color: #07080b; }
+  .gray { --b: #8a8f99; }
+  /* Croce e tasti: griglia 3×3 quadrata, grande quanto la zona permette. */
+  .grid { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 4px; height: 100%; max-height: 100%; max-width: 100%; aspect-ratio: 1; }
+  .grid .e { visibility: hidden; }
+  .face .pb { border-radius: 50%; font-size: 20px; }
+  .cross .pb { --b: #6b7180; font-size: 16px; border-radius: 10px; }
+  .pair { display: flex; gap: 8px; height: 40px; }
+  .pair .pb { font-size: 13px; border-radius: 20px; }
+  /* Levetta: base fissa al centro della zona, la manopola segue il dito. */
+  .stick { position: relative; height: 100%; max-height: 100%; max-width: 100%; aspect-ratio: 1; border-radius: 50%;
+    border: 3px solid var(--c, #3d7be0); background: rgba(255,255,255,.05); }
+  .stick .knob { position: absolute; width: 42%; height: 42%; left: 29%; top: 29%; border-radius: 50%; background: #fff; pointer-events: none; }
+
+  #rotate { position: fixed; inset: 0; background: #07080b; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 30px; font-size: 18px; }
+  #rotate .ico { font-size: 54px; }
+  @media (orientation: portrait) and (max-width: 900px) { body.playing #rotate { display: flex; } #lobby { flex-direction: column; } #lobby .col { flex: none; } }
+</style>
+</head>
+<body>
+<div id="lobby">
+  <div class="col">
+    <h1><span class="dot" id="meDot"></span><span id="title">Amici</span></h1>
+    <div class="card"><div id="msg">Collegamento…</div><div class="muted" id="sub" style="margin-top:4px"></div></div>
+    <div class="row">
+      <button class="btn main" id="fsBtn">⛶ Schermo intero</button>
+      <button class="btn main hidden" id="backBtn">Al pad</button>
+    </div>
+    <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. Il gioco è sul monitor.</div>
+  </div>
+  <div class="col">
+    <div class="card"><div class="muted" style="margin-bottom:8px">Nella festa</div><ul id="players"></ul></div>
+    <div class="card row"><span class="muted">Nome</span><input type="text" id="name" maxlength="12" autocomplete="off"><button class="btn" id="nameBtn">OK</button></div>
+    <div class="card row"><span class="muted">Vibrazione</span><button class="chip" id="vOn">Sì</button><button class="chip" id="vOff">No</button></div>
+    <div class="row"><button class="btn" id="leaveBtn">Esci dalla festa</button></div>
+  </div>
+</div>
+
+<div id="pad" class="hidden">
+  <div id="bar">
+    <span class="dot" id="padDot"></span>
+    <button class="small" id="fsBtn2">⛶</button>
+    <div class="info" id="info"></div>
+    <button class="small" id="lobbyBtn">☰</button>
+  </div>
+  <div id="controls"></div>
+</div>
+
+<div id="rotate"><div class="ico">↻</div><div>Gira il telefono in orizzontale</div><div class="muted" style="font-size:14px">(oppure tocca ⛶ Schermo intero: lo gira da solo, dove il browser lo permette)</div></div>
+
+<script src="/party.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// Comandi nella posizione del pad Xbox (ordine di PadControl nell'app): l'app li traduce nei tasti
+// della console con le stesse regole dei controller fisici.
+const C = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, START: 8, BACK: 9, GUIDE: 10, LS: 11, RS: 12, UP: 13, DOWN: 14, LEFT: 15, RIGHT: 16 };
+
+// Disposizioni. Tasti a destra: [in alto, a sinistra, a destra, in basso] con etichetta e colore.
+const PADS = {
+  wiiu: {
+    name: 'WeYou', leftStickFirst: true,
+    shL: [['ZL', C.LT], ['L', C.LB]], shR: [['R', C.RB], ['ZR', C.RT]],
+    face: [['X', C.Y, '#60a5fa'], ['Y', C.X, '#facc15'], ['A', C.B, '#f87171'], ['B', C.A, '#4ade80']],
+    mid: [['−', C.BACK], ['+', C.START]], clicks: [['L🕹', C.LS], ['R🕹', C.RS]],
+  },
+  ps2: {
+    name: 'FunCenter2', leftStickFirst: false,
+    shL: [['L2', C.LT], ['L1', C.LB]], shR: [['R1', C.RB], ['R2', C.RT]],
+    face: [['△', C.Y, '#4ade80'], ['□', C.X, '#f472b6'], ['○', C.B, '#f87171'], ['✕', C.A, '#60a5fa']],
+    mid: [['Select', C.BACK], ['Start', C.START]], clicks: [['L3', C.LS], ['R3', C.RS]],
+  },
+};
+
+const store = {
+  get vib() { return localStorage.getItem('emu_vib') !== '0'; },
+  set vib(v) { localStorage.setItem('emu_vib', v ? '1' : '0'); },
+};
+const buzz = p => { if (store.vib && navigator.vibrate) navigator.vibrate(p); };
+
+const emu = { pad: '', player: 0, color: '#888', title: '' };
+let userLobby = false;
+let built = '';
+
+// ---------------------------------------------------------------- Stato dei comandi e invio
+const cur = { buttons: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+let lastKey = '', lastAt = 0, timer = 0;
+const axis = v => Math.round(Math.max(-1, Math.min(1, v || 0)) * 127) & 0xff;
+function flush(force) {
+  clearTimeout(timer); timer = 0;
+  if (Party.state !== 'seated' || !emu.player) return;
+  const b = cur.buttons;
+  const buf = new Uint8Array([5, b & 0xff, (b >> 8) & 0xff, (b >> 16) & 0xff, axis(cur.lx), axis(cur.ly), axis(cur.rx), axis(cur.ry)]);
+  const key = buf.join(',');
+  if (!force && key === lastKey) return;
+  lastKey = key; lastAt = performance.now();
+  Party.sendBinary(buf.buffer);
+}
+/** Tasti subito; levette al massimo 30 volte al secondo. */
+function changed(buttonsChanged) {
+  if (buttonsChanged) return flush(false);
+  const wait = 33 - (performance.now() - lastAt);
+  if (wait <= 0) flush(false);
+  else if (!timer) timer = setTimeout(() => flush(false), wait);
+}
+function setButton(bit, on) {
+  const before = cur.buttons;
+  cur.buttons = on ? (cur.buttons | (1 << bit)) : (cur.buttons & ~(1 << bit));
+  if (cur.buttons !== before) changed(true);
+}
+// Un messaggio perso non deve lasciare un tasto premuto: ogni secondo si rimanda lo stato.
+setInterval(() => flush(true), 1000);
+
+/** Molla tutto (scheda in secondo piano, sala d'attesa, pad rifatto). */
+function releaseAll() {
+  cur.buttons = 0; cur.lx = cur.ly = cur.rx = cur.ry = 0;
+  document.querySelectorAll('.pb.on').forEach(el => el.classList.remove('on'));
+  document.querySelectorAll('.knob').forEach(k => { k.style.left = '29%'; k.style.top = '29%'; });
+  flush(false);
+}
+addEventListener('blur', releaseAll);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+document.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------------------------------------------------------------- Costruzione del pad
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+/** Tasto tenuto: ognuno segue il suo dito (si usano insieme). */
+function holdButton(label, bit, color, cls) {
+  const b = el('div', 'pb' + (cls ? ' ' + cls : ''), label);
+  if (color) b.style.setProperty('--b', color);
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    try { b.setPointerCapture(e.pointerId); } catch (_) {}
+    b.classList.add('on'); buzz(8); setButton(bit, true);
+  });
+  const up = () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); setButton(bit, false); };
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointercancel', up);
+  b.addEventListener('lostpointercapture', up);
+  return b;
+}
+
+/** Griglia 3×3 con i tasti in alto, a sinistra, a destra, in basso. */
+function grid(cls, items) {
+  const g = el('div', 'grid ' + cls);
+  const cells = [null, items[0], null, items[1], null, items[2], null, items[3], null];
+  for (const it of cells) g.appendChild(it ? holdButton(it[0], it[1], it[2]) : el('div', 'pb e'));
+  return g;
+}
+
+/** Levetta: spostamento del dito dal centro della base, sul suo raggio (Y positiva in basso). */
+function stick(which) {
+  const s = el('div', 'stick');
+  const knob = el('div', 'knob');
+  s.appendChild(knob);
+  let id = null;
+  const set = (x, y) => { if (which === 'l') { cur.lx = x; cur.ly = y; } else { cur.rx = x; cur.ry = y; } changed(false); };
+  const move = e => {
+    const r = s.getBoundingClientRect();
+    const R = r.width / 2;
+    const dx = e.clientX - r.left - R, dy = e.clientY - r.top - R;
+    const len = Math.hypot(dx, dy);
+    const k = len > R ? R / len : 1;
+    knob.style.left = (29 + dx * k / r.width * 100) + '%';
+    knob.style.top = (29 + dy * k / r.height * 100) + '%';
+    const dead = 0.08, m = Math.min(1, len / R);
+    const v = m < dead ? 0 : (m - dead) / (1 - dead);
+    set(len ? dx / len * v : 0, len ? dy / len * v : 0);
+  };
+  s.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (id !== null) return;
+    id = e.pointerId;
+    try { s.setPointerCapture(id); } catch (_) {}
+    move(e);
+  });
+  s.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
+  const end = e => { if (e.pointerId !== id) return; id = null; knob.style.left = knob.style.top = '29%'; set(0, 0); };
+  s.addEventListener('pointerup', end);
+  s.addEventListener('pointercancel', end);
+  return s;
+}
+
+function zone(child) { const z = el('div', 'zone'); z.appendChild(child); return z; }
+
+function build() {
+  const p = PADS[emu.pad] || PADS.ps2;
+  if (built === emu.pad) return;
+  built = emu.pad;
+  releaseAll();
+  const box = $('controls');
+  box.textContent = '';
+  const left = el('div', 'side'), centre = el('div', 'centre'), right = el('div', 'side');
+  const shL = el('div', 'sh'); p.shL.forEach(b => shL.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  const shR = el('div', 'sh'); p.shR.forEach(b => shR.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  left.appendChild(shL);
+  const cross = zone(grid('cross', [['▲', C.UP], ['◀', C.LEFT], ['▶', C.RIGHT], ['▼', C.DOWN]]));
+  const ls = zone(stick('l'));
+  // Wii U (Pro Controller): levetta sopra la croce; PS2: croce sopra la levetta.
+  if (p.leftStickFirst) { left.appendChild(ls); left.appendChild(cross); } else { left.appendChild(cross); left.appendChild(ls); }
+  right.appendChild(shR);
+  right.appendChild(zone(grid('face', p.face)));
+  right.appendChild(zone(stick('r')));
+  const mid = el('div', 'pair'); p.mid.forEach(b => mid.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  const clicks = el('div', 'pair'); p.clicks.forEach(b => clicks.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  centre.append(mid, clicks, el('div', 'muted', ''));
+  box.append(left, centre, right);
+}
+
+// ---------------------------------------------------------------- Messaggi dal telefono col gioco
+let rumbleTimer = 0, rumbleUntil = 0;
+function rumble(on, ms) {
+  clearInterval(rumbleTimer); rumbleTimer = 0;
+  if (!on) { if (navigator.vibrate) navigator.vibrate(0); return; }
+  if (!store.vib || !navigator.vibrate) return;
+  // Il telefono non regola la forza: si vibra finché il gioco non dice basta (al massimo 5 s di fila).
+  if (ms > 0) { navigator.vibrate(Math.min(ms, 2000)); return; }
+  rumbleUntil = performance.now() + 5000;
+  navigator.vibrate(400);
+  rumbleTimer = setInterval(() => {
+    if (performance.now() > rumbleUntil) { clearInterval(rumbleTimer); rumbleTimer = 0; return; }
+    navigator.vibrate(400);
+  }, 350);
+}
+
+Party.onmessage = m => {
+  if (m.t === 'emu') {
+    const changedPlayer = m.player !== emu.player;
+    emu.pad = m.pad === 'wiiu' ? 'wiiu' : 'ps2';
+    emu.player = m.player | 0;
+    emu.color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#888';
+    emu.title = String(m.title || '').slice(0, 30);
+    if (changedPlayer) { releaseAll(); if (emu.player) buzz([30, 40, 30]); }
+    render();
+  } else if (m.t === 'rumble') rumble(!!m.on, m.ms | 0);
+};
+let wasSeated = false;
+Party.onchange = () => {
+  // Seduto di nuovo (riconnessione): il telefono riceve subito lo stato dei comandi.
+  const seated = Party.state === 'seated';
+  if (seated && !wasSeated) flush(true);
+  if (!seated) rumble(false);
+  wasSeated = seated;
+  render();
+};
+
+// ---------------------------------------------------------------- Interfaccia
+function render() {
+  const seated = Party.state === 'seated';
+  const playing = seated && emu.player > 0;
+  const showPad = playing && !userLobby;
+  if (playing) build();
+  $('pad').classList.toggle('hidden', !showPad);
+  $('lobby').classList.toggle('hidden', showPad);
+  document.body.classList.toggle('playing', showPad);
+  const color = playing ? emu.color : '#888';
+  document.documentElement.style.setProperty('--c', color);
+  $('meDot').style.background = color;
+  $('padDot').style.background = color;
+  const game = emu.title || Party.game || 'Amici';
+  $('title').textContent = game;
+  document.title = game;
+  if (document.activeElement !== $('name') && Party.name) $('name').value = Party.name;
+  $('msg').textContent = !seated ? Party.stateText()
+    : !emu.pad ? 'Collegato'
+    : playing ? 'Sei il Giocatore ' + emu.player
+    : 'Aspetta: tutti i giocatori sono occupati';
+  $('sub').textContent = seated && Party.rtt >= 0 ? 'ping ' + Party.rtt + ' ms' : '';
+  $('info').textContent = 'Giocatore ' + emu.player + ' · ' + game;
+  $('backBtn').classList.toggle('hidden', !(playing && userLobby));
+  const ul = $('players');
+  ul.textContent = '';
+  for (const pl of Party.players) {
+    const li = el('li', pl.on === false ? 'off' : '');
+    const dot = el('span', 'dot');
+    dot.style.background = /^#[0-9a-f]{6}$/i.test(pl.color) ? pl.color : '#888';
+    // textContent: mai HTML dagli amici.
+    const t = el('span', '', pl.name + (seated && pl.seat === Party.seat ? ' (tu)' : ''));
+    const r = el('span', 'r', pl.on === false ? 'scollegato' : pl.seat === 0 ? 'col gioco' : pl.rtt >= 0 ? pl.rtt + ' ms' : '');
+    li.append(dot, t, r);
+    ul.appendChild(li);
+  }
+  $('vOn').classList.toggle('sel', store.vib);
+  $('vOff').classList.toggle('sel', !store.vib);
+  if (!showPad) releaseAll();
+}
+
+async function fullscreen() {
+  const d = document.documentElement;
+  try {
+    if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (d.requestFullscreen) await d.requestFullscreen({ navigationUI: 'hide' });
+      else if (d.webkitRequestFullscreen) d.webkitRequestFullscreen();
+    }
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+  } catch (_) { /* PC: rotazione non bloccabile */ }
+}
+$('fsBtn').onclick = fullscreen;
+$('fsBtn2').onclick = fullscreen;
+if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) { $('fsBtn').style.display = 'none'; $('fsBtn2').style.display = 'none'; }
+$('lobbyBtn').onclick = () => { releaseAll(); userLobby = true; render(); };
+$('backBtn').onclick = () => { userLobby = false; render(); };
+$('nameBtn').onclick = () => Party.setName($('name').value);
+$('name').addEventListener('keydown', e => { if (e.key === 'Enter') { Party.setName($('name').value); e.target.blur(); } });
+$('vOn').onclick = () => { store.vib = true; render(); };
+$('vOff').onclick = () => { store.vib = false; rumble(false); render(); };
+$('leaveBtn').onclick = () => { releaseAll(); Party.leave(); render(); };
+
+render();
+if (document.readyState === 'complete') Party.start(); else addEventListener('load', () => Party.start());
+</script>
+</body>
+</html>
