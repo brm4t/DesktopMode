@@ -292,6 +292,7 @@ class WeYouState(context: Context) : InternalGame {
         }
 
         override fun onRumble(player: Int, amplitude: Int, durationMs: Long) {
+            count(if (amplitude > 0) "rumbleOn$player" else "rumbleOff$player")
             main.post {
                 if (player !in 0 until WeYouApi.MAX_PLAYERS) return@post
                 val v = amplitude.coerceIn(0, 255) * 257
@@ -315,8 +316,25 @@ class WeYouState(context: Context) : InternalGame {
 
     private val stopRumble = Array(WeYouApi.MAX_PLAYERS) { p -> Runnable { pads.rumble(p, 0, 0) } }
 
+    // FDC-WeYou: contatori temporanei (chiamate al secondo in partita), da togliere.
+    private val diag = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+    internal fun count(k: String) {
+        diag.getOrPut(k) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
+    }
+
+    private val diagLog = object : Runnable {
+        override fun run() {
+            if (closed) return
+            val s = diag.entries.sortedBy { it.key }.joinToString(" ") { "${it.key}=${it.value.getAndSet(0) / 5f}" }
+            if (running) Log.d("FDC-WeYou", "al secondo: $s")
+            main.postDelayed(this, 5_000)
+        }
+    }
+
     // Dopo connection e callback (servono già qui). Ci si collega subito: serve l'elenco dei giochi.
     init {
+        main.postDelayed(diagLog, 5_000)
         WeYouControls.load(appContext)
         if (!WeYou.bind(appContext, connection)) {
             loadingGames = false
@@ -489,6 +507,7 @@ class WeYouState(context: Context) : InternalGame {
 
     /** Tocco sullo schermo del GamePad (pixel della sua Surface). */
     fun padTouch(down: Boolean, x: Float, y: Float) {
+        count("padTouch")
         if (!running) return
         val px = x.toInt().coerceIn(0, maxOf(0, padW - 1))
         val py = y.toInt().coerceIn(0, maxOf(0, padH - 1))
@@ -585,6 +604,7 @@ class WeYouState(context: Context) : InternalGame {
     }
 
     private fun sendMotion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
+        count("motion")
         if (!running) return
         val s = service ?: return
         // oneway: non blocca, niente coda sull'executor (arrivano ~100 volte al secondo).
@@ -607,6 +627,7 @@ class WeYouState(context: Context) : InternalGame {
 
     internal val pads = RemotePads(appContext, object : PadSink {
         override fun sendPad(controller: Int, activeMask: Int, s: PadState) {
+            count("sendPad$controller")
             val controls = pressed(s)
             val before = lastControls[controller].orEmpty()
             lastControls[controller] = controls
@@ -714,9 +735,15 @@ class WeYouState(context: Context) : InternalGame {
         topBar = false
     }
 
-    fun padKey(e: KeyEvent): Boolean = pads.key(e)
+    fun padKey(e: KeyEvent): Boolean {
+        count("padKeyEvt")
+        return pads.key(e)
+    }
 
-    fun padMotion(e: MotionEvent) = pads.motion(e)
+    fun padMotion(e: MotionEvent) {
+        count("padMotionEvt")
+        pads.motion(e)
+    }
 
     /** La finestra non riceve più i controller (in secondo piano, Start aperto): si rilascia tutto. */
     fun padStateGone() = pads.allGone()
@@ -1291,6 +1318,10 @@ private fun PadScreen(state: WeYouState, fullHeight: Boolean = false) {
     AndroidView(
         factory = { ctx ->
             SurfaceView(ctx).apply {
+                // Buffer alla risoluzione vera del GamePad: a tutta altezza la vista è ~2135×1200 e Cemu
+                // ingrandiva lui l'immagine con la GPU (6 volte i pixel, ~10 fps in meno alla TV, 1/1/2027).
+                // Così l'ingrandimento lo fa il compositore del telefono, gratis.
+                holder.setFixedSize(WeYouApi.PAD_WIDTH, WeYouApi.PAD_HEIGHT)
                 holder.addCallback(object : SurfaceHolder.Callback {
                     override fun surfaceCreated(h: SurfaceHolder) {
                         val f = h.surfaceFrame
@@ -1317,7 +1348,13 @@ private fun PadScreen(state: WeYouState, fullHeight: Boolean = false) {
                         val ev = awaitPointerEvent()
                         // Un dito solo, come il touchscreen resistivo del GamePad: vale il primo.
                         val p = ev.changes.firstOrNull() ?: continue
-                        state.padTouch(p.pressed, p.position.x, p.position.y)
+                        if (size.width <= 0 || size.height <= 0) continue
+                        // Dai pixel della vista a quelli del buffer (854×480, vedi setFixedSize).
+                        state.padTouch(
+                            p.pressed,
+                            p.position.x * WeYouApi.PAD_WIDTH / size.width,
+                            p.position.y * WeYouApi.PAD_HEIGHT / size.height,
+                        )
                         ev.changes.forEach { it.consume() }
                     }
                 }
@@ -1325,9 +1362,20 @@ private fun PadScreen(state: WeYouState, fullHeight: Boolean = false) {
     )
 }
 
-/** Giroscopio e accelerometro del telefono al GamePad, ruotati come lo schermo (il port fa così). */
+/**
+ * Giroscopio e accelerometro del telefono al GamePad, ruotati come lo schermo (il port fa così).
+ * Accesi solo in partita e con la fonte "telefono": prima restavano accesi anche col giroscopio del
+ * controller o spento (~100 eventi al secondo buttati, 1/1/2027). Cambiando fonte nel pannello si
+ * ricompone e i sensori si accendono o si spengono.
+ */
 @Composable
 private fun PhoneMotionEffect(state: WeYouState) {
+    if (!state.running || WeYouControls.gyroSource != WeYouControls.GYRO_PHONE) return
+    PhoneMotionListener(state)
+}
+
+@Composable
+private fun PhoneMotionListener(state: WeYouState) {
     val context = LocalContext.current
     DisposableEffect(state) {
         val sm = context.getSystemService(SensorManager::class.java)
