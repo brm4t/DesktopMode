@@ -3,6 +3,7 @@ package it.brm4t.desktopmode.presentation
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.BitmapFactory
 import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.IBinder
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -220,7 +222,23 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
             detail = it.getString(FunCenter2Api.GAME_SERIAL).orEmpty(),
         )
     }
-    override fun pluginIcon(s: IFunCenter2, game: EmuGame): ByteArray? = s.icon(game.id)
+    /**
+     * Copertina: quella del plugin se ne ha una, altrimenti quella già scaricata per codice del disco;
+     * se manca si scarica in sottofondo (Ps2Covers) e compare appena arriva.
+     */
+    override fun pluginIcon(s: IFunCenter2, game: EmuGame): ByteArray? {
+        runCatching { s.icon(game.id) }.getOrNull()?.let { return it }
+        if (game.detail.isEmpty()) return null
+        Ps2Covers.cached(appContext, game.detail)?.let { return it }
+        Ps2Covers.fetch(appContext, game.detail) { bytes ->
+            val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+            if (bmp != null) main.post { game.icon = bmp }
+        }
+        return null
+    }
+
+    /** Custodia del DVD, più alta che larga. */
+    override val coverAspect = 0.72f
     override fun pluginStart(s: IFunCenter2, path: String, tv: Surface, width: Int, height: Int) = s.start(path, tv, width, height, callback)
     override fun pluginTvSurface(s: IFunCenter2, tv: Surface?, width: Int, height: Int) = s.tvSurface(tv, width, height)
     override fun pluginStop(s: IFunCenter2) = s.stop()

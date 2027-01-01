@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -164,14 +165,14 @@ private fun EmuLibrary(state: EmuState<*>, onSettings: () -> Unit) = androidx.co
                 horizontalArrangement = Arrangement.spacedBy(if (narrow) 10.dp else 14.dp),
                 verticalArrangement = Arrangement.spacedBy(if (narrow) 10.dp else 14.dp),
             ) {
-                items(state.games, key = { it.id }) { g -> EmuGameCard(g) { state.play(g) } }
+                items(state.games, key = { it.id }) { g -> EmuGameCard(g, state.coverAspect) { state.play(g) } }
             }
         }
     }
 }
 
 @Composable
-private fun EmuGameCard(game: EmuGame, onClick: () -> Unit) {
+private fun EmuGameCard(game: EmuGame, coverAspect: Float, onClick: () -> Unit) {
     Column(
         Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF1A1D25))
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(14.dp))
@@ -179,9 +180,10 @@ private fun EmuGameCard(game: EmuGame, onClick: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A34)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().aspectRatio(coverAspect).clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A34)), contentAlignment = Alignment.Center) {
             val icon = game.icon
-            if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.fillMaxSize())
+            // Riempie il riquadro: le copertine hanno già le sue proporzioni (al massimo si perde un filo ai bordi).
+            if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Text("🎮", fontSize = 40.sp)
         }
         Text(game.name, color = Color.White, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)

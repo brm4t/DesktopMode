@@ -77,6 +77,9 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
     protected abstract fun pluginGames(s: S): List<EmuGame>
     protected abstract fun pluginIcon(s: S, game: EmuGame): ByteArray?
 
+    /** Proporzioni (larghezza/altezza) delle copertine nell'elenco: 1 = icone quadrate (Wii U). */
+    open val coverAspect: Float = 1f
+
     /** Avvia [path] nella Surface [tv]: lo stato arriva a [onPluginState] dal callback della sottoclasse. */
     protected abstract fun pluginStart(s: S, path: String, tv: Surface, width: Int, height: Int)
     protected abstract fun pluginTvSurface(s: S, tv: Surface?, width: Int, height: Int)
