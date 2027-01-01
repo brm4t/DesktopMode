@@ -147,5 +147,8 @@ sorgente pubblicato), ma è una richiesta degli autori: l'avviso resta acceso, e
     pad Xbox, tradotti con `buttonFor` come i controller). Corretto anche `phoneHasController`: ora segue il giocatore
     scelto nel pannello Comandi, non solo Interno/Esterno. Quando WeYou passa a EmuState: `guestPad = "wiiu"` nel suo
     EmuPadSpec e si tolgono da WeYouState i metodi guest*.
-  - Rimandati: consumi di FunCenter2 (EnergyRecorder/EnergyStats come WeYou), copertine, driver Turnip, icona definitiva
-    (ora provvisoria, da fare con tools/icons/icone.mjs dopo un'anteprima).
+  - f072fed (fase 3 fatta): WeYou su EmuState/EmuWindow/EmuControls (WeYou.kt ~850 righe, guestPad = "wiiu", niente
+    più guest* in WeYouState), tolti i rami doppi WeYouState/EmuState nel desktop e WeYouNotificationReceiver.
+    Installato (app 2.0.1308): da riprovare WeYou.
+  - Rimandati: consumi di FunCenter2 (EnergyRecorder/EnergyStats come WeYou), copertine, icona definitiva
+    (ora provvisoria, da fare con tools/icons/icone.mjs dopo un'anteprima), grilletti a pressione, risoluzione interna, CI.
