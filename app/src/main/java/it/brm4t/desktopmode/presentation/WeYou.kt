@@ -546,10 +546,13 @@ class WeYouState(context: Context) : InternalGame {
                 if (haveG && haveA) {
                     haveG = false
                     haveA = false
-                    // Assi del controller come li dà Android (tenuto in mano come un pad), accelerometro in g
-                    // come per il telefono.
+                    // Android dà gli assi del controller come quelli di un telefono: piatto in mano = gravità
+                    // su Z. Il GamePad per Cemu (come il telefono in orizzontale) è "dritto" tenuto in piedi,
+                    // gravità su Y: col controller piatto bisognava alzarlo di 90° per andare dritti.
+                    // Rotazione di 90° attorno a X: pad(x, y, z) = controller(x, z, −y). Così piatto = dritto e
+                    // inclinarlo a destra/sinistra sterza (come il Pro Controller su Switch).
                     val k = android.hardware.SensorManager.GRAVITY_EARTH
-                    sendMotion(e.timestamp, g[0], g[1], g[2], a[0] / k, a[1] / k, a[2] / k)
+                    sendMotion(e.timestamp, g[0], g[2], -g[1], a[0] / k, a[2] / k, -a[1] / k)
                 }
             }
 
