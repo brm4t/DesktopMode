@@ -81,7 +81,14 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
     protected abstract fun pluginStart(s: S, path: String, tv: Surface, width: Int, height: Int)
     protected abstract fun pluginTvSurface(s: S, tv: Surface?, width: Int, height: Int)
     protected abstract fun pluginStop(s: S)
-    protected abstract fun pluginButton(s: S, player: Int, button: Int, down: Boolean)
+    /** [pressure] da 0 a 1 (1 = a fondo): minore di 1 solo con [analogTriggers], dai grilletti del controller. */
+    protected abstract fun pluginButton(s: S, player: Int, button: Int, down: Boolean, pressure: Float = 1f)
+
+    /**
+     * I grilletti analogici del controller premono il loro tasto con la pressione vera (DualShock 2: i
+     * tasti sono sensibili alla pressione) e già da un filo di corsa, invece che a metà come un tasto.
+     */
+    protected open val analogTriggers: Boolean = false
 
     /** Levetta [stick] (0 = sinistra, 1 = destra), x e y da -1 a 1, y positiva in basso. */
     protected abstract fun pluginStick(s: S, player: Int, stick: Int, x: Float, y: Float)
@@ -485,13 +492,38 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
     private val lastButtons = HashMap<Int, Set<Int>>()
     private val lastControls = HashMap<Int, Set<PadControl>>()
 
-    /** Comandi del pad Xbox premuti in [s] (grilletti oltre metà corsa = premuti). */
+    /** Ultimo gradino di pressione mandato per controller e tasto (solo con [analogTriggers]). */
+    private val lastPressure = HashMap<Int, HashMap<Int, Int>>()
+
+    /** Comandi del pad Xbox premuti in [s] (grilletti oltre metà corsa = premuti, con [analogTriggers] da poco). */
     private fun pressed(s: PadState): Set<PadControl> = PadControl.entries.filterTo(HashSet()) {
+        val on = if (analogTriggers) TRIGGER_ANALOG_ON else TRIGGER_ON
         when (it) {
-            PadControl.LT -> s.lt > TRIGGER_ON
-            PadControl.RT -> s.rt > TRIGGER_ON
+            PadControl.LT -> s.lt > on
+            PadControl.RT -> s.rt > on
             else -> s.buttons and it.flag != 0
         }
+    }
+
+    /**
+     * Pressione in gradini (1..[PRESSURE_STEPS]) dei tasti premuti solo dai grilletti: a gradini per non
+     * mandare al plugin una chiamata per ogni minimo movimento. Un tasto premuto anche da un comando
+     * digitale vale a fondo.
+     */
+    private fun triggerSteps(s: PadState, controls: Set<PadControl>): Map<Int, Int> {
+        if (!analogTriggers) return emptyMap()
+        val c = this.controls
+        val digital = (controls - PadControl.LT - PadControl.RT).mapTo(HashSet()) { c.buttonFor(it) }
+        val out = HashMap<Int, Int>()
+        for ((t, v) in listOf(PadControl.LT to s.lt, PadControl.RT to s.rt)) {
+            if (t !in controls) continue
+            val b = c.buttonFor(t).takeIf { it > 0 } ?: continue
+            // Quasi a fondo = a fondo: molti grilletti non arrivano proprio a 255.
+            val step = if (b in digital || v >= TRIGGER_FULL) PRESSURE_STEPS
+            else (v * PRESSURE_STEPS / TRIGGER_FULL).coerceIn(1, PRESSURE_STEPS)
+            out[b] = maxOf(out[b] ?: 0, step)
+        }
+        return out
     }
 
     internal val pads by lazy {
@@ -521,9 +553,25 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
                 val ly = -s.lsy / 32767f * (if (c.invertLeftY) -1f else 1f)
                 val rx = s.rsx / 32767f
                 val ry = -s.rsy / 32767f * (if (c.invertRightY) -1f else 1f)
+                val steps = triggerSteps(s, controls)
+                val sent = lastPressure.getOrPut(controller) { HashMap() }
                 runCatching {
-                    for (b in old - now) pluginButton(s0, controller, b, false)
-                    for (b in now - old) pluginButton(s0, controller, b, true)
+                    for (b in old - now) {
+                        sent.remove(b)
+                        pluginButton(s0, controller, b, false)
+                    }
+                    for (b in now - old) {
+                        val st = steps[b] ?: PRESSURE_STEPS
+                        sent[b] = st
+                        pluginButton(s0, controller, b, true, st.toFloat() / PRESSURE_STEPS)
+                    }
+                    // Grilletto già premuto che cambia corsa: stesso tasto, pressione nuova.
+                    for ((b, st) in steps) {
+                        if (b in old && b in now && sent[b] != st) {
+                            sent[b] = st
+                            pluginButton(s0, controller, b, true, st.toFloat() / PRESSURE_STEPS)
+                        }
+                    }
                     pluginStick(s0, controller, 0, lx, ly)
                     pluginStick(s0, controller, 1, rx, ry)
                 }
@@ -532,6 +580,7 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
             override fun removePad(controller: Int, activeMask: Int) {
                 val s0 = service ?: return
                 val held = lastButtons.remove(controller).orEmpty()
+                lastPressure.remove(controller)
                 runCatching {
                     for (b in held) pluginButton(s0, controller, b, false)
                     pluginStick(s0, controller, 0, 0f, 0f)
@@ -706,6 +755,10 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
         const val STATE_CLOSED = 4
         private const val HINT_MS = 5_000L
         private const val TRIGGER_ON = 100
+        /** Con [analogTriggers]: premuto da un filo di corsa (~5%), sotto è rumore del grilletto a riposo. */
+        private const val TRIGGER_ANALOG_ON = 12
+        private const val TRIGGER_FULL = 250
+        private const val PRESSURE_STEPS = 32
         /** Rotella del modo Mouse: pixel per scatto. */
         private const val SCROLL_PX = 40f
         private const val TOP_BAR_MS = 5_000L

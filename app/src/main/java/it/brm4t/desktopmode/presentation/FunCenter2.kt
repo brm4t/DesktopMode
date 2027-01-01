@@ -220,7 +220,10 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
     override fun pluginStart(s: IFunCenter2, path: String, tv: Surface, width: Int, height: Int) = s.start(path, tv, width, height, callback)
     override fun pluginTvSurface(s: IFunCenter2, tv: Surface?, width: Int, height: Int) = s.tvSurface(tv, width, height)
     override fun pluginStop(s: IFunCenter2) = s.stop()
-    override fun pluginButton(s: IFunCenter2, player: Int, button: Int, down: Boolean) = s.button(player, button, down, 1f)
+    // L2/R2 (e qualunque tasto messo su un grilletto) con la pressione vera del grilletto del controller.
+    override val analogTriggers = true
+    override fun pluginButton(s: IFunCenter2, player: Int, button: Int, down: Boolean, pressure: Float) =
+        s.button(player, button, down, pressure)
     override fun pluginStick(s: IFunCenter2, player: Int, stick: Int, x: Float, y: Float) =
         s.stick(player, if (stick == 0) FunCenter2Api.STICK_LEFT else FunCenter2Api.STICK_RIGHT, x, y)
     override fun onGameRunning() {

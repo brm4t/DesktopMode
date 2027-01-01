@@ -199,7 +199,7 @@ class WeYouState(context: Context) : EmuState<IWeYou>(context, WeYouControls) {
     override fun pluginStart(s: IWeYou, path: String, tv: Surface, width: Int, height: Int) = s.start(path, tv, width, height, callback)
     override fun pluginTvSurface(s: IWeYou, tv: Surface?, width: Int, height: Int) = s.tvSurface(tv, width, height)
     override fun pluginStop(s: IWeYou) = s.stop()
-    override fun pluginButton(s: IWeYou, player: Int, button: Int, down: Boolean) = s.button(player, button, down)
+    override fun pluginButton(s: IWeYou, player: Int, button: Int, down: Boolean, pressure: Float) = s.button(player, button, down)
     override fun pluginStick(s: IWeYou, player: Int, stick: Int, x: Float, y: Float) =
         s.stick(player, if (stick == 0) WeYouApi.STICK_LEFT else WeYouApi.STICK_RIGHT, x, y)
     override fun onAttached(s: IWeYou) = WeYou.attached(s)
