@@ -10,7 +10,10 @@
      console giusta. Il telefono col gioco manda { t: "emu", pad: "wiiu"|"ps2", player, color, title, game } e
      { t: "rumble", on, ms }; la pagina manda i comandi in binario (EmuGuestSeats.parse):
      [5, tasti in 3 byte (bit = posizione sul pad Xbox, ordine di PadControl), lx, ly, rx, ry].
-     ✎ = tasti da nascondere, scelti dall'amico e ricordati nel suo browser per ogni gioco. -->
+     Scelte dell'amico (✎), ricordate nel suo browser per ogni gioco: tasti nascosti, tasti a blocco
+     (un tocco preme, il successivo rilascia), levetta sinistra col dito o con l'inclinazione (volante).
+     Il lucchetto 🔒 al centro blocca il prossimo tasto toccato. Tutto resta nella pagina: al telefono col
+     gioco arrivano solo "tasto premuto" e "levetta a X", come da un pad normale. -->
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; color: #e8eaee;
@@ -45,17 +48,26 @@
   .bar .info { flex: 1; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .bar .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; font-size: 15px; }
   .bar .small.main { background: #3d7be0; }
-  #editBar .info { text-align: left; font-size: 14px; font-weight: 600; }
-  #editBar .chip { padding: 6px 12px; font-size: 13px; white-space: nowrap; }
-  #controls { flex: 1; display: flex; gap: 12px; min-height: 0; }
+  #editBar { gap: 6px; }
+  #editBar .lab { font-size: 12px; color: #9aa0aa; white-space: nowrap; }
+  #editBar .chip { padding: 6px 11px; font-size: 13px; white-space: nowrap; }
+  #editBar .fill { flex: 1; }
+  #controls { flex: 1; display: flex; gap: 12px; min-height: 0; position: relative; }
   .side { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .centre { flex: .55; display: flex; flex-direction: column; gap: 10px; justify-content: center; min-width: 0; }
   .sh { display: flex; gap: 8px; height: 44px; flex: none; }
-  .zone { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+  .zone { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; position: relative; }
   .pb { border-radius: 14px; background: #12141b; border: 2px solid var(--b, #555); color: var(--b, #ccc);
     display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; flex: 1; position: relative; }
   .pb.on { background: var(--b, #555); color: #07080b; }
   .gray { --b: #8a8f99; }
+  /* Lucchetto dei tasti: piccolo badge giallo (tasto a blocco o tenuto premuto dal lucchetto). */
+  .pb .lockb { display: none; position: absolute; right: -6px; top: -8px; font-size: 11px; line-height: 1.4;
+    background: #facc15; color: #000; border-radius: 8px; padding: 0 4px; pointer-events: none; }
+  .pb.latchable .lockb, .pb.latched .lockb { display: block; }
+  #lockBtn { flex: none; height: 54px; font-size: 22px; --b: #facc15; }
+  #lockBtn.armed { background: #facc15; color: #000; box-shadow: 0 0 0 4px #facc1544; }
+  #lockHint { font-size: 11px; color: #facc15; text-align: center; min-height: 14px; }
   /* Croce e tasti: griglia 3×3 quadrata, grande quanto la zona permette. */
   .grid { display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 4px; height: 100%; max-height: 100%; max-width: 100%; aspect-ratio: 1; }
   .grid .e { visibility: hidden; }
@@ -67,6 +79,15 @@
   .stick { position: relative; height: 100%; max-height: 100%; max-width: 100%; aspect-ratio: 1; border-radius: 50%;
     border: 3px solid var(--c, #3d7be0); background: rgba(255,255,255,.05); }
   .stick .knob { position: absolute; width: 42%; height: 42%; left: 29%; top: 29%; border-radius: 50%; background: #fff; pointer-events: none; }
+  /* Volante: anello spesso che ruota con l'inclinazione (segno in alto); il dito sterza lo stesso. */
+  .stick .ring { display: none; position: absolute; inset: -3px; border-radius: 50%; border: 10px solid var(--c, #3d7be0); pointer-events: none; }
+  .stick .ring::after { content: ''; position: absolute; left: 50%; top: -16px; width: 14px; height: 24px; margin-left: -7px; border-radius: 6px; background: #fff; }
+  .stick.tilt { border-color: transparent; }
+  .stick.tilt .ring { display: block; }
+  .stick.tilt .knob { width: 30%; height: 30%; left: 35%; top: 35%; opacity: .6; }
+  .wbtn { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); background: #1d2029; border-radius: 10px; padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+  .werr { position: absolute; top: 0; left: 0; right: 0; text-align: center; font-size: 12px; color: #fca5a5; pointer-events: none; }
+  .gear { position: absolute; bottom: 0; right: 0; background: #3d7be0; border-radius: 10px; padding: 6px 10px; font-size: 13px; }
 
   /* Tasti nascosti: fuori dal pad; nelle griglie il posto resta (A resta a destra anche senza X e Y). */
   .gone { display: none !important; }
@@ -75,6 +96,16 @@
   body.editing #controls [data-k] { outline: 2px dashed #ffffff30; outline-offset: 2px; }
   body.editing .off { opacity: .25; background: repeating-linear-gradient(45deg, #ffffff14 0 6px, transparent 6px 12px); }
   body.editing .knob { display: none; }
+  body:not(.editing) .gear { display: none; }
+  body.editing .wbtn { display: none; }
+
+  /* Scheda della levetta sinistra (in ✎). */
+  #stickCfg { position: absolute; left: 0; top: 0; bottom: 0; width: min(360px, 60%); z-index: 3; background: #12141bf8; border: 1px solid #ffffff22;
+    border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; overflow: auto; touch-action: pan-y; }
+  #stickCfg .r { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  #stickCfg .chip { padding: 6px 12px; font-size: 14px; }
+  #stickCfg .lab { width: 86px; font-size: 13px; color: #9aa0aa; }
+  #stickCfg .note { font-size: 12px; color: #8a90a0; }
 
   #rotate { position: fixed; inset: 0; background: #07080b; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 30px; font-size: 18px; }
   #rotate .ico { font-size: 54px; }
@@ -90,7 +121,8 @@
       <button class="btn main" id="fsBtn">⛶ Schermo intero</button>
       <button class="btn main hidden" id="backBtn">Al pad</button>
     </div>
-    <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. Il gioco è sul monitor. Con ✎ nascondi i tasti che non ti servono.</div>
+    <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. Il gioco è sul monitor. Con ✎ nascondi i tasti che non ti servono,
+      scegli quelli a blocco e il volante.</div>
   </div>
   <div class="col">
     <div class="card"><div class="muted" style="margin-bottom:8px">Nella festa</div><ul id="players"></ul></div>
@@ -109,10 +141,13 @@
     <button class="small" id="lobbyBtn">☰</button>
   </div>
   <div class="bar hidden" id="editBar">
-    <div class="info">✎ Tocca i tasti da togliere</div>
+    <span class="lab">Tocca per:</span>
+    <button class="chip" id="modeHide">Nascondere</button>
+    <button class="chip" id="modeLatch">Bloccare 🔒</button>
+    <span class="fill"></span>
     <button class="chip" data-preset="all">Tutti</button>
     <button class="chip" data-preset="drive">Guida</button>
-    <button class="chip" data-preset="min">Solo levetta + 2 tasti</button>
+    <button class="chip" data-preset="min">Levetta + 2</button>
     <button class="small main" id="editDone">Fatto</button>
   </div>
   <div id="controls"></div>
@@ -120,7 +155,21 @@
 
 <div id="rotate"><div class="ico">↻</div><div>Gira il telefono in orizzontale</div><div class="muted" style="font-size:14px">(oppure tocca ⛶ Schermo intero: lo gira da solo, dove il browser lo permette)</div></div>
 
+<script>
+// Arrivati in https per il volante: le scelte fatte nella pagina http (altra origine, altro
+// localStorage) viaggiano nell'indirizzo (#cfg=…). Prima di motion.js, che ripulisce l'indirizzo.
+(() => {
+  const m = location.hash.match(/^#cfg=(.*)$/);
+  if (!m) return;
+  try {
+    const o = JSON.parse(decodeURIComponent(m[1]));
+    for (const k in o) if (k.startsWith('emu_') && typeof o[k] === 'string') localStorage.setItem(k, o[k]);
+  } catch (_) { /* indirizzo rovinato: si riparte dalle scelte di serie */ }
+  history.replaceState(null, '', location.pathname + location.search);
+})();
+</script>
 <script src="/party.js"></script>
+<script src="/motion.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -145,13 +194,15 @@ const PADS = {
   },
 };
 
-// Modelli di ✎: cosa resta visibile (chiavi: 'b' + comando, 'cross', 'ls', 'rs').
-// Guida (Mario Kart): levetta sinistra, i due tasti in basso a destra, i dorsali, Start/+.
+// Modelli di ✎: cosa resta visibile (chiavi: 'b' + comando, 'cross', 'ls', 'rs', 'lock').
+// Guida (Mario Kart): levetta sinistra, i due tasti in basso a destra, i dorsali, Start/+, il lucchetto.
 const PRESETS = {
   all: null,
-  drive: ['ls', 'b' + C.A, 'b' + C.B, 'b' + C.LB, 'b' + C.RB, 'b' + C.START],
-  min: ['ls', 'b' + C.A, 'b' + C.B],
+  drive: ['ls', 'lock', 'b' + C.A, 'b' + C.B, 'b' + C.LB, 'b' + C.RB, 'b' + C.START],
+  min: ['ls', 'lock', 'b' + C.A, 'b' + C.B],
 };
+/** Sensibilità del volante: moltiplica l'inclinazione (Media = 35° per sterzare del tutto). */
+const SENS = { low: 0.7, mid: 1, high: 1.5 };
 
 const store = {
   get vib() { return localStorage.getItem('emu_vib') !== '0'; },
@@ -163,53 +214,63 @@ const emu = { pad: '', player: 0, color: '#888', title: '', game: '' };
 let userLobby = false;
 let built = '';
 let editing = false;
-let hidden = new Set();
+/** In ✎: 'hide' = il tocco nasconde/rimette, 'latch' = il tocco fa il tasto a blocco. */
+let editMode = 'hide';
 
-// ---------------------------------------------------------------- Tasti nascosti (✎)
-/** Per gioco (Mario Kart la sua scelta, Smash la sua); senza nome del gioco, per console. */
-const hideKey = () => 'emu_hide_' + emu.pad + '_' + (emu.game || '');
-function loadHidden() {
-  try { hidden = new Set(JSON.parse(localStorage.getItem(hideKey()) || '[]')); } catch (_) { hidden = new Set(); }
+// ---------------------------------------------------------------- Scelte dell'amico (✎), per gioco
+/** hide = chiavi nascoste; latch = tasti a blocco; lmode = levetta sinistra 'finger'|'tilt'; sens. */
+let cfg = { hide: [], latch: [], lmode: 'finger', sens: 'mid' };
+/** Per gioco (Mario Kart le sue, Smash le sue); senza nome del gioco, per console. */
+const cfgKey = () => 'emu_cfg_' + emu.pad + '_' + (emu.game || '');
+function loadCfg() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(cfgKey()) || 'null'); } catch (_) { /* rovinate: di serie */ }
+  cfg = {
+    hide: Array.isArray(o && o.hide) ? o.hide : [],
+    latch: Array.isArray(o && o.latch) ? o.latch : [],
+    lmode: o && o.lmode === 'tilt' ? 'tilt' : 'finger',
+    sens: o && SENS[o.sens] ? o.sens : 'mid',
+  };
 }
-function saveHidden() { localStorage.setItem(hideKey(), JSON.stringify([...hidden])); }
+function saveCfg() { localStorage.setItem(cfgKey(), JSON.stringify(cfg)); }
+const has = (list, k) => list.includes(k);
+function toggleIn(list, k) { const i = list.indexOf(k); if (i >= 0) list.splice(i, 1); else list.push(k); }
 const allKeys = () => [...$('controls').querySelectorAll('[data-k]')].map(e => e.dataset.k);
-
-function toggleHidden(k) {
-  if (hidden.has(k)) hidden.delete(k); else hidden.add(k);
-  saveHidden();
-  buzz(8);
-  applyHidden();
-}
 
 function applyPreset(name) {
   const keep = PRESETS[name];
-  hidden = new Set(keep ? allKeys().filter(k => !keep.includes(k)) : []);
-  saveHidden();
-  applyHidden();
+  cfg.hide = keep ? allKeys().filter(k => !keep.includes(k)) : [];
+  saveCfg();
+  applyCfg();
 }
 
 /**
  * In gioco i nascosti spariscono e le zone rimaste vuote (dorsali, croce, tasti, centro, colonne)
  * lasciano il posto al resto, che si allarga. In modifica si vede tutto, i nascosti sbiaditi.
  */
-function applyHidden() {
+function applyCfg() {
   const box = $('controls');
   box.querySelectorAll('[data-k]').forEach(e => {
-    const h = hidden.has(e.dataset.k);
+    const k = e.dataset.k, h = has(cfg.hide, k);
     e.classList.toggle('off', editing && h);
     e.classList.toggle('gone', !editing && h);
+    e.classList.toggle('latchable', has(cfg.latch, k));
   });
   box.querySelectorAll('[data-auto]').forEach(c => {
-    const any = [...c.querySelectorAll('[data-k]')].some(e => !hidden.has(e.dataset.k));
+    const any = [...c.querySelectorAll('[data-k]')].some(e => !has(cfg.hide, e.dataset.k));
     c.classList.toggle('gone', !editing && !any);
   });
   // Modello uguale alla scelta attuale: evidenziato.
   const keys = allKeys();
   document.querySelectorAll('#editBar [data-preset]').forEach(b => {
     const keep = PRESETS[b.dataset.preset];
-    const want = new Set(keep ? keys.filter(k => !keep.includes(k)) : []);
-    b.classList.toggle('sel', want.size === hidden.size && [...want].every(k => hidden.has(k)));
+    const want = keep ? keys.filter(k => !keep.includes(k)) : [];
+    b.classList.toggle('sel', want.length === cfg.hide.length && want.every(k => has(cfg.hide, k)));
   });
+  $('modeHide').classList.toggle('sel', editMode === 'hide');
+  $('modeLatch').classList.toggle('sel', editMode === 'latch');
+  renderWheel();
+  renderStickCfg();
 }
 
 function setEditing(on) {
@@ -218,11 +279,28 @@ function setEditing(on) {
   document.body.classList.toggle('editing', on);
   $('bar').classList.toggle('hidden', on);
   $('editBar').classList.toggle('hidden', !on);
-  applyHidden();
+  if (!on) $('stickCfg') && $('stickCfg').classList.add('hidden');
+  applyCfg();
+}
+
+/** Tocco in ✎ su una parte del pad: nasconde/rimette, o (solo i tasti) la fa a blocco. */
+function editTap(k, isButton) {
+  if (editMode === 'latch') {
+    if (!isButton) return;
+    toggleIn(cfg.latch, k);
+  } else {
+    toggleIn(cfg.hide, k);
+  }
+  saveCfg();
+  buzz(8);
+  applyCfg();
 }
 
 // ---------------------------------------------------------------- Stato dei comandi e invio
 const cur = { buttons: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
+/** Levetta sinistra: dito e volante separati, si manda il più ampio. */
+const finger = { x: 0, y: 0 };
+let tiltX = 0;
 let lastKey = '', lastAt = 0, timer = 0;
 const axis = v => Math.round(Math.max(-1, Math.min(1, v || 0)) * 127) & 0xff;
 function flush(force) {
@@ -247,14 +325,39 @@ function setButton(bit, on) {
   cur.buttons = on ? (cur.buttons | (1 << bit)) : (cur.buttons & ~(1 << bit));
   if (cur.buttons !== before) changed(true);
 }
+function leftOut() {
+  const t = cfg.lmode === 'tilt' && !editing ? tiltX : 0;
+  cur.lx = Math.abs(finger.x) > Math.abs(t) ? finger.x : t;
+  cur.ly = finger.y;
+  changed(false);
+}
 // Un messaggio perso non deve lasciare un tasto premuto: ogni secondo si rimanda lo stato.
 setInterval(() => flush(true), 1000);
 
-/** Molla tutto (scheda in secondo piano, sala d'attesa, modifica, pad rifatto). */
+// ---------------------------------------------------------------- Lucchetto e tasti a blocco
+/** Tasti tenuti premuti dal blocco (bit). */
+const latched = new Set();
+let armed = false;
+function setArmed(on) {
+  armed = on;
+  const b = $('lockBtn');
+  if (b) b.classList.toggle('armed', on);
+  const h = $('lockHint');
+  if (h) h.textContent = on ? 'tocca un tasto' : '';
+}
+
+/**
+ * Molla tutto, anche i tasti bloccati (scheda in secondo piano, sala d'attesa, ✎, pad rifatto,
+ * collegamento perso): niente tasti premuti nel gioco a nome di chi non sta giocando.
+ */
 function releaseAll() {
   cur.buttons = 0; cur.lx = cur.ly = cur.rx = cur.ry = 0;
+  finger.x = finger.y = 0;
+  latched.clear();
+  setArmed(false);
   document.querySelectorAll('.pb.on').forEach(el => el.classList.remove('on'));
-  document.querySelectorAll('.knob').forEach(k => { k.style.left = '29%'; k.style.top = '29%'; });
+  document.querySelectorAll('.pb.latched').forEach(el => el.classList.remove('latched'));
+  document.querySelectorAll('.knob').forEach(k => { k.style.left = ''; k.style.top = ''; });
   flush(false);
 }
 addEventListener('blur', releaseAll);
@@ -265,20 +368,44 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 /**
- * Tasto tenuto: ognuno segue il suo dito (si usano insieme). In modifica il tocco lo nasconde o lo
- * rimette: [group] = chiave del blocco che si toglie insieme (la croce), altrimenti il tasto da solo.
+ * Tasto (anche i grilletti). Tenuto: segue il suo dito (si usano insieme). A blocco (scelto in ✎, o
+ * col lucchetto armato): un tocco lo preme, il tocco dopo lo rilascia. In ✎ il tocco lo modifica:
+ * [group] = chiave del blocco che si toglie insieme (la croce), altrimenti il tasto da solo.
  */
 function holdButton(label, bit, color, cls, group) {
   const b = el('div', 'pb' + (cls ? ' ' + cls : ''), label);
   if (color) b.style.setProperty('--b', color);
-  if (!group) b.dataset.k = 'b' + bit;
+  const k = group || 'b' + bit;
+  if (!group) { b.dataset.k = k; b.appendChild(el('span', 'lockb', '🔒')); }
+  let toggled = false;
   b.addEventListener('pointerdown', e => {
     e.preventDefault();
-    if (editing) { toggleHidden(group || 'b' + bit); return; }
+    if (editing) { editTap(k, !group); return; }
+    if (latched.has(bit)) {
+      latched.delete(bit);
+      b.classList.remove('on', 'latched');
+      toggled = true;
+      setButton(bit, false);
+      return;
+    }
+    if (armed || (!group && has(cfg.latch, k))) {
+      latched.add(bit);
+      b.classList.add('on', 'latched');
+      toggled = true;
+      if (armed) setArmed(false);
+      buzz(15);
+      setButton(bit, true);
+      return;
+    }
+    toggled = false;
     try { b.setPointerCapture(e.pointerId); } catch (_) {}
     b.classList.add('on'); buzz(8); setButton(bit, true);
   });
-  const up = () => { if (!b.classList.contains('on')) return; b.classList.remove('on'); setButton(bit, false); };
+  const up = () => {
+    if (toggled) { toggled = false; return; }
+    if (!b.classList.contains('on') || latched.has(bit)) return;
+    b.classList.remove('on'); setButton(bit, false);
+  };
   b.addEventListener('pointerup', up);
   b.addEventListener('pointercancel', up);
   b.addEventListener('lostpointercapture', up);
@@ -293,35 +420,41 @@ function grid(cls, items, group) {
   return g;
 }
 
-/** Levetta: spostamento del dito dal centro della base, sul suo raggio (Y positiva in basso). */
+/** Levetta: spostamento del dito dal centro della base, sul suo raggio (Y positiva in basso). Niente blocco. */
 function stick(which) {
   const s = el('div', 'stick');
+  if (which === 'l') s.id = 'lstick';
+  s.appendChild(el('div', 'ring'));
   const knob = el('div', 'knob');
   s.appendChild(knob);
   let id = null;
-  const set = (x, y) => { if (which === 'l') { cur.lx = x; cur.ly = y; } else { cur.rx = x; cur.ry = y; } changed(false); };
+  const set = (x, y) => {
+    if (which === 'l') { finger.x = x; finger.y = y; leftOut(); }
+    else { cur.rx = x; cur.ry = y; changed(false); }
+  };
   const move = e => {
     const r = s.getBoundingClientRect();
     const R = r.width / 2;
     const dx = e.clientX - r.left - R, dy = e.clientY - r.top - R;
     const len = Math.hypot(dx, dy);
     const k = len > R ? R / len : 1;
-    knob.style.left = (29 + dx * k / r.width * 100) + '%';
-    knob.style.top = (29 + dy * k / r.height * 100) + '%';
+    const kw = knob.offsetWidth / r.width * 100;
+    knob.style.left = (50 - kw / 2 + dx * k / r.width * 100) + '%';
+    knob.style.top = (50 - kw / 2 + dy * k / r.height * 100) + '%';
     const dead = 0.08, m = Math.min(1, len / R);
     const v = m < dead ? 0 : (m - dead) / (1 - dead);
     set(len ? dx / len * v : 0, len ? dy / len * v : 0);
   };
   s.addEventListener('pointerdown', e => {
     e.preventDefault();
-    if (editing) { toggleHidden(which + 's'); return; }
+    if (editing) { editTap(which + 's', false); return; }
     if (id !== null) return;
     id = e.pointerId;
     try { s.setPointerCapture(id); } catch (_) {}
     move(e);
   });
   s.addEventListener('pointermove', e => { if (e.pointerId === id) move(e); });
-  const end = e => { if (e.pointerId !== id) return; id = null; knob.style.left = knob.style.top = '29%'; set(0, 0); };
+  const end = e => { if (e.pointerId !== id) return; id = null; knob.style.left = knob.style.top = ''; set(0, 0); };
   s.addEventListener('pointerup', end);
   s.addEventListener('pointercancel', end);
   return s;
@@ -337,13 +470,29 @@ function zone(child, k, auto) {
 }
 const auto = e => { e.dataset.auto = '1'; return e; };
 
+/** Zona della levetta sinistra: la levetta (o volante), il pulsante Centra/Attiva, ⚙ in modifica. */
+function leftStickZone() {
+  const z = zone(stick('l'), 'ls');
+  const w = el('button', 'wbtn hidden', '');
+  w.id = 'wBtn';
+  w.addEventListener('pointerdown', e => e.stopPropagation());
+  w.onclick = () => { if (PartyMotion.active) PartyMotion.center(); else startMotion(); };
+  const err = el('div', 'werr', '');
+  err.id = 'wErr';
+  const g = el('button', 'gear', '⚙ Levetta');
+  g.addEventListener('pointerdown', e => e.stopPropagation());
+  g.onclick = () => { $('stickCfg').classList.toggle('hidden'); renderStickCfg(); };
+  z.append(w, err, g);
+  return z;
+}
+
 function build() {
   const p = PADS[emu.pad] || PADS.ps2;
   const id = emu.pad + '|' + emu.game;
   if (built === id) return;
   built = id;
   releaseAll();
-  loadHidden();
+  loadCfg();
   const box = $('controls');
   box.textContent = '';
   const left = auto(el('div', 'side')), centre = auto(el('div', 'centre')), right = auto(el('div', 'side'));
@@ -351,17 +500,97 @@ function build() {
   const shR = auto(el('div', 'sh')); p.shR.forEach(b => shR.appendChild(holdButton(b[0], b[1], null, 'gray')));
   left.appendChild(shL);
   const cross = zone(grid('cross', [['▲', C.UP], ['◀', C.LEFT], ['▶', C.RIGHT], ['▼', C.DOWN]], 'cross'), 'cross');
-  const ls = zone(stick('l'), 'ls');
+  const ls = leftStickZone();
   // Wii U (Pro Controller): levetta sopra la croce; PS2: croce sopra la levetta.
   if (p.leftStickFirst) { left.appendChild(ls); left.appendChild(cross); } else { left.appendChild(cross); left.appendChild(ls); }
   right.appendChild(shR);
   right.appendChild(zone(grid('face', p.face), null, true));
   right.appendChild(zone(stick('r'), 'rs'));
+  // Centro: lucchetto (blocca il prossimo tasto toccato), poi −/+ (Select/Start) e i clic delle levette.
+  const lock = el('div', 'pb', '🔒');
+  lock.id = 'lockBtn';
+  lock.dataset.k = 'lock';
+  lock.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (editing) { editTap('lock', false); return; }
+    setArmed(!armed);
+    buzz(10);
+  });
+  const lockHint = el('div', '', '');
+  lockHint.id = 'lockHint';
+  const lockBox = auto(el('div', 'centre-lock'));
+  lockBox.style.display = 'flex'; lockBox.style.flexDirection = 'column'; lockBox.style.gap = '4px';
+  lockBox.append(lock, lockHint);
   const mid = auto(el('div', 'pair')); p.mid.forEach(b => mid.appendChild(holdButton(b[0], b[1], null, 'gray')));
   const clicks = auto(el('div', 'pair')); p.clicks.forEach(b => clicks.appendChild(holdButton(b[0], b[1], null, 'gray')));
-  centre.append(mid, clicks);
-  box.append(left, centre, right);
-  applyHidden();
+  centre.append(lockBox, mid, clicks);
+  // Scheda della levetta sinistra (in ✎, dal pulsante ⚙ Levetta).
+  const sc = el('div', 'hidden');
+  sc.id = 'stickCfg';
+  sc.innerHTML =
+    '<div class="r"><b style="flex:1">Levetta sinistra</b><button class="chip" id="scClose">✕</button></div>' +
+    '<div class="r"><span class="lab">Si muove col</span><button class="chip" id="scFinger">Dito</button><button class="chip" id="scTilt">Inclinazione</button></div>' +
+    '<div class="r"><span class="lab">Sensibilità</span><button class="chip" data-sens="low">Poca</button><button class="chip" data-sens="mid">Media</button><button class="chip" data-sens="high">Tanta</button></div>' +
+    '<div class="r"><span class="lab">Verso</span><button class="chip" id="scNorm">Normale</button><button class="chip" id="scInv">Al contrario</button></div>' +
+    '<div class="note" id="scNote">Inclinazione: tieni il telefono in orizzontale e giralo come un volante (solo destra/sinistra; col dito si sterza lo stesso). ' +
+    'Serve il collegamento sicuro: la prima volta il browser avvisa che «la connessione non è privata» (il certificato è del telefono col gioco): Avanzate → Procedi.</div>';
+  box.append(left, centre, right, sc);
+  sc.addEventListener('pointerdown', e => e.stopPropagation());
+  $('scClose').onclick = () => sc.classList.add('hidden');
+  $('scFinger').onclick = () => { cfg.lmode = 'finger'; saveCfg(); if (PartyMotion.active) PartyMotion.stop(); applyCfg(); };
+  $('scTilt').onclick = () => { cfg.lmode = 'tilt'; saveCfg(); applyCfg(); startMotion(); };
+  sc.querySelectorAll('[data-sens]').forEach(b => { b.onclick = () => { cfg.sens = b.dataset.sens; saveCfg(); applyCfg(); }; });
+  $('scNorm').onclick = () => { PartyMotion.inverted = false; renderStickCfg(); };
+  $('scInv').onclick = () => { PartyMotion.inverted = true; renderStickCfg(); };
+  applyCfg();
+}
+
+// ---------------------------------------------------------------- Volante (inclinazione)
+let motionError = '';
+/** Accende i sensori (dopo un tocco). Dalla pagina http passa all'https portandosi dietro le scelte. */
+function startMotion() {
+  motionError = '';
+  if (!window.isSecureContext) {
+    const u = Party.secureUrl();
+    if (!u) { motionError = 'Collegamento sicuro non ancora pronto: riprova tra qualche secondo'; renderWheel(); return; }
+    const all = {};
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('emu_')) all[k] = localStorage.getItem(k);
+    }
+    location.href = u + '?motion=1#cfg=' + encodeURIComponent(JSON.stringify(all));
+    return;
+  }
+  PartyMotion.start().then(() => renderWheel()).catch(e => { motionError = e.message; renderWheel(); });
+}
+PartyMotion.on('tilt', t => {
+  if (cfg.lmode !== 'tilt') return;
+  let x = Math.max(-1, Math.min(1, t.x * SENS[cfg.sens]));
+  if (Math.abs(x) < 0.04) x = 0;   // un filo di zona morta: volante dritto = fermo
+  tiltX = x;
+  const ring = document.querySelector('#lstick .ring');
+  if (ring) ring.style.transform = 'rotate(' + Math.round(x * 90) + 'deg)';
+  if (!editing) leftOut();
+});
+PartyMotion.on('change', () => { if (!PartyMotion.active) { tiltX = 0; leftOut(); } renderWheel(); });
+
+function renderWheel() {
+  const s = $('lstick'), w = $('wBtn'), err = $('wErr');
+  if (!s || !w) return;
+  const tilt = cfg.lmode === 'tilt';
+  s.classList.toggle('tilt', tilt);
+  w.classList.toggle('hidden', !tilt);
+  w.textContent = PartyMotion.active ? 'Centra' : 'Attiva volante';
+  err.textContent = tilt ? (motionError || PartyMotion.error || '') : '';
+}
+
+function renderStickCfg() {
+  if (!$('scFinger')) return;
+  $('scFinger').classList.toggle('sel', cfg.lmode === 'finger');
+  $('scTilt').classList.toggle('sel', cfg.lmode === 'tilt');
+  document.querySelectorAll('#stickCfg [data-sens]').forEach(b => b.classList.toggle('sel', b.dataset.sens === cfg.sens));
+  $('scNorm').classList.toggle('sel', !PartyMotion.inverted);
+  $('scInv').classList.toggle('sel', PartyMotion.inverted);
 }
 
 // ---------------------------------------------------------------- Messaggi dal telefono col gioco
@@ -397,7 +626,7 @@ Party.onchange = () => {
   // Seduto di nuovo (riconnessione): il telefono riceve subito lo stato dei comandi.
   const seated = Party.state === 'seated';
   if (seated && !wasSeated) flush(true);
-  if (!seated) rumble(false);
+  if (!seated) { rumble(false); releaseAll(); }
   wasSeated = seated;
   render();
 };
@@ -461,6 +690,8 @@ $('lobbyBtn').onclick = () => { releaseAll(); userLobby = true; render(); };
 $('backBtn').onclick = () => { userLobby = false; render(); };
 $('editBtn').onclick = () => setEditing(true);
 $('editDone').onclick = () => setEditing(false);
+$('modeHide').onclick = () => { editMode = 'hide'; applyCfg(); };
+$('modeLatch').onclick = () => { editMode = 'latch'; applyCfg(); };
 document.querySelectorAll('#editBar [data-preset]').forEach(b => { b.onclick = () => applyPreset(b.dataset.preset); });
 $('nameBtn').onclick = () => Party.setName($('name').value);
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { Party.setName($('name').value); e.target.blur(); } });
