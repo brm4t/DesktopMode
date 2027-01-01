@@ -4,7 +4,6 @@ import android.content.Context
 import android.hardware.input.InputManager
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -110,7 +109,6 @@ class EmuGuests(context: Context, private val console: EmuGuestConsole) : PartyH
         if (e != null) return
         active = true
         runCatching { appContext.getSystemService(InputManager::class.java)?.registerInputDeviceListener(deviceListener, main) }
-        Log.i(TAG, "Festa aperta per ${console.guestTitle}: ${Party.qrUrl}")
         refresh()
     }
 
@@ -126,7 +124,6 @@ class EmuGuests(context: Context, private val console: EmuGuestConsole) : PartyH
         lastRumble.clear()
         wasConnected.clear()
         Party.stop(this)
-        Log.i(TAG, "Festa chiusa")
     }
 
     /**
@@ -151,18 +148,22 @@ class EmuGuests(context: Context, private val console: EmuGuestConsole) : PartyH
                 console.showHint(if (pl.connected) "👥 ${pl.name} è tornato" else "👥 ${pl.name} scollegato" + (p?.let { ": Giocatore ${it + 1} tenuto per un minuto" } ?: ""))
             }
             if (p != old[pl.seat]) {
-                Log.d(TAG, "Posto ${pl.seat} (${pl.name}) → giocatore ${p?.plus(1)}")
                 Party.send(pl.seat, padMessage(pl.seat))
                 if (pl.connected) console.showHint(if (p != null) "👥 ${pl.name} → Giocatore ${p + 1}" else "👥 ${pl.name} aspetta un giocatore libero")
             }
         }
     }
 
-    /** Messaggio per il pad dell'amico: che pad mostrare e con quale giocatore (0 = aspetta). */
+    /**
+     * Messaggio per il pad dell'amico: che pad mostrare, con quale giocatore (0 = aspetta) e il gioco in
+     * corso (la pagina ricorda i tasti nascosti per gioco; la festa finisce col gioco, quindi non cambia).
+     * Il gioco c'è per gli emulatori su EmuState; WeYouState non lo dà ancora (la pagina usa la console).
+     */
     private fun padMessage(seat: Int): String {
         val p = assigned[seat]
+        val game = (console as? EmuState<*>)?.current?.name.orEmpty()
         return JSONObject().put("t", "emu").put("pad", console.guestPad).put("title", console.guestTitle)
-            .put("player", p?.plus(1) ?: 0).put("color", playerColor(p)).toString()
+            .put("game", game).put("player", p?.plus(1) ?: 0).put("color", playerColor(p)).toString()
     }
 
     /** Vibrazione del giocatore [player] (motori 0-65535): al pad dell'amico che lo usa. */
@@ -198,7 +199,6 @@ class EmuGuests(context: Context, private val console: EmuGuestConsole) : PartyH
         assigned[seat]?.let { console.guestRelease(it) }
         lastRumble.remove(seat)
         wasConnected.remove(seat)
-        Log.d(TAG, "Posto $seat libero")
     }
 
     override fun onPlayers(players: List<PartyPlayer>) {
@@ -211,7 +211,6 @@ class EmuGuests(context: Context, private val console: EmuGuestConsole) : PartyH
     override fun welcomeMessages(seat: Int): List<String> = listOf(padMessage(seat))
 
     companion object {
-        private const val TAG = "FDC-Amici"
         private val COLORS = listOf("#60A5FA", "#F87171", "#4ADE80", "#FACC15")
 
         fun playerColor(player: Int?): String = player?.let { COLORS[it % COLORS.size] } ?: "#888888"

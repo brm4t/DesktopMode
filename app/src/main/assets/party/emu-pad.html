@@ -7,9 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <title>Pad</title>
 <!-- Pad degli amici per gli emulatori (👥 Amici di WeYou e FunCenter2): due levette, croce, tasti della
-     console giusta. Il telefono col gioco manda { t: "emu", pad: "wiiu"|"ps2", player, color, title } e
+     console giusta. Il telefono col gioco manda { t: "emu", pad: "wiiu"|"ps2", player, color, title, game } e
      { t: "rumble", on, ms }; la pagina manda i comandi in binario (EmuGuestSeats.parse):
-     [5, tasti in 3 byte (bit = posizione sul pad Xbox, ordine di PadControl), lx, ly, rx, ry]. -->
+     [5, tasti in 3 byte (bit = posizione sul pad Xbox, ordine di PadControl), lx, ly, rx, ry].
+     ✎ = tasti da nascondere, scelti dall'amico e ricordati nel suo browser per ogni gioco. -->
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; color: #e8eaee;
@@ -40,16 +41,19 @@
   /* Pad */
   #pad { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 8px;
     padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
-  #bar { height: 34px; display: flex; gap: 8px; align-items: center; flex: none; }
-  #bar .info { flex: 1; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #bar .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; font-size: 15px; }
+  .bar { height: 34px; display: flex; gap: 8px; align-items: center; flex: none; }
+  .bar .info { flex: 1; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .small { background: #1d2029; border-radius: 10px; height: 100%; padding: 0 14px; font-size: 15px; }
+  .bar .small.main { background: #3d7be0; }
+  #editBar .info { text-align: left; font-size: 14px; font-weight: 600; }
+  #editBar .chip { padding: 6px 12px; font-size: 13px; white-space: nowrap; }
   #controls { flex: 1; display: flex; gap: 12px; min-height: 0; }
   .side { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .centre { flex: .55; display: flex; flex-direction: column; gap: 10px; justify-content: center; min-width: 0; }
   .sh { display: flex; gap: 8px; height: 44px; flex: none; }
   .zone { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
   .pb { border-radius: 14px; background: #12141b; border: 2px solid var(--b, #555); color: var(--b, #ccc);
-    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; flex: 1; }
+    display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; flex: 1; position: relative; }
   .pb.on { background: var(--b, #555); color: #07080b; }
   .gray { --b: #8a8f99; }
   /* Croce e tasti: griglia 3×3 quadrata, grande quanto la zona permette. */
@@ -57,12 +61,20 @@
   .grid .e { visibility: hidden; }
   .face .pb { border-radius: 50%; font-size: 20px; }
   .cross .pb { --b: #6b7180; font-size: 16px; border-radius: 10px; }
-  .pair { display: flex; gap: 8px; height: 40px; }
+  .pair { display: flex; gap: 8px; height: 40px; flex: none; }
   .pair .pb { font-size: 13px; border-radius: 20px; }
   /* Levetta: base fissa al centro della zona, la manopola segue il dito. */
   .stick { position: relative; height: 100%; max-height: 100%; max-width: 100%; aspect-ratio: 1; border-radius: 50%;
     border: 3px solid var(--c, #3d7be0); background: rgba(255,255,255,.05); }
   .stick .knob { position: absolute; width: 42%; height: 42%; left: 29%; top: 29%; border-radius: 50%; background: #fff; pointer-events: none; }
+
+  /* Tasti nascosti: fuori dal pad; nelle griglie il posto resta (A resta a destra anche senza X e Y). */
+  .gone { display: none !important; }
+  .grid .pb.gone { display: flex !important; visibility: hidden; }
+  /* Modifica (✎): tutto visibile, i nascosti tratteggiati e sbiaditi. */
+  body.editing #controls [data-k] { outline: 2px dashed #ffffff30; outline-offset: 2px; }
+  body.editing .off { opacity: .25; background: repeating-linear-gradient(45deg, #ffffff14 0 6px, transparent 6px 12px); }
+  body.editing .knob { display: none; }
 
   #rotate { position: fixed; inset: 0; background: #07080b; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 30px; font-size: 18px; }
   #rotate .ico { font-size: 54px; }
@@ -78,7 +90,7 @@
       <button class="btn main" id="fsBtn">⛶ Schermo intero</button>
       <button class="btn main hidden" id="backBtn">Al pad</button>
     </div>
-    <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. Il gioco è sul monitor.</div>
+    <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. Il gioco è sul monitor. Con ✎ nascondi i tasti che non ti servono.</div>
   </div>
   <div class="col">
     <div class="card"><div class="muted" style="margin-bottom:8px">Nella festa</div><ul id="players"></ul></div>
@@ -89,11 +101,19 @@
 </div>
 
 <div id="pad" class="hidden">
-  <div id="bar">
+  <div class="bar" id="bar">
     <span class="dot" id="padDot"></span>
     <button class="small" id="fsBtn2">⛶</button>
     <div class="info" id="info"></div>
+    <button class="small" id="editBtn">✎</button>
     <button class="small" id="lobbyBtn">☰</button>
+  </div>
+  <div class="bar hidden" id="editBar">
+    <div class="info">✎ Tocca i tasti da togliere</div>
+    <button class="chip" data-preset="all">Tutti</button>
+    <button class="chip" data-preset="drive">Guida</button>
+    <button class="chip" data-preset="min">Solo levetta + 2 tasti</button>
+    <button class="small main" id="editDone">Fatto</button>
   </div>
   <div id="controls"></div>
 </div>
@@ -112,17 +132,25 @@ const C = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, START: 8, BACK: 
 // Disposizioni. Tasti a destra: [in alto, a sinistra, a destra, in basso] con etichetta e colore.
 const PADS = {
   wiiu: {
-    name: 'WeYou', leftStickFirst: true,
+    leftStickFirst: true,
     shL: [['ZL', C.LT], ['L', C.LB]], shR: [['R', C.RB], ['ZR', C.RT]],
     face: [['X', C.Y, '#60a5fa'], ['Y', C.X, '#facc15'], ['A', C.B, '#f87171'], ['B', C.A, '#4ade80']],
     mid: [['−', C.BACK], ['+', C.START]], clicks: [['L🕹', C.LS], ['R🕹', C.RS]],
   },
   ps2: {
-    name: 'FunCenter2', leftStickFirst: false,
+    leftStickFirst: false,
     shL: [['L2', C.LT], ['L1', C.LB]], shR: [['R1', C.RB], ['R2', C.RT]],
     face: [['△', C.Y, '#4ade80'], ['□', C.X, '#f472b6'], ['○', C.B, '#f87171'], ['✕', C.A, '#60a5fa']],
     mid: [['Select', C.BACK], ['Start', C.START]], clicks: [['L3', C.LS], ['R3', C.RS]],
   },
+};
+
+// Modelli di ✎: cosa resta visibile (chiavi: 'b' + comando, 'cross', 'ls', 'rs').
+// Guida (Mario Kart): levetta sinistra, i due tasti in basso a destra, i dorsali, Start/+.
+const PRESETS = {
+  all: null,
+  drive: ['ls', 'b' + C.A, 'b' + C.B, 'b' + C.LB, 'b' + C.RB, 'b' + C.START],
+  min: ['ls', 'b' + C.A, 'b' + C.B],
 };
 
 const store = {
@@ -131,9 +159,67 @@ const store = {
 };
 const buzz = p => { if (store.vib && navigator.vibrate) navigator.vibrate(p); };
 
-const emu = { pad: '', player: 0, color: '#888', title: '' };
+const emu = { pad: '', player: 0, color: '#888', title: '', game: '' };
 let userLobby = false;
 let built = '';
+let editing = false;
+let hidden = new Set();
+
+// ---------------------------------------------------------------- Tasti nascosti (✎)
+/** Per gioco (Mario Kart la sua scelta, Smash la sua); senza nome del gioco, per console. */
+const hideKey = () => 'emu_hide_' + emu.pad + '_' + (emu.game || '');
+function loadHidden() {
+  try { hidden = new Set(JSON.parse(localStorage.getItem(hideKey()) || '[]')); } catch (_) { hidden = new Set(); }
+}
+function saveHidden() { localStorage.setItem(hideKey(), JSON.stringify([...hidden])); }
+const allKeys = () => [...$('controls').querySelectorAll('[data-k]')].map(e => e.dataset.k);
+
+function toggleHidden(k) {
+  if (hidden.has(k)) hidden.delete(k); else hidden.add(k);
+  saveHidden();
+  buzz(8);
+  applyHidden();
+}
+
+function applyPreset(name) {
+  const keep = PRESETS[name];
+  hidden = new Set(keep ? allKeys().filter(k => !keep.includes(k)) : []);
+  saveHidden();
+  applyHidden();
+}
+
+/**
+ * In gioco i nascosti spariscono e le zone rimaste vuote (dorsali, croce, tasti, centro, colonne)
+ * lasciano il posto al resto, che si allarga. In modifica si vede tutto, i nascosti sbiaditi.
+ */
+function applyHidden() {
+  const box = $('controls');
+  box.querySelectorAll('[data-k]').forEach(e => {
+    const h = hidden.has(e.dataset.k);
+    e.classList.toggle('off', editing && h);
+    e.classList.toggle('gone', !editing && h);
+  });
+  box.querySelectorAll('[data-auto]').forEach(c => {
+    const any = [...c.querySelectorAll('[data-k]')].some(e => !hidden.has(e.dataset.k));
+    c.classList.toggle('gone', !editing && !any);
+  });
+  // Modello uguale alla scelta attuale: evidenziato.
+  const keys = allKeys();
+  document.querySelectorAll('#editBar [data-preset]').forEach(b => {
+    const keep = PRESETS[b.dataset.preset];
+    const want = new Set(keep ? keys.filter(k => !keep.includes(k)) : []);
+    b.classList.toggle('sel', want.size === hidden.size && [...want].every(k => hidden.has(k)));
+  });
+}
+
+function setEditing(on) {
+  releaseAll();
+  editing = on;
+  document.body.classList.toggle('editing', on);
+  $('bar').classList.toggle('hidden', on);
+  $('editBar').classList.toggle('hidden', !on);
+  applyHidden();
+}
 
 // ---------------------------------------------------------------- Stato dei comandi e invio
 const cur = { buttons: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
@@ -164,7 +250,7 @@ function setButton(bit, on) {
 // Un messaggio perso non deve lasciare un tasto premuto: ogni secondo si rimanda lo stato.
 setInterval(() => flush(true), 1000);
 
-/** Molla tutto (scheda in secondo piano, sala d'attesa, pad rifatto). */
+/** Molla tutto (scheda in secondo piano, sala d'attesa, modifica, pad rifatto). */
 function releaseAll() {
   cur.buttons = 0; cur.lx = cur.ly = cur.rx = cur.ry = 0;
   document.querySelectorAll('.pb.on').forEach(el => el.classList.remove('on'));
@@ -178,12 +264,17 @@ document.addEventListener('contextmenu', e => e.preventDefault());
 // ---------------------------------------------------------------- Costruzione del pad
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
-/** Tasto tenuto: ognuno segue il suo dito (si usano insieme). */
-function holdButton(label, bit, color, cls) {
+/**
+ * Tasto tenuto: ognuno segue il suo dito (si usano insieme). In modifica il tocco lo nasconde o lo
+ * rimette: [group] = chiave del blocco che si toglie insieme (la croce), altrimenti il tasto da solo.
+ */
+function holdButton(label, bit, color, cls, group) {
   const b = el('div', 'pb' + (cls ? ' ' + cls : ''), label);
   if (color) b.style.setProperty('--b', color);
+  if (!group) b.dataset.k = 'b' + bit;
   b.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (editing) { toggleHidden(group || 'b' + bit); return; }
     try { b.setPointerCapture(e.pointerId); } catch (_) {}
     b.classList.add('on'); buzz(8); setButton(bit, true);
   });
@@ -195,10 +286,10 @@ function holdButton(label, bit, color, cls) {
 }
 
 /** Griglia 3×3 con i tasti in alto, a sinistra, a destra, in basso. */
-function grid(cls, items) {
+function grid(cls, items, group) {
   const g = el('div', 'grid ' + cls);
   const cells = [null, items[0], null, items[1], null, items[2], null, items[3], null];
-  for (const it of cells) g.appendChild(it ? holdButton(it[0], it[1], it[2]) : el('div', 'pb e'));
+  for (const it of cells) g.appendChild(it ? holdButton(it[0], it[1], it[2], null, group) : el('div', 'pb e'));
   return g;
 }
 
@@ -223,6 +314,7 @@ function stick(which) {
   };
   s.addEventListener('pointerdown', e => {
     e.preventDefault();
+    if (editing) { toggleHidden(which + 's'); return; }
     if (id !== null) return;
     id = e.pointerId;
     try { s.setPointerCapture(id); } catch (_) {}
@@ -235,30 +327,41 @@ function stick(which) {
   return s;
 }
 
-function zone(child) { const z = el('div', 'zone'); z.appendChild(child); return z; }
+/** Zona che si allarga; [k] = chiave se si nasconde tutta insieme (croce, levetta), [auto] = sparisce se vuota. */
+function zone(child, k, auto) {
+  const z = el('div', 'zone');
+  if (k) z.dataset.k = k;
+  if (auto) z.dataset.auto = '1';
+  z.appendChild(child);
+  return z;
+}
+const auto = e => { e.dataset.auto = '1'; return e; };
 
 function build() {
   const p = PADS[emu.pad] || PADS.ps2;
-  if (built === emu.pad) return;
-  built = emu.pad;
+  const id = emu.pad + '|' + emu.game;
+  if (built === id) return;
+  built = id;
   releaseAll();
+  loadHidden();
   const box = $('controls');
   box.textContent = '';
-  const left = el('div', 'side'), centre = el('div', 'centre'), right = el('div', 'side');
-  const shL = el('div', 'sh'); p.shL.forEach(b => shL.appendChild(holdButton(b[0], b[1], null, 'gray')));
-  const shR = el('div', 'sh'); p.shR.forEach(b => shR.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  const left = auto(el('div', 'side')), centre = auto(el('div', 'centre')), right = auto(el('div', 'side'));
+  const shL = auto(el('div', 'sh')); p.shL.forEach(b => shL.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  const shR = auto(el('div', 'sh')); p.shR.forEach(b => shR.appendChild(holdButton(b[0], b[1], null, 'gray')));
   left.appendChild(shL);
-  const cross = zone(grid('cross', [['▲', C.UP], ['◀', C.LEFT], ['▶', C.RIGHT], ['▼', C.DOWN]]));
-  const ls = zone(stick('l'));
+  const cross = zone(grid('cross', [['▲', C.UP], ['◀', C.LEFT], ['▶', C.RIGHT], ['▼', C.DOWN]], 'cross'), 'cross');
+  const ls = zone(stick('l'), 'ls');
   // Wii U (Pro Controller): levetta sopra la croce; PS2: croce sopra la levetta.
   if (p.leftStickFirst) { left.appendChild(ls); left.appendChild(cross); } else { left.appendChild(cross); left.appendChild(ls); }
   right.appendChild(shR);
-  right.appendChild(zone(grid('face', p.face)));
-  right.appendChild(zone(stick('r')));
-  const mid = el('div', 'pair'); p.mid.forEach(b => mid.appendChild(holdButton(b[0], b[1], null, 'gray')));
-  const clicks = el('div', 'pair'); p.clicks.forEach(b => clicks.appendChild(holdButton(b[0], b[1], null, 'gray')));
-  centre.append(mid, clicks, el('div', 'muted', ''));
+  right.appendChild(zone(grid('face', p.face), null, true));
+  right.appendChild(zone(stick('r'), 'rs'));
+  const mid = auto(el('div', 'pair')); p.mid.forEach(b => mid.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  const clicks = auto(el('div', 'pair')); p.clicks.forEach(b => clicks.appendChild(holdButton(b[0], b[1], null, 'gray')));
+  centre.append(mid, clicks);
   box.append(left, centre, right);
+  applyHidden();
 }
 
 // ---------------------------------------------------------------- Messaggi dal telefono col gioco
@@ -284,6 +387,7 @@ Party.onmessage = m => {
     emu.player = m.player | 0;
     emu.color = /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : '#888';
     emu.title = String(m.title || '').slice(0, 30);
+    emu.game = String(m.game || '').slice(0, 60);
     if (changedPlayer) { releaseAll(); if (emu.player) buzz([30, 40, 30]); }
     render();
   } else if (m.t === 'rumble') rumble(!!m.on, m.ms | 0);
@@ -304,6 +408,7 @@ function render() {
   const playing = seated && emu.player > 0;
   const showPad = playing && !userLobby;
   if (playing) build();
+  if (!showPad && editing) setEditing(false);
   $('pad').classList.toggle('hidden', !showPad);
   $('lobby').classList.toggle('hidden', showPad);
   document.body.classList.toggle('playing', showPad);
@@ -311,7 +416,7 @@ function render() {
   document.documentElement.style.setProperty('--c', color);
   $('meDot').style.background = color;
   $('padDot').style.background = color;
-  const game = emu.title || Party.game || 'Amici';
+  const game = emu.game || emu.title || Party.game || 'Amici';
   $('title').textContent = game;
   document.title = game;
   if (document.activeElement !== $('name') && Party.name) $('name').value = Party.name;
@@ -354,6 +459,9 @@ $('fsBtn2').onclick = fullscreen;
 if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) { $('fsBtn').style.display = 'none'; $('fsBtn2').style.display = 'none'; }
 $('lobbyBtn').onclick = () => { releaseAll(); userLobby = true; render(); };
 $('backBtn').onclick = () => { userLobby = false; render(); };
+$('editBtn').onclick = () => setEditing(true);
+$('editDone').onclick = () => setEditing(false);
+document.querySelectorAll('#editBar [data-preset]').forEach(b => { b.onclick = () => applyPreset(b.dataset.preset); });
 $('nameBtn').onclick = () => Party.setName($('name').value);
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { Party.setName($('name').value); e.target.blur(); } });
 $('vOn').onclick = () => { store.vib = true; render(); };
