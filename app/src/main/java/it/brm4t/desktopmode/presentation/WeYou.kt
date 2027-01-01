@@ -581,8 +581,44 @@ class WeYouState(context: Context) : InternalGame {
         if (!running) return
         val px = x.toInt().coerceIn(0, maxOf(0, padW - 1))
         val py = y.toInt().coerceIn(0, maxOf(0, padH - 1))
-        call { it.touch(down, px, py) }
+        padHold.touch(down, px, py)
     }
+
+    /**
+     * Tocco tenuto almeno [MIN_TOUCH_MS]. Il clic del cursore arriva come premuto e rilasciato nello
+     * stesso istante: Cemu legge il tocco a ogni fotogramma e spesso non lo vedeva proprio (clic col
+     * mouse che andavano a caso, 1/1/2027), col dito invece la pressione dura sempre un po'.
+     */
+    private inner class TouchHold(private val send: (IWeYou, Boolean, Int, Int) -> Unit) {
+        private var downAt = 0L
+        private var pendingUp: Runnable? = null
+
+        fun touch(down: Boolean, x: Int, y: Int) {
+            pendingUp?.let { main.removeCallbacks(it) }
+            pendingUp = null
+            val now = android.os.SystemClock.uptimeMillis()
+            if (down) {
+                if (downAt == 0L) downAt = now
+                call { send(it, true, x, y) }
+                return
+            }
+            val left = MIN_TOUCH_MS - (now - downAt)
+            downAt = 0L
+            if (left <= 0) {
+                call { send(it, false, x, y) }
+                return
+            }
+            val r = Runnable {
+                pendingUp = null
+                call { send(it, false, x, y) }
+            }
+            pendingUp = r
+            main.postDelayed(r, left)
+        }
+    }
+
+    private val padHold = TouchHold { s, d, x, y -> s.touch(d, x, y) }
+    private val tvHold = TouchHold { s, d, x, y -> s.touchTv(d, x, y) }
 
     // --- Giroscopio del controller del giocatore 1 (Pro Controller, DualSense…)
 
@@ -664,7 +700,7 @@ class WeYouState(context: Context) : InternalGame {
         if (!running) return
         val px = x.toInt().coerceIn(0, maxOf(0, surfaceW - 1))
         val py = y.toInt().coerceIn(0, maxOf(0, surfaceH - 1))
-        call { it.touchTv(down, px, py) }
+        tvHold.touch(down, px, py)
     }
 
     /** Giroscopio del telefono (schermo del GamePad aperto): solo se è la fonte scelta. */
@@ -783,10 +819,10 @@ class WeYouState(context: Context) : InternalGame {
     var topBar by mutableStateOf(false)
         private set
 
-    fun showTopBar() {
+    fun showTopBar(ms: Long = TOP_BAR_MS) {
         topBar = true
         main.removeCallbacks(hideTopBar)
-        main.postDelayed(hideTopBar, TOP_BAR_MS)
+        main.postDelayed(hideTopBar, ms)
     }
 
     /** Il cursore è sulla barra: resta finché non se ne va. */
@@ -938,6 +974,10 @@ class WeYouState(context: Context) : InternalGame {
         private const val TOP_BAR_LEAVE_MS = 1_200L
         /** TV sparita da tanto così = pausa vera (non un cambio di vista): notifica col tasto per chiudere. */
         private const val PAUSE_NOTICE_MS = 3_000L
+        /** Durata minima di un tocco per Cemu (5 fotogrammi a 60 fps). */
+        private const val MIN_TOUCH_MS = 80L
+        /** Barra in alto chiesta dalla tacca in basso del desktop sul telefono (come Sunflower). */
+        const val TOP_BAR_PHONE_MS = 3_000L
     }
 }
 

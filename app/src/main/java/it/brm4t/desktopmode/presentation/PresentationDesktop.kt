@@ -587,11 +587,13 @@ fun PresentationDesktop(
             )
 
             // In "Lancia su telefono" durante un video a schermo intero: tacca discreta in basso per far riapparire la barra.
-            // Con Sunflower fa comparire anche la sua barra in alto (monitor del PC, Sospendi, Scollega, ✕).
+            // Con Sunflower fa comparire anche la sua barra in alto (monitor del PC, Sospendi, Scollega, ✕),
+            // con WeYou a schermo intero la sua (finestra, Scambia, Comandi, Chiudi) per 3 secondi.
             if (touchMode && !pointer && autoHide && !taskbarVisible && !panelsOpen) {
                 fun reveal() {
                     taskbarVisible = true
                     (top?.state as? RemoteStreamState)?.phoneBar = true
+                    (top?.state as? WeYouState)?.takeIf { it.immersive }?.showTopBar(WeYouState.TOP_BAR_PHONE_MS)
                 }
                 Box(
                     Modifier
