@@ -124,6 +124,76 @@ object WeYou {
     }
 }
 
+/**
+ * Notifica "partita in pausa" quando la TV non si vede più (hub staccato, finestra ridotta a icona):
+ * Cemu resta fermo in memoria (~1,5 GB) finché il monitor non torna, e da qui lo si chiude senza
+ * ricollegare niente. La mostra l'app e non il plugin, che il permesso delle notifiche non ce l'ha.
+ */
+internal object WeYouPauseNotice {
+    private const val CHANNEL = "weyou_pause"
+    private const val ID = 9300
+    internal const val ACTION_CLOSE = "it.brm4t.desktopmode.WEYOU_CLOSE"
+
+    /** Partita a cui si riferisce la notifica (il tasto "Chiudi gioco" chiude questa). */
+    @Volatile
+    internal var state: WeYouState? = null
+
+    fun show(context: Context, s: WeYouState, game: String?) {
+        val app = context.applicationContext
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = app.getSystemService(android.app.NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(
+            android.app.NotificationChannel(CHANNEL, "WeYou in pausa", android.app.NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Gioco fermo perché il monitor si è scollegato: tasto per chiuderlo"
+                setSound(null, null)
+            },
+        )
+        state = s
+        val close = android.app.PendingIntent.getBroadcast(
+            app, 0, Intent(app, WeYouNotificationReceiver::class.java).setAction(ACTION_CLOSE),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val open = app.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
+            android.app.PendingIntent.getActivity(app, 0, it, android.app.PendingIntent.FLAG_IMMUTABLE)
+        }
+        val text = "Ricollega il monitor (o apri il desktop sul telefono) per continuare da dove eri. " +
+            "Chiudendo, i progressi non salvati nel gioco si perdono."
+        val n = android.app.Notification.Builder(app, CHANNEL)
+            .setSmallIcon(it.brm4t.desktopmode.R.drawable.ic_app_weyou)
+            .setContentTitle(game?.let { "$it in pausa" } ?: "WeYou in pausa")
+            .setContentText(text)
+            .setStyle(android.app.Notification.BigTextStyle().bigText(text))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .apply { open?.let { setContentIntent(it) } }
+            .addAction(android.app.Notification.Action.Builder(null, "Chiudi gioco", close).build())
+            .build()
+        runCatching { nm.notify(ID, n) }
+    }
+
+    fun hide(context: Context, s: WeYouState) {
+        if (state !== s) return
+        state = null
+        runCatching { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(ID) }
+    }
+
+    internal fun onClose(context: Context) {
+        val s = state
+        state = null
+        runCatching { context.getSystemService(android.app.NotificationManager::class.java)?.cancel(ID) }
+        s?.closeGame()
+    }
+}
+
+/** Tasto "Chiudi gioco" della notifica di WeYou in pausa. */
+class WeYouNotificationReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == WeYouPauseNotice.ACTION_CLOSE) WeYouPauseNotice.onClose(context)
+    }
+}
+
 class WeYouGame(val titleId: Long, val path: String, val name: String, val minutes: Int) {
     var icon by mutableStateOf<ImageBitmap?>(null)
 }
@@ -403,6 +473,8 @@ class WeYouState(context: Context) : InternalGame {
 
     /** Chiude il gioco e torna all'elenco (il processo del plugin si riavvia per la prossima partita). */
     fun closeGame() {
+        main.removeCallbacks(pauseNotice)
+        WeYouPauseNotice.hide(appContext, this)
         pending = null
         stopControllerGyro()
         if (started) call { it.stop() }
@@ -453,6 +525,9 @@ class WeYouState(context: Context) : InternalGame {
         surfaceOwner = owner
         surfaceW = width
         surfaceH = height
+        // La TV si vede di nuovo (monitor ricollegato, finestra riaperta): niente più avviso di pausa.
+        main.removeCallbacks(pauseNotice)
+        WeYouPauseNotice.hide(appContext, this)
         if (started) call { it.tvSurface(s, width, height) } else startIfReady()
     }
 
@@ -470,6 +545,14 @@ class WeYouState(context: Context) : InternalGame {
         if (started) runCatching { service?.tvSurface(null, 0, 0) }
         padStateGone()
         releaseSurface()
+        // Il gioco è in pausa senza TV. Avviso solo se resta così: passando da schermo intero a finestra
+        // la vista vecchia se ne va e quella nuova arriva subito dopo.
+        main.removeCallbacks(pauseNotice)
+        if (running) main.postDelayed(pauseNotice, PAUSE_NOTICE_MS)
+    }
+
+    private val pauseNotice = Runnable {
+        if (running && surface == null && !closed) WeYouPauseNotice.show(appContext, this, current?.name)
     }
 
     private fun releaseSurface() {
@@ -853,6 +936,8 @@ class WeYouState(context: Context) : InternalGame {
         private const val SCROLL_PX = 40f
         private const val TOP_BAR_MS = 5_000L
         private const val TOP_BAR_LEAVE_MS = 1_200L
+        /** TV sparita da tanto così = pausa vera (non un cambio di vista): notifica col tasto per chiudere. */
+        private const val PAUSE_NOTICE_MS = 3_000L
     }
 }
 

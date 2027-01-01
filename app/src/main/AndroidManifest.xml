@@ -241,6 +241,11 @@
             android:name=".web.WebShareStopReceiver"
             android:exported="false" />
 
+        <!-- Tasto "Chiudi gioco" della notifica di WeYou in pausa (monitor scollegato) -->
+        <receiver
+            android:name=".presentation.WeYouNotificationReceiver"
+            android:exported="false" />
+
         <!-- Pulsanti della notifica di prova (Impostazioni → Notifiche) -->
         <receiver
             android:name=".presentation.TestNotificationReceiver"
