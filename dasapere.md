@@ -34,6 +34,10 @@ App e plugin si parlano tramite il modulo `:extensions-api`, protetto da un perm
   l'installazione di app a Estensioni FDC, e una conferma per ogni APK. Dalla volta dopo, da Android 12, le
   conferme possono sparire (HyperOS potrebbe chiederle lo stesso: da verificare).
 - L'APK dell'orologio è nello zip ma sul telefono non si installa mai (ha lo stesso pacchetto dell'app).
+- **WeYou e FunCenter2** (emulatori Wii U e PS2) entrano nello zip solo se compilato sul PC con i loro sorgenti
+  accanto al repo (`../WeYou-cemu`, `../FunCenter2-armsx2`): la CI non li ha, quindi negli zip delle Release mancano.
+  Perché Estensioni FDC mostri la versione installata di un plugin, il suo pacchetto va nelle `<queries>` del suo
+  manifest (FunCenter2 aggiunto il 1/1/2027: col plugin Estensioni vecchio risulta "non installato").
 - **Play Store**: vieta alle sue app di aggiornarsi da sole. Per questo installa il plugin, e la voce in ⚙ non
   compare senza plugin. Se l'app è stata installata dal Play, dallo zip si aggiornano **solo i plugin**: l'app è
   mostrata ma non si può scegliere. Il testo della voce resta però nel codice dell'app.

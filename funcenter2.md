@@ -116,7 +116,8 @@ controller = touchpad + icone ai lati (come il GamePad centrato di WeYou).
 
 **Da sapere:** all'avvio di ogni gioco il nucleo mostra per 10 s un avviso "software libero, non va venduto né
  distribuito dentro un'altra app" (`setFreeSoftwareNotice`). Legalmente la GPL-3 permette il nostro plugin (gratuito,
-sorgente pubblicato), ma è una richiesta degli autori: l'avviso resta acceso, e prima di pubblicare va deciso con l'utente.
+sorgente pubblicato), ma è una richiesta degli autori. Scelta dell'utente (1/1/2027): **solo alla prima partita**
+(pref `free_notice_shown` del plugin); la richiesta resta scritta in cima alle impostazioni del plugin.
 
 ## Diario
 
@@ -152,3 +153,22 @@ sorgente pubblicato), ma è una richiesta degli autori: l'avviso resta acceso, e
     Installato (app 2.0.1308): da riprovare WeYou.
   - Rimandati: consumi di FunCenter2 (EnergyRecorder/EnergyStats come WeYou), copertine, icona definitiva
     (ora provvisoria, da fare con tools/icons/icone.mjs dopo un'anteprima), grilletti a pressione, risoluzione interna, CI.
+- 1/1/2027 notte (scelte dell'utente: risoluzione per gioco, copertine scaricate per codice, icona scelta da Claude
+  dopo l'anteprima, avviso GPL una volta sola). Tutto compilato, NON installato (telefono scollegato), da provare:
+  - f0319d0 consumi: CPU del plugin (`FunCenter2.usage()`) in cpu_app, etichetta `app:funcenter2` anche con la finestra
+    dietro, valore di partenza 300 mA (stima per la GPU), righe di prima delle 23:00 del 1/1 escluse dalla stima.
+  - 2ff808e grilletti analogici: `EmuState.analogTriggers` (solo FunCenter2): premuti da ~5% di corsa, pressione in 32
+    gradini fino a `IFunCenter2.button` (range 1..32767 del nucleo; 0 = a fondo). Il pad del telefono e gli Amici
+    restano digitali (a fondo).
+  - 310a847 risoluzione 1x/2x/3x per gioco (contratto **v3**: `resolution()`/`setResolution()`; pref `scale:<percorso>`
+    nel plugin; prima della partita `upscale_multiplier` nel livello base, durante `renderUpscalemultiplier`): F7,
+    chip ▦ nella barra, tasto sul pad del telefono. Attenzione: l'auto-tune di ARMSX2, se si accende, può cambiarla.
+    Avviso GPL solo alla prima partita.
+  - 5ba7958 copertine: `Ps2Covers` (app, non plugin: il plugin resta senza rete) da
+    `raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/<SERIALE>.jpg`, in `files/ps2_covers`, codice
+    mancante (`.none`) riprovato dopo 7 giorni; riquadri dell'elenco alti 0,72 (`EmuState.coverAspect`).
+  - ed77fc3 icona definitiva (proposta A di quattro, `build/fc2-icone/anteprima.html`): "funcenter2" in
+    tools/icons/icone.mjs; `ps2/.../ic_plugin.xml` è una copia, la notifica è la sagoma con i fori.
+  - Estensioni FDC: FunCenter2 nelle `<queries>` (lo zip di aggiornamento ne mostra la versione installata).
+  - Da fare: misura delle prestazioni in partita (top -H sul plugin mentre l'utente gioca); CI del plugin (serve il
+    fork di ARMSX2 pubblicato, le tre dipendenze di shaderc e ~30 min di nativo: da decidere con l'utente).

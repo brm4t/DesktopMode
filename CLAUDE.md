@@ -95,6 +95,17 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
   Build della parte nativa su Windows: llvm-mingw va in `../WeYou-cemu/dependencies/` (CMake non riesce a
   scaricarlo per il proxy: farlo a mano); non cambiare il triplet `x64-mingw-nocc` (perderebbe la cache vcpkg).
   Cemu tiene settings.xml in memoria: dopo ogni modifica `NativeSettings.saveSettings()`.
+- **FunCenter2** (giochi PS2, ARMSX2): modulo **:ps2** (APK `it.brm4t.desktopmode.funcenter2`, GPL-3.0) + contratto
+  **:funcenter2-api** (`IFunCenter2`, alzare `FunCenter2Api.VERSION` se cambia e installare plugin E app). Sorgente
+  di ARMSX2 fuori dal repo: `../FunCenter2-armsx2` ramo `funcenter2` (`funcenter2.armsx2` in local.properties);
+  senza, `:ps2` non c'è (CI compresa). Piano, sequenza di avvio del nucleo e diario: `funcenter2.md`. Nome mai
+  "PlayStation"/"PS2", niente simboli dei tasti della console. A differenza di Cemu, più partite nello stesso processo.
+  WeYou e FunCenter2 condividono `presentation/emu/` (`EmuState`, `EmuWindow`, `EmuControls` + pannello Comandi,
+  `EmuPauseNotice`, `EmuGuests` = 👥 Amici); in `FunCenter2.kt` solo le differenze (DualShock 2, F1/F2/F3 salvataggi,
+  F6 16:9, F7 risoluzione, grilletti analogici), copertine in `Ps2Covers`. Plugin: `EmulatorService`, `Core`, `Games`,
+  `SettingsActivity` (BIOS, cartelle, Turnip), `NativeApp.java` nostra (solo i metodi che usiamo: aggiungerli lì).
+  Deploy: `.\gradlew.bat :ps2:assembleRelease` (nativo in cache, la prima volta ~30 min) e
+  `adb install -r ps2\build\outputs\apk\release\ps2-release.apk`. Log: tag `FunCenter2`.
 
 **Aggiungere un'app interna:** costante `APP_X` in `PresentationController` → voce in `builtInApps` (o
 `viewerApps`) con icona `R.drawable.ic_app_*` → ramo nel `when` di `PresentationDesktop` → stato `XState` in

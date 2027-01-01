@@ -32,6 +32,8 @@
         <package android:name="it.brm4t.desktopmode.moonlight" />
         <!-- Plugin WeYou (emulatore Wii U): idem. -->
         <package android:name="it.brm4t.desktopmode.weyou" />
+        <!-- Plugin FunCenter2 (giochi PS2): idem. -->
+        <package android:name="it.brm4t.desktopmode.funcenter2" />
     </queries>
 
     <!-- isGame + appCategory game (come DroidDeck): Android Auto, a macchina ferma, ammette nel suo
