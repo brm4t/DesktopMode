@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -290,14 +291,26 @@ fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
             .fillMaxHeight()
             .background(Color(0xF2161921))
             .border(1.dp, Color(0x22FFFFFF))
-            .verticalScroll(rememberScrollState())
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Tocchi e clic sul pannello (anche nei punti vuoti) restano suoi: non arrivano allo sfondo
+            // dietro, che chiude il pannello.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // Titolo e ✕ fuori dallo scorrimento: si vedono sempre.
+        Row(Modifier.padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("🎮 Comandi", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             PanelChip("✕ Chiudi") { state.closeControls() }
         }
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                // Spazio in fondo: sul telefono la barra delle app (che compare col cursore in basso)
+                // copriva le ultime voci, che non si riuscivano a portare su.
+                .padding(bottom = 80.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
 
         Section("Giocatori")
         val devices = remember(state.devicesTick) { PadDevices.connected() }
@@ -393,6 +406,7 @@ fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
         )
         Toggle("Vibrazione del telefono", c.phoneRumble) { c.changePhoneRumble(!c.phoneRumble) }
         Toggle("Vibrazione dei controller", c.padRumble) { c.changePadRumble(!c.padRumble) }
+        }
     }
 }
 

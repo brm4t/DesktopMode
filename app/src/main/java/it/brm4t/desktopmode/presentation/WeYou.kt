@@ -25,6 +25,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -586,37 +587,8 @@ class WeYouState(context: Context) : InternalGame {
     private fun sendMotion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
         if (!running) return
         val s = service ?: return
-        gyroDiag(t, gx, gy, gz, ax, ay, az)
         // oneway: non blocca, niente coda sull'executor (arrivano ~100 volte al secondo).
         runCatching { s.motion(t, gx, gy, gz, ax, ay, az) }
-    }
-
-    // TEMPORANEO (FDC-Gyro): angoli integrati e frequenza, per verificare scala e assi del giroscopio.
-    private var diagLast = 0L
-    private var diagLog = 0L
-    private var diagN = 0
-    private val diagAngle = FloatArray(3)
-
-    private fun gyroDiag(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
-        if (diagLast != 0L) {
-            val dt = (t - diagLast) / 1e9f
-            if (dt in 0f..0.5f) {
-                diagAngle[0] += Math.toDegrees(gx.toDouble()).toFloat() * dt
-                diagAngle[1] += Math.toDegrees(gy.toDouble()).toFloat() * dt
-                diagAngle[2] += Math.toDegrees(gz.toDouble()).toFloat() * dt
-            }
-        }
-        diagLast = t
-        diagN++
-        if (t - diagLog >= 500_000_000L) {
-            Log.i(
-                "FDC-Gyro",
-                "src=${WeYouControls.gyroSource} hz=${diagN * 2} gyro(rad/s)=%.2f %.2f %.2f acc(g)=%.2f %.2f %.2f angoli(°)=%.0f %.0f %.0f"
-                    .format(gx, gy, gz, ax, ay, az, diagAngle[0], diagAngle[1], diagAngle[2]),
-            )
-            diagLog = t
-            diagN = 0
-        }
     }
 
     // --- Controller (GamepadInput) → GamePad / Pro Controller
@@ -856,7 +828,12 @@ class WeYouState(context: Context) : InternalGame {
     override fun onButton(button: GameButton, pressed: Boolean) = false
     override fun togglePause() = Unit
     override fun pause() = Unit
-    override fun handleBack() = false
+    /** Indietro (gesto, Esc, B del controller fuori dal gioco): chiude il pannello Comandi se aperto. */
+    override fun handleBack(): Boolean {
+        if (!controlsOpen) return false
+        closeControls()
+        return true
+    }
     override val fullScreenControls: Boolean get() = true
 
     @Composable
@@ -899,7 +876,15 @@ fun WeYouApp(window: InternalWindow, controller: PresentationController, cursor:
             WeYouState.Phase.LIBRARY -> WeYouLibrary(state) { WeYou.openSettings(context) }
             else -> WeYouScreen(state)
         }
-        if (state.controlsOpen) WeYouControlsPanel(state, Modifier.align(Alignment.CenterEnd))
+        if (state.controlsOpen) {
+            // Sfondo scurito: un tocco o clic fuori dal pannello lo chiude.
+            Box(
+                Modifier.fillMaxSize().background(Color(0x55000000)).pointerInput(state) {
+                    detectTapGestures { state.closeControls() }
+                },
+            )
+            WeYouControlsPanel(state, Modifier.align(Alignment.CenterEnd))
+        }
         state.hint?.let { h ->
             Box(
                 Modifier.align(Alignment.TopCenter).padding(top = 16.dp)
