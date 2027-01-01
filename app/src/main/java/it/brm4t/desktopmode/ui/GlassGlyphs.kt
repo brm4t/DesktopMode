@@ -156,5 +156,15 @@ internal object GlassGlyphs {
                 GlyphLayer(GlyphRole.D, true, "M3,14.6h2.3 M4.15,13.45v2.3"),
             ),
         ),
+        "funcenter2" to Glyph(
+            Color(0xFFA5B4FC), Color(0xFF6D28D9),
+            listOf(
+                GlyphLayer(GlyphRole.M, false, "M7,6h10c2.6,0 4.2,1.8 4.7,4.4l1.1,5.8c0.4,2 -1,3.8 -2.9,3.8c-1.2,0 -2.1,-0.7 -2.6,-1.7l-1,-2.3h-8.6l-1,2.3c-0.5,1 -1.4,1.7 -2.6,1.7c-1.9,0 -3.3,-1.8 -2.9,-3.8l1.1,-5.8c0.5,-2.6 2.1,-4.4 4.7,-4.4z"),
+                GlyphLayer(GlyphRole.T, false, "M8.75,14.3a1.25,1.25 0 1 0 2.5,0a1.25,1.25 0 1 0 -2.5,0z"),
+                GlyphLayer(GlyphRole.T, false, "M12.75,14.3a1.25,1.25 0 1 0 2.5,0a1.25,1.25 0 1 0 -2.5,0z"),
+                GlyphLayer(GlyphRole.D, false, "M6.5,7.95h1.5v1.5h1.5v1.5h-1.5v1.5h-1.5v-1.5h-1.5v-1.5h1.5z"),
+                GlyphLayer(GlyphRole.D, false, "M15.75,8.6a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0zM14.15,10.2a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0zM17.35,10.2a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0zM15.75,11.8a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0z"),
+            ),
+        ),
     )
 }

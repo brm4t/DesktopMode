@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icona provvisoria di FunCenter2 (copia di quella del plugin) (piastra di vetro come WeYou, controller con due
-     impugnature). Quella definitiva va fatta con tools/icons/icone.mjs insieme all'icona dell'app
-     interna, dopo l'anteprima approvata. -->
+<!-- Icona "FunCenter2", stile Vetro. GENERATA da tools/icons/icone.mjs: non modificarla a mano,
+     cambiare lo script e rilanciare "node tools/icons/icone.mjs xml". -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="48dp"
@@ -14,15 +13,18 @@
                 android:startColor="#3A3E4A" android:endColor="#1A1C22" />
         </aapt:attr>
     </path>
-    <path android:strokeColor="#A5B4FC" android:strokeAlpha="0.55" android:strokeWidth="1.2" android:pathData="M15,3.6H33A11.4,11.4 0 0 1 44.4,15V33A11.4,11.4 0 0 1 33,44.4H15A11.4,11.4 0 0 1 3.6,33V15A11.4,11.4 0 0 1 15,3.6Z" />
+    <path android:strokeColor="#A5B4FC" android:strokeAlpha="0.55" android:strokeWidth="1.2" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M15,3.6H33A11.4,11.4 0 0 1 44.4,15V33A11.4,11.4 0 0 1 33,44.4H15A11.4,11.4 0 0 1 3.6,33V15A11.4,11.4 0 0 1 15,3.6Z" />
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.05" android:pathData="M15,3.6H33A11.4,11.4 0 0 1 44.4,15V20C34,23 14,23 3.6,20V15A11.4,11.4 0 0 1 15,3.6Z" />
     <group android:translateX="10.2" android:translateY="10.2" android:scaleX="1.15" android:scaleY="1.15">
-        <path android:pathData="M7,6h10c2.6,0 4.2,1.8 4.7,4.4l1.1,5.8c0.4,2 -1,3.8 -2.9,3.8c-1.2,0 -2.1,-0.7 -2.6,-1.7l-1,-2.3h-8.6l-1,2.3c-0.5,1 -1.4,1.7 -2.6,1.7c-1.9,0 -3.3,-1.8 -2.9,-3.8l1.1,-5.8c0.5,-2.6 2.1,-4.4 4.7,-4.4z">
-            <aapt:attr name="android:fillColor">
-                <gradient android:type="linear" android:startX="3" android:startY="3" android:endX="21" android:endY="21"
-                    android:startColor="#A5B4FC" android:endColor="#6D28D9" />
-            </aapt:attr>
-        </path>
-        <path android:fillColor="#FFFFFF" android:pathData="M7,8.5v1.5h-1.5v1.5h1.5v1.5h1.5v-1.5h1.5v-1.5h-1.5v-1.5z" />
-        <path android:fillColor="#FFFFFF" android:pathData="M15.6,9.2a0.9,0.9 0 1 0 1.8,0a0.9,0.9 0 1 0 -1.8,0zM13.9,10.9a0.9,0.9 0 1 0 1.8,0a0.9,0.9 0 1 0 -1.8,0zM17.3,10.9a0.9,0.9 0 1 0 1.8,0a0.9,0.9 0 1 0 -1.8,0zM15.6,12.6a0.9,0.9 0 1 0 1.8,0a0.9,0.9 0 1 0 -1.8,0z" />
+    <path android:pathData="M7,6h10c2.6,0 4.2,1.8 4.7,4.4l1.1,5.8c0.4,2 -1,3.8 -2.9,3.8c-1.2,0 -2.1,-0.7 -2.6,-1.7l-1,-2.3h-8.6l-1,2.3c-0.5,1 -1.4,1.7 -2.6,1.7c-1.9,0 -3.3,-1.8 -2.9,-3.8l1.1,-5.8c0.5,-2.6 2.1,-4.4 4.7,-4.4z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="3" android:startY="3" android:endX="21" android:endY="21"
+                android:startColor="#B3BFFC" android:endColor="#8667E9" />
+        </aapt:attr>
+    </path>
+    <path android:fillColor="#CED6FD" android:pathData="M8.75,14.3a1.25,1.25 0 1 0 2.5,0a1.25,1.25 0 1 0 -2.5,0z" />
+    <path android:fillColor="#CED6FD" android:pathData="M12.75,14.3a1.25,1.25 0 1 0 2.5,0a1.25,1.25 0 1 0 -2.5,0z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M6.5,7.95h1.5v1.5h1.5v1.5h-1.5v1.5h-1.5v-1.5h-1.5v-1.5h1.5z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M15.75,8.6a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0zM14.15,10.2a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0zM17.35,10.2a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0zM15.75,11.8a0.85,0.85 0 1 0 1.7,0a0.85,0.85 0 1 0 -1.7,0z" />
     </group>
 </vector>

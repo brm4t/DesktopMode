@@ -133,6 +133,13 @@ export const APPS = [
     t: [circle(4.1, 10.2, 1.4), circle(19.9, 10.2, 1.4)],
     d: [rr(6.6, 8, 10.8, 8, 1.2), circle(19.2, 14.9, 0.65), circle(20.9, 14.2, 0.65)],
     dl: ['M3,14.6h2.3 M4.15,13.45v2.3'] },
+  // FunCenter2 (emulatore PS2): controller con due impugnature, croce, quattro tasti a pallino (niente
+  // simboli della console) e le due levette in basso. Proposta A di quattro (1/1/2027). Disegno nostro.
+  { id: 'funcenter2', label: 'FunCenter2', c: ['#A5B4FC', '#6D28D9'],
+    m: ['M7,6h10c2.6,0 4.2,1.8 4.7,4.4l1.1,5.8c0.4,2 -1,3.8 -2.9,3.8c-1.2,0 -2.1,-0.7 -2.6,-1.7l-1,-2.3h-8.6l-1,2.3c-0.5,1 -1.4,1.7 -2.6,1.7c-1.9,0 -3.3,-1.8 -2.9,-3.8l1.1,-5.8c0.5,-2.6 2.1,-4.4 4.7,-4.4z'],
+    t: [circle(10, 14.3, 1.25), circle(14, 14.3, 1.25)],
+    d: ['M6.5,7.95h1.5v1.5h1.5v1.5h-1.5v1.5h-1.5v-1.5h-1.5v-1.5h1.5z',
+      circle(16.6, 8.6, 0.85) + circle(15, 10.2, 0.85) + circle(18.2, 10.2, 0.85) + circle(16.6, 11.8, 0.85)] },
 ]
 
 // ---------- colori ----------
