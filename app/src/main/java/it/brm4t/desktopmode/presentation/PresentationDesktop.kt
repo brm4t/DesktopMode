@@ -385,6 +385,7 @@ fun PresentationDesktop(
                                 APP_REMOTE -> FireBrowserApp(w, controller) { RemotePcBarButtons(w) }
                                 APP_REMOTE_GAME -> RemoteStreamApp(w, controller, cursor)
                                 APP_WEYOU -> WeYouApp(w, controller, cursor)
+                                APP_FUNCENTER2 -> FunCenter2App(w, controller, cursor)
                                 // Web app: FireBrowser senza schede né barra degli indirizzi.
                                 else -> if (w.state is FireState) FireBrowserApp(w, controller)
                             }
@@ -594,6 +595,8 @@ fun PresentationDesktop(
                     taskbarVisible = true
                     (top?.state as? RemoteStreamState)?.phoneBar = true
                     (top?.state as? WeYouState)?.takeIf { it.immersive }?.showTopBar(WeYouState.TOP_BAR_PHONE_MS)
+                    (top?.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.takeIf { it.immersive }
+                        ?.showTopBar(it.brm4t.desktopmode.presentation.emu.EmuState.TOP_BAR_PHONE_MS)
                 }
                 Box(
                     Modifier

@@ -151,7 +151,9 @@ class PhoneDesktopActivity : ComponentActivity() {
                     }
                     // WeYou: elenco dei giochi come si tiene il telefono, partita in orizzontale.
                     val weYou = controller.topWindow?.state as? it.brm4t.desktopmode.presentation.WeYouState
-                    val inGame = weYou != null && weYou.phase != it.brm4t.desktopmode.presentation.WeYouState.Phase.LIBRARY
+                    val emu = controller.topWindow?.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>
+                    val inGame = (weYou != null && weYou.phase != it.brm4t.desktopmode.presentation.WeYouState.Phase.LIBRARY) ||
+                        (emu != null && emu.phase != it.brm4t.desktopmode.presentation.emu.EmuState.Phase.LIBRARY)
                     LaunchedEffect(inGame) {
                         gameLandscape = inGame
                         applyLandscapeChoice()
@@ -211,8 +213,12 @@ class PhoneDesktopActivity : ComponentActivity() {
                                     onThreeFingerSwipe = { dir ->
                                         val s = controller.remotePadTarget()
                                         val w = controller.weYouPadTarget()?.takeIf { it.running }
+                                        val e = controller.emuPadTarget()?.takeIf { it.running }
                                         when {
                                             s != null -> streamSwipe(s, dir)
+                                            // Gli altri emulatori a plugin (FunCenter2): come WeYou.
+                                            e != null && dir == ThreeFingerSwipe.DOWN -> e.fullscreen = false
+                                            e != null && dir == ThreeFingerSwipe.UP -> if (e.fullscreen) e.showTopBar() else e.fullscreen = true
                                             // WeYou in partita: ↓ esce dallo schermo intero, ↑ barra in alto (in finestra: schermo intero).
                                             w != null && dir == ThreeFingerSwipe.DOWN -> w.fullscreen = false
                                             w != null && dir == ThreeFingerSwipe.UP -> if (w.fullscreen) w.showTopBar() else w.fullscreen = true

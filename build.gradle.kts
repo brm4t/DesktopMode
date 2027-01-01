@@ -27,7 +27,7 @@ val globalBuild = 106 + gitCommitCount
 val sharedPaths = listOf("gradle", "build.gradle.kts", "settings.gradle.kts", "gradle.properties")
 val modulePaths = mapOf(
     // README e miniapp-esempi finiscono negli asset dell'app (MiniAppAssetsTask).
-    "app" to listOf("app", "gyro", "remote-api", "weyou-api", "extensions-api", "README.md", "miniapp-esempi"),
+    "app" to listOf("app", "gyro", "remote-api", "weyou-api", "funcenter2-api", "extensions-api", "README.md", "miniapp-esempi"),
     "extensions" to listOf("extensions", "extensions-api"),
     "moonlight" to listOf("moonlight", "remote-api"),
     "wear" to listOf("wear", "gyro"),
@@ -35,8 +35,11 @@ val modulePaths = mapOf(
     // WeYou solo se c'è il sorgente di Cemu (settings.gradle.kts). Il codice di Cemu sta fuori dal
     // repository: un suo cambiamento non alza da solo la versione (serve un commit qui).
     if (findProject(":wiiu") != null) mapOf("wiiu" to listOf("wiiu", "weyou-api")) else emptyMap()
+    ) + (
+    // FunCenter2 (giochi PS2) solo se c'è il sorgente di ARMSX2, come WeYou.
+    if (findProject(":ps2") != null) mapOf("ps2" to listOf("ps2", "funcenter2-api")) else emptyMap()
     )
-val namePrefix = mapOf("app" to "2.0", "extensions" to "2.0", "moonlight" to "0.2", "wear" to "2.0", "wiiu" to "0.1")
+val namePrefix = mapOf("app" to "2.0", "extensions" to "2.0", "moonlight" to "0.2", "wear" to "2.0", "wiiu" to "0.1", "ps2" to "0.1")
 
 // Per ogni modulo: versionCode, versionName e un'impronta del contenuto (hash git delle sue
 // cartelle): la CI riusa l'APK della Release precedente se codice e impronta sono uguali.
@@ -87,7 +90,8 @@ listOf("release", "debug").forEach { type ->
         val old = layout.buildDirectory.dir("aggiornamento")
         doFirst { old.get().asFile.listFiles()?.forEach { it.delete() } }
         (mapOf("app" to "app", "extensions" to "estensioni", "moonlight" to "sunflower", "wear" to "orologio") +
-            (if (findProject(":wiiu") != null) mapOf("wiiu" to "weyou") else emptyMap()))
+            (if (findProject(":wiiu") != null) mapOf("wiiu" to "weyou") else emptyMap()) +
+            (if (findProject(":ps2") != null) mapOf("ps2" to "funcenter2") else emptyMap()))
             .forEach { (module, apk) ->
                 if (onlyModules == null || module in onlyModules) {
                     dependsOn(":$module:assemble${type.replaceFirstChar { it.uppercase() }}")

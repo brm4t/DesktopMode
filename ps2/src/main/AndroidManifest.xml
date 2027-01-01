@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Lo stesso permesso dichiarato dal desktop: solo app con la nostra firma si collegano al servizio. -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.FUNCENTER2"
+        android:protectionLevel="signature" />
+
+    <!-- Il nucleo disegna con Vulkan (c'è anche OpenGL, ma qui si usa Vulkan). -->
+    <uses-feature
+        android:name="android.hardware.vulkan.version"
+        android:required="true"
+        android:version="0x401000" />
+
+    <!-- Mentre si gioca: servizio in primo piano (immagine e audio), così il sistema non lo chiude. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Obiettivi (RetroAchievements) e copertine, come ARMSX2. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Vibrazione del telefono quando è lui il controller (la manda il desktop, qui per sicurezza di SDL). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <application
+        android:name=".FunCenter2App"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_plugin"
+        android:label="FunCenter2">
+
+        <!-- Icona nel launcher e "⚙" della finestra sul desktop: BIOS, cartelle dei giochi, driver. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="it.brm4t.desktopmode.funcenter2.SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".EmulatorService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            android:permission="it.brm4t.desktopmode.permission.FUNCENTER2">
+            <intent-filter>
+                <action android:name="it.brm4t.desktopmode.funcenter2.EMULATOR" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

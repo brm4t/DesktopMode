@@ -1,0 +1,139 @@
+# FunCenter2 — plugin per giochi PS2
+
+Plugin separato (come WeYou) che fa girare i giochi PS2 dentro il desktop: l'emulatore sta nel processo del
+plugin e disegna nelle Surface che gli passa l'app (la "TV" nella finestra sul monitor). Nome mostrato:
+**FunCenter2** — "compatibile con i giochi PS2, basato su ARMSX2, non ufficiale" (mai "PlayStation"/"PS2" come
+nome). Niente BIOS né giochi inclusi.
+
+## Scelte (1/1/2027)
+
+- **Motore: ARMSX2** (https://github.com/ARMSX2/ARMSX2, GPL-3.0, fork di PCSX2 con ricompilatore ARM64).
+  NetherSX2 scartato: non ha sorgente compilabile (è l'APK chiuso di AetherSX2 4248 spacchettato, modificato e
+  rifirmato), non si può incorporare come abbiamo fatto con Cemu.
+- **Parti comuni estratte da WeYou**, non copiate: libreria, schermo di gioco, barra in alto, notifica di pausa,
+  pannello Comandi diventano generici e li usano sia WeYou sia FunCenter2. WeYou va riprovato dopo l'estrazione.
+
+## Architettura (stessa di WeYou)
+
+| | WeYou | FunCenter2 |
+|---|---|---|
+| Sorgente emulatore (fuori dal repo) | `../WeYou-cemu`, ramo `weyou` | `../FunCenter2-armsx2`, ramo `funcenter2` |
+| Proprietà in local.properties | `weyou.cemu` | `funcenter2.armsx2` |
+| Contratto AIDL (Apache-2.0) | `:weyou-api` (`IWeYou`) | `:funcenter2-api` (`IFunCenter2`) |
+| Plugin (APK, licenza propria) | `:wiiu` → `it.brm4t.desktopmode.weyou` (MPL-2.0) | `:ps2` → `it.brm4t.desktopmode.funcenter2` (GPL-3.0) |
+| App | `presentation/WeYou.kt`, `WeYouControls.kt` | parti comuni `presentation/emu/…` + `presentation/FunCenter2.kt` |
+
+Senza la cartella del sorgente il modulo del plugin non c'è (CI compresa), come `:wiiu`.
+
+## Cosa si riusa
+
+**App (estratto in comune):** libreria giochi (card, chip, messaggio "manca qualcosa" = `setupProblem`, ⚙ del
+plugin), schermo di gioco (SurfaceView/TextureView con le lezioni di WeYou: niente cambio di vista durante il
+caricamento, `tvSurface(null)` sincrono prima di liberare, niente Surface nuova ai soli ridimensionamenti), barra
+in alto, notifica "in pausa", pannello 🎮 Comandi (giocatori, zona morta, Y invertita, riassegnazione, vibrazione,
+disposizione dei tasti) con l'elenco dei tasti come parametro, `RemotePads`/`PadControl`/`PadDevices`, modo Mouse
+(Start tenuto 1 s), tre dita, consumi (`EnergyRecorder`), ricollegamento al plugin.
+
+**Plugin (copiato da `:wiiu` come scheletro):** `EmulatorService` (binder, worker, stato/callback, servizio in primo
+piano, `Rumble` col filtro dei 90 ms, `usage()`), `SettingsActivity` (cartelle dei giochi, BIOS al posto di
+keys.txt, driver GPU), `CustomDrivers` se compatibile.
+
+**Non serve per la PS2:** schermo del GamePad, scambio schermi, tocco sulla TV, giroscopio, tastiera del gioco.
+
+**Telefono:** senza controller = pad DualShock virtuale (partendo da `BrowserGamePad`/`BrowserPadUi`); con un
+controller = touchpad + icone ai lati (come il GamePad centrato di WeYou).
+
+## Solo PS2
+
+- BIOS obbligatorio (scelto nelle impostazioni del plugin).
+- Formati: ISO, CHD, CSO, BIN/CUE; nomi dal GameDB tramite il seriale; copertine: segnaposto + cartella facoltativa.
+- Memory card automatiche per gioco; salvataggi istantanei (barra in alto, F1/F3 come PCSX2).
+- Risoluzione interna, patch widescreen, finestra 4:3/16:9.
+- Tasti sensibili alla pressione, 2 giocatori, vibrazione motore grande/piccolo, driver Turnip A7xx (verificare
+  nel log che si carichi davvero: lezione di WeYou).
+
+## Fasi
+
+1. [ ] **Prova della build** (rischio maggiore): fork in `../FunCenter2-armsx2`, APK di ARMSX2 compilato su Windows
+   senza Visual Studio né WSL; NDK, dipendenze, script shell; mappa delle funzioni JNI. Se non va: fermarsi e decidere.
+2. [ ] **Contratto + scheletro del plugin**: un ISO avviato che disegna nella finestra del monitor, senza comandi.
+   All'inizio "una partita per processo" come WeYou (poi forse si toglie: PCSX2 sa chiudere e riavviare).
+3. [ ] **Estrazione delle parti comuni da WeYou** senza cambiarne il comportamento → prova di WeYou sul telefono.
+4. [ ] **App FunCenter2**: `APP_FUNCENTER2` in `builtInApps`, libreria, schermo, pannello Comandi PS2, pad sul telefono.
+5. [ ] **Salvataggi istantanei, memory card, vibrazione, driver Turnip.**
+6. [ ] **Rifiniture**: `modulePaths` e versioni, `aggiornamentoZip`, CI (fork da pubblicare), `dasapere.md`, `CLAUDE.md`.
+
+## ARMSX2: cosa c'è dentro (fase 1)
+
+- Fork: `../FunCenter2-armsx2`, ramo `funcenter2` dal commit 962e9eb (nightly-20270101), clone superficiale.
+- Android: `platforms/android` (Gradle, AGP 9.2.1, wrapper 9.4.1 → nel ramo 9.6.0 già in cache; CMake 3.31.6 → 3.31.1
+  installato). NDK **29.0.14206865**, lo stesso di WeYou. Parte nativa: `platforms/android/app/src/main/cpp/CMakeLists.txt`
+  → `libemucore.so`; le dipendenze C/C++ sono nel repo (niente vcpkg). Facoltativi e spenti da soli su Windows:
+  ffmpeg (serve bash+make: solo lettore CD/DVD della "PS2 Mode"), librashader (serve cargo: shader RetroArch),
+  patches.zip (scaricato se c'è rete).
+- adrenotools già integrato (`setCustomVulkanDriver(dir, nome, redirect, hookLibDir)`, `useLegacyPackaging = true`
+  per estrarre le librerie hook): niente da rifare come in WeYou.
+- JNI = quella classica del port Android di PCSX2, classe fissa `kr.co.iefriends.pcsx2.NativeApp` (i nomi sono nel C++):
+  - `initialize(dataRoot, biosFolder, privateDir, sdk)` una volta; `setSetting(sezione, chiave, tipo, valore)` + commit.
+  - `onNativeSurfaceChanged(Surface?, w, h)`: cambia la finestra in qualunque momento (passa al thread della CPU da
+    solo) → va bene per `tvSurface` del nostro contratto. `onNativeSurfaceCreated/Destroyed`.
+  - `runVMThread(path)`: BLOCCA il thread che la chiama finché il gioco non finisce (lì gira la CPU emulata).
+    `pause()`, `resume()`, `shutdown()`; `getLastBootError()`.
+  - Tasti: `setPadButtonForPort(porta, codice, range, premuto)`; codice = KEYCODE di Android (96 = ✕, 97 = ○,
+    99 = □, 100 = △, 102/103 = L1/R1, 104/105 = L2/R2, 106/107 = L3/R3, 108 Start, 109 Select, 19-22 croce,
+    110-113 levetta sx su/dx/giù/sx, 120-123 levetta dx, 200 = tasto Analog); range 1..32767 = pressione o
+    inclinazione (0 = piena). `enablePad2()`, `setMultitap()`.
+  - Salvataggi: `saveStateToSlot/loadStateFromSlot(n)`, `getSaveStateImage(path)`, autosave.
+  - Dal C++ verso Java (metodi statici che la NOSTRA `NativeApp` deve avere tutti, sennò eccezione JNI pendente):
+    `vmSetPaused(Z)`, `onDiscProgramStarted(String)`, `onStateLoaded()`, `onPadRumble(III)`, `playSound(String)`,
+    `onAutoTuneCommitted(4×String)`, `onAutoTuneDisplayScale(I)`, `onEyeToyCameraWanted()`, `openContentUri`,
+    `createDirectoryPath`, `createFilePath`, `findSiblingChds`. Altre classi cercate dal C++: `com.armsx2.BiosInfo`,
+    `kr.co.iefriends.pcsx2.HttpClient` (+`$Response`), le classi `org.libsdl.app.*` di SDL3.
+  - La `NativeApp.java` originale dipende da tutta l'app (MainActivityRuntime…): nel plugin ne serve una nostra
+    ridotta con gli stessi nomi (come le classi `nativeinterface` di Cemu in WeYou, ma scritta da noi).
+
+### Sequenza di avvio (dal codice di ARMSX2, MainActivityRuntime/NativeApp/native-lib)
+
+1. Copiare `assets/resources` in `<dataRoot>/resources` (senza, `SetResourcesDirectory` fallisce). GameDB, shader e
+   patch sono già dentro la libreria.
+2. `System.loadLibrary("emucore")` (parte anche il `JNI_OnLoad` di SDL3: le classi `org.libsdl.app.*` devono esserci),
+   poi `initialize(dataRoot, biosDir, privateDir, sdk)` **una volta per processo**.
+3. `setSetting("Filenames","BIOS","string", nomeFile)` + `commitSettings()` (solo dopo initialize). SDL:
+   `SDLControllerManager.nativeSetupJNI()` + `initialize()`, oppure `InputSources/SDL = false` (i tasti li mandiamo noi).
+4. Prima di ogni partita: driver Turnip facoltativo (`setCustomVulkanDriver`), `renderVulkan()`, `Pad2/Type=DualShock2`
+   se serve il giocatore 2 (a gioco avviato `enablePad2()` ferma il gioco ~3 s), zona morta 0.
+5. **Surface prima**: `runVMThread` aspetta la finestra senza limite e `shutdown()` non lo sblocca.
+   `onNativeSurfaceChanged(s, w, h)` per darla/ridimensionarla, `onNativeSurfaceDestroyed()` per toglierla (NON
+   `Changed(null)`, che può bloccare il thread della GPU). Senza Surface il gioco NON si ferma da solo: `pause()`.
+6. `runVMThread(path)` su un thread suo, blocca per tutta la partita; ritorna true anche se l'avvio fallisce:
+   controllare `getLastBootError()`.
+7. Fine: `shutdown()` da un altro thread (aspetta fino a ~5 s), poi si aspetta che `runVMThread` ritorni. **Un'altra
+   partita nello stesso processo si può** (è il flusso normale di ARMSX2): niente exitProcess come in WeYou.
+8. Titolo e seriale senza avviare: `getGameTitle(path)` → `"titolo|seriale|SERIALE (CRC)"`. Estensioni: iso, chd, cso,
+   zso, gz, bin, mdf, img, nrg, dump, elf (+ m3u).
+9. Callback: tutti no-op tranne `onPadRumble(porta, grande, piccolo)` (0-255) → `onRumble` del contratto; devono
+   solo esistere e non lanciare eccezioni.
+
+**Da sapere:** all'avvio di ogni gioco il nucleo mostra per 10 s un avviso "software libero, non va venduto né
+ distribuito dentro un'altra app" (`setFreeSoftwareNotice`). Legalmente la GPL-3 permette il nostro plugin (gratuito,
+sorgente pubblicato), ma è una richiesta degli autori: l'avviso resta acceso, e prima di pubblicare va deciso con l'utente.
+
+## Diario
+
+- 1/1/2027: piano approvato (ARMSX2, nome FunCenter2, estrazione delle parti comuni). Inizio fase 1.
+- 1/1/2027 sera:
+  - Fork clonato (superficiale, ~15 min di estrazione per l'antivirus). Prima configurazione fallita: a shaderc mancano
+    i sorgenti che la CI di ARMSX2 scarica con `utils/git-sync-deps` (Python, qui solo il collegamento allo Store).
+    Scaricati a mano nelle revisioni del suo `DEPS`, in `platforms/android/app/src/main/cpp/3rdparty/shaderc/third_party/`:
+    `spirv-headers` 465055f, `spirv-tools` e4bceac, `glslang` 09c541e (`git init` + `fetch --depth 1 <url> <sha>` +
+    `checkout FETCH_HEAD`). Da rifare a ogni clone nuovo (e nella CI).
+  - Nel ramo `funcenter2` per ora solo: wrapper Gradle 9.6.0 e CMake 3.31.1 nell'app di ARMSX2 (non usata dal plugin).
+  - Fase 2 scritta: `:funcenter2-api` (IFunCenter2 v1), `:ps2` (NativeApp nostra, Core, Games, EmulatorService,
+    SettingsActivity; classi SDL/HttpClient/ContentChdFiles/BiosInfo copiate dal fork in build/generated). Configurazione
+    CMake ~15 min la prima volta, poi la compilazione del nucleo.
+  - Un'altra sessione stava facendo commit su WeYou.kt: l'estrazione NON tocca WeYou.kt per ora. Strato comune scritto in
+    file nuovi (`presentation/emu/`: EmuState, EmuUi con EmuWindow e EmuPauseNotice, EmuControls col pannello) e usato
+    da FunCenter2 (`presentation/FunCenter2.kt`); WeYou ci si sposterà dopo (fase 3), e allora spariranno i rami doppi
+    `WeYouState`/`EmuState` in PresentationController, GamepadInput, PresentationDesktop, PhoneDesktopActivity.
+  - Rimandati: consumi di FunCenter2 (EnergyRecorder/EnergyStats come WeYou), copertine, driver Turnip, icona definitiva
+    (ora provvisoria, da fare con tools/icons/icone.mjs dopo un'anteprima).

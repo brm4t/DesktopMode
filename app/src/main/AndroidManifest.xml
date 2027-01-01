@@ -60,6 +60,11 @@
         android:name="it.brm4t.desktopmode.permission.WEYOU"
         android:protectionLevel="signature" />
     <uses-permission android:name="it.brm4t.desktopmode.permission.WEYOU" />
+    <!-- Plugin FunCenter2 (giochi PS2, APK separato, stessa firma): idem per il suo servizio. -->
+    <permission
+        android:name="it.brm4t.desktopmode.permission.FUNCENTER2"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="it.brm4t.desktopmode.permission.FUNCENTER2" />
     <!-- Plugin "Estensioni" (APK separato, stessa firma): permesso "signature" per il suo servizio,
          i suoi file e le sue activity, e per il nostro servizio di Android Auto che usa lui. -->
     <permission
@@ -82,6 +87,8 @@
         <package android:name="it.brm4t.desktopmode.moonlight" />
         <!-- Plugin WeYou: idem. -->
         <package android:name="it.brm4t.desktopmode.weyou" />
+        <!-- Plugin FunCenter2: idem. -->
+        <package android:name="it.brm4t.desktopmode.funcenter2" />
         <!-- Plugin Estensioni: idem. -->
         <package android:name="it.brm4t.desktopmode.extensions" />
     </queries>
@@ -244,6 +251,11 @@
         <!-- Tasto "Chiudi gioco" della notifica di WeYou in pausa (monitor scollegato) -->
         <receiver
             android:name=".presentation.WeYouNotificationReceiver"
+            android:exported="false" />
+
+        <!-- Tasto "Chiudi gioco" della notifica degli altri emulatori a plugin in pausa (FunCenter2) -->
+        <receiver
+            android:name=".presentation.emu.EmuNotificationReceiver"
             android:exported="false" />
 
         <!-- Pulsanti della notifica di prova (Impostazioni → Notifiche) -->

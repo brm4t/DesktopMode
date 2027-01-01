@@ -60,6 +60,8 @@ const val APP_REMOTE = "remote"
 const val APP_REMOTE_GAME = "remote_game"
 /** WeYou: emulatore Wii U col plugin omonimo (APK separato, vedi WeYou). */
 const val APP_WEYOU = "weyou"
+/** FunCenter2: giochi PS2 col plugin omonimo (APK separato basato su ARMSX2, vedi FunCenter2). */
+const val APP_FUNCENTER2 = "funcenter2"
 
 /**
  * Una finestra di app interna sulla Presentazione. Coordinate in pixel dell'area desktop.
@@ -99,7 +101,8 @@ class InternalWindow(val id: Int, val appId: String, val state: Any?) {
     val immersive: Boolean
         get() = (state as? FireState)?.active?.immersive == true || (state as? MediaState)?.fullscreen == true ||
             (state as? KartGame)?.fullscreen == true || (state as? RemoteStreamState)?.immersive == true ||
-            (state as? WeYouState)?.immersive == true
+            (state as? WeYouState)?.immersive == true ||
+            (state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.immersive == true
 }
 
 /** Un monitor con la sua plancia (Internal Apps). [key] = uniqueId del monitor. */
@@ -298,6 +301,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         internalApp(APP_REMOTE, "Remote Desktop", R.drawable.ic_app_remote, "remote"),
         internalApp(APP_REMOTE_GAME, "Sunflower", R.drawable.ic_app_sunflower, "sunflower"),
         internalApp(APP_WEYOU, "WeYou", R.drawable.ic_app_weyou, "weyou"),
+        internalApp(APP_FUNCENTER2, "FunCenter2", R.drawable.ic_app_funcenter2, "funcenter2"),
     )
 
     /**
@@ -309,6 +313,9 @@ class PresentationController(private val context: Context) : PresentationHost, S
     /** WeYou (emulatore Wii U) c'è solo col suo plugin, come Gioco dal PC. */
     private val weYouInstalled = WeYou.isInstalled(context)
 
+    /** FunCenter2 (giochi PS2) c'è solo col suo plugin, come WeYou. */
+    private val funCenter2Installed = FunCenter2.isInstalled(context)
+
     /**
      * App interne mostrate nel menu e sul desktop: quelle fisse e le web app create da FireBrowser.
      * PC remoto si può nascondere dalle Impostazioni (a chi non serve).
@@ -318,6 +325,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
             (ScreenLayout.remotePcShown || it.packageName != INTERNAL_PREFIX + APP_REMOTE) &&
                 (remoteGameInstalled || it.packageName != INTERNAL_PREFIX + APP_REMOTE_GAME) &&
                 (weYouInstalled || it.packageName != INTERNAL_PREFIX + APP_WEYOU) &&
+                (funCenter2Installed || it.packageName != INTERNAL_PREFIX + APP_FUNCENTER2) &&
                 // Gestore file solo col plugin Estensioni (è lui ad avere l'accesso ai file).
                 (Extensions.installed || it.packageName != INTERNAL_PREFIX + APP_FILES)
         } + WebApps.appInfos()
@@ -373,6 +381,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
         return (topWindow?.state as? WeYouState)?.takeIf { it.running || it.capture != null }
     }
 
+    /** Come [weYouPadTarget] per gli altri emulatori a plugin (FunCenter2): i controller vanno ai giocatori. */
+    fun emuPadTarget(): it.brm4t.desktopmode.presentation.emu.EmuState<*>? {
+        if (switcherWindows != null || panelsOpenOn(activeScreen?.key)) return null
+        return (topWindow?.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.takeIf { it.running || it.capture != null }
+    }
+
     /** Gioco in primo piano (senza menu o notifiche sopra): riceve controller e comandi del telefono. */
     val activeGame: InternalGame?
         get() {
@@ -380,6 +394,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
             val s = topWindow?.state
             // WeYou è un "gioco" (comandi sul telefono) solo a partita avviata, non nell'elenco dei giochi.
             if (s is WeYouState && !s.running) return null
+            if (s is it.brm4t.desktopmode.presentation.emu.EmuState<*> && !s.running) return null
             // FireBrowser in modalità gioco: il controller e il pad del telefono vanno alla pagina.
             return s as? InternalGame ?: (s as? FireState)?.active?.takeIf { it.gameMode && it.editingUrl == null }?.gamePad
         }
@@ -540,6 +555,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         APP_REMOTE -> RemotePc.newState(context, this)
         APP_REMOTE_GAME -> RemoteStreamState(context)
         APP_WEYOU -> WeYouState(context)
+        APP_FUNCENTER2 -> FunCenter2State(context)
         else -> null
     }
 
@@ -975,6 +991,10 @@ class PresentationController(private val context: Context) : PresentationHost, S
                 s.fullscreen = false
                 return true
             }
+            is it.brm4t.desktopmode.presentation.emu.EmuState<*> -> if (s.immersive) {
+                s.fullscreen = false
+                return true
+            }
         }
         return false
     }
@@ -1063,6 +1083,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
         val weYou = (topWindow?.state as? WeYouState)?.takeIf { it.running }
         if (weYou != null && fullscreenKey && switcherWindows == null && !panelsOpenOn(activeScreen?.key)) {
             if (down && event.repeatCount == 0) weYou.fullscreen = !weYou.fullscreen
+            return true
+        }
+        // Idem per gli altri emulatori a plugin (FunCenter2).
+        val emu = (topWindow?.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.takeIf { it.running }
+        if (emu != null && fullscreenKey && switcherWindows == null && !panelsOpenOn(activeScreen?.key)) {
+            if (down && event.repeatCount == 0) emu.fullscreen = !emu.fullscreen
             return true
         }
         if (stream != null && stream.state == RemoteStreamApi.STATE_STREAMING && switcherWindows == null &&
@@ -1201,6 +1227,12 @@ class PresentationController(private val context: Context) : PresentationHost, S
         }
         // WeYou: la tastiera fa da GamePad (o scrive il testo che chiede il gioco).
         if (s is WeYouState) {
+            releasePageKeys()
+            releaseGameKeys()
+            return s.key(event)
+        }
+        // Gli altri emulatori a plugin (FunCenter2): la tastiera fa da controller del primo giocatore.
+        if (s is it.brm4t.desktopmode.presentation.emu.EmuState<*>) {
             releasePageKeys()
             releaseGameKeys()
             return s.key(event)
@@ -1345,6 +1377,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         (w.state as? RemoteStreamState)?.close()
         // WeYou: chiude il gioco (il processo del plugin termina) e il collegamento.
         (w.state as? WeYouState)?.close()
+        (w.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*>)?.close()
         // Mini-app con la festa: chiusa la sua ultima finestra la festa finisce subito (prima gli amici
         // aspettavano il controllo dello stream, 10-15 s). Ricaricare la pagina non passa di qui.
         (w.state as? FireState)?.webApp?.takeIf { it.local }?.let { app ->
@@ -2039,6 +2072,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
                     APP_REMOTE_GAME -> continue
                     // Nemmeno WeYou: l'emulatore non riprende una partita lasciata a metà.
                     APP_WEYOU -> continue
+                    APP_FUNCENTER2 -> continue
                     APP_IMAGE -> {
                         val f = o.optString("file").takeIf { it.isNotBlank() }?.let(::File)?.takeIf(::restorableFile)
                             ?: continue

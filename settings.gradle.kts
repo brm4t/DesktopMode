@@ -53,4 +53,17 @@ if (File(weyouCemu, "src/android/app/src/main/cpp").isDirectory) {
     include(":wiiu")
     gradle.rootProject { extra["weyou.cemu"] = weyouCemu }
 }
+// Contratto (AIDL, Apache-2.0) fra il desktop e il plugin FunCenter2 (giochi PS2)
+include(":funcenter2-api")
+// Plugin FunCenter2 (giochi PS2, basato su ARMSX2): APK separato con licenza GPL-3.0 sua (vedi
+// ps2/LICENSE). Come WeYou, il sorgente di ARMSX2 sta fuori dal repository (funcenter2.armsx2 in
+// local.properties, di solito la cartella ../FunCenter2-armsx2, ramo funcenter2): senza quella
+// cartella il modulo non c'è (CI compresa). Vedi funcenter2.md.
+val funcenter2Armsx2: String = java.util.Properties().apply {
+    file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}.getProperty("funcenter2.armsx2") ?: file("../FunCenter2-armsx2").path
+if (File(funcenter2Armsx2, "platforms/android/app/src/main/cpp").isDirectory) {
+    include(":ps2")
+    gradle.rootProject { extra["funcenter2.armsx2"] = funcenter2Armsx2 }
+}
  
