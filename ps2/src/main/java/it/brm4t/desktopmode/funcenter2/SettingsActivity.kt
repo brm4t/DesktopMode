@@ -83,6 +83,31 @@ class SettingsActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER)
         }
 
+        section("Driver GPU")
+        val selected = Drivers.selected(this)
+        text(
+            "Il driver Turnip (zip per Adreno 7xx, lo stesso di WeYou, per esempio \"Turnip A6xx/A7xx\") evita i crash della GPU che il driver di serie ha in alcuni giochi. " +
+                "Vale dalla prossima partita.",
+            14f, dim = true,
+        )
+        row("Driver di sistema" + if (selected == null) "  ✓" else "", if (selected == null) "In uso" else "Usa") {
+            Drivers.select(this, null)
+            render()
+        }
+        for (d in Drivers.installed(this)) {
+            val inUse = selected?.dir == d.dir
+            row("${d.name} ${d.version}" + if (inUse) "  ✓" else "", if (inUse) "Elimina" else "Usa") {
+                if (inUse) Drivers.delete(this, d) else Drivers.select(this, d)
+                render()
+            }
+        }
+        button("Importa driver (zip)…") {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),
+                REQ_DRIVER,
+            )
+        }
+
         section("Dati")
         text(
             "Memory card e salvataggi istantanei stanno in ${Core.dataRoot(this).absolutePath} (memcards, sstates).",
@@ -112,6 +137,11 @@ class SettingsActivity : Activity() {
                 }
             }
             REQ_BIOS -> importBios(uri)
+            REQ_DRIVER -> {
+                // Lo zip è piccolo (pochi MB): va bene qui; installato si sceglie subito, è il motivo dell'import.
+                val why = Drivers.install(this, uri)
+                Toast.makeText(this, why ?: "Driver installato e scelto", Toast.LENGTH_LONG).show()
+            }
         }
         render()
     }
@@ -188,5 +218,6 @@ class SettingsActivity : Activity() {
     private companion object {
         const val REQ_FOLDER = 1
         const val REQ_BIOS = 2
+        const val REQ_DRIVER = 3
     }
 }

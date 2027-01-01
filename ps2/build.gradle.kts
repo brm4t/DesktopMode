@@ -108,6 +108,9 @@ android {
     packaging {
         // Le librerie hook devono stare estratte su disco: adrenotools le cerca in nativeLibraryDir.
         jniLibs.useLegacyPackaging = true
+        // Salvaschermi dell'elenco dei giochi di ARMSX2: il CMake li compila insieme al nucleo
+        // (add_dependencies), ma li carica solo la sua interfaccia. Qui sono 5 MB inutili.
+        jniLibs.excludes += setOf("**/libsavers.so", "**/libflurry.so")
     }
 
     // Stessa chiave del desktop: il permesso "signature" del servizio vale solo fra app con la stessa firma.

@@ -177,13 +177,17 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
     override val tag = "FunCenter2"
     override val title = "FunCenter2"
     override val subtitle = "Giochi PS2 (basato su ARMSX2, non ufficiale)"
-    override val runningHint = "F11 = schermo intero sì/no · F1 salva, F3 carica, F2 cambia slot · Ctrl+Esc = menu Start"
+    override val runningHint = "F11 = schermo intero sì/no · F6 = 16:9 sì/no · F1 salva, F3 carica, F2 cambia slot · Ctrl+Esc = menu Start"
     override val pauseNotice get() = FunCenter2.pauseNotice
     override val expectedVersion = FunCenter2Api.VERSION
     override val onePerProcess = false
 
     /** Slot dei salvataggi istantanei (1-10), come F2 di PCSX2. */
     var slot by mutableStateOf(1)
+        private set
+
+    /** Immagine 16:9 (patch widescreen) per il gioco in corso: la scelta la ricorda il plugin, per gioco. */
+    var widescreen by mutableStateOf(false)
         private set
 
     private val callback = object : IFunCenter2Callback.Stub() {
@@ -216,6 +220,21 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
     override fun pluginButton(s: IFunCenter2, player: Int, button: Int, down: Boolean) = s.button(player, button, down, 1f)
     override fun pluginStick(s: IFunCenter2, player: Int, stick: Int, x: Float, y: Float) =
         s.stick(player, if (stick == 0) FunCenter2Api.STICK_LEFT else FunCenter2Api.STICK_RIGHT, x, y)
+    override fun onGameRunning() {
+        call { s ->
+            val w = runCatching { s.widescreen() }.getOrDefault(false)
+            main.post { widescreen = w }
+        }
+    }
+
+    fun toggleWidescreen() {
+        if (!running) return
+        val on = !widescreen
+        widescreen = on
+        call { it.setWidescreen(on) }
+        showHint(if (on) "16:9: patch widescreen accese (nei giochi che non le hanno l'immagine si allarga)" else "Proporzioni del gioco (4:3)")
+    }
+
     override fun onAttached(s: IFunCenter2) = FunCenter2.attached(s)
     override fun onDetached(s: IFunCenter2?) = FunCenter2.detached(s)
 
@@ -240,13 +259,14 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
         showHint("Slot $slot (F1 salva, F3 carica)")
     }
 
-    /** F1/F2/F3 come PCSX2: salva, cambia slot, carica. */
+    /** F1/F2/F3 come PCSX2: salva, cambia slot, carica; F6 (proporzioni in PCSX2) = 16:9 sì/no. */
     override fun specialKey(e: KeyEvent): Boolean {
         val down = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
         when (e.keyCode) {
             KeyEvent.KEYCODE_F1 -> if (down) saveState()
             KeyEvent.KEYCODE_F2 -> if (down) nextSlot()
             KeyEvent.KEYCODE_F3 -> if (down) loadState()
+            KeyEvent.KEYCODE_F6 -> if (down) toggleWidescreen()
             else -> return false
         }
         return true
@@ -274,6 +294,7 @@ fun FunCenter2App(window: InternalWindow, controller: PresentationController, cu
             EmuChip(if (inTopBar) "💾 Salva" else "💾 Salva (F1)") { state.saveState() }
             EmuChip(if (inTopBar) "📂 Carica" else "📂 Carica (F3)") { state.loadState() }
             EmuChip("Slot ${state.slot}") { state.nextSlot() }
+            EmuChip(if (state.widescreen) "▭ 16:9" else "▭ 4:3") { state.toggleWidescreen() }
         },
     )
 }
@@ -335,6 +356,7 @@ private fun FunCenter2Pad(state: FunCenter2State, onTouchpad: () -> Unit) {
                 EmuSideIcon("🖱", "Touchpad", onClick = onTouchpad)
                 EmuSideIcon("💾", "Salva nello slot ${state.slot}") { state.saveState() }
                 EmuSideIcon("📂", "Carica lo slot ${state.slot}") { state.loadState() }
+                EmuSideIcon("▭", if (state.widescreen) "16:9 acceso" else "16:9 spento", active = state.widescreen) { state.toggleWidescreen() }
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Text(
@@ -363,6 +385,7 @@ private fun FunCenter2Pad(state: FunCenter2State, onTouchpad: () -> Unit) {
             GameSmallButton("Touchpad", Modifier.weight(1f), onClick = onTouchpad)
             GameSmallButton("💾 Salva (${state.slot})", Modifier.weight(1f)) { state.saveState() }
             GameSmallButton("📂 Carica (${state.slot})", Modifier.weight(1f)) { state.loadState() }
+            GameSmallButton(if (state.widescreen) "▭ 16:9" else "▭ 4:3", Modifier.weight(0.7f)) { state.toggleWidescreen() }
             GameSmallButton(if (confirmClose) "Tocca ancora per chiudere" else "✕ Chiudi gioco", Modifier.weight(1.2f)) {
                 if (confirmClose) state.closeGame() else confirmClose = true
             }

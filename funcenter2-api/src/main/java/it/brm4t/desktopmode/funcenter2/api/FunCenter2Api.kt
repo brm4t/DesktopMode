@@ -3,7 +3,7 @@ package it.brm4t.desktopmode.funcenter2.api
 /** Costanti del contratto fra desktop e plugin FunCenter2 (vedi IFunCenter2). */
 object FunCenter2Api {
     /** Da alzare a ogni cambio di IFunCenter2/IFunCenter2Callback: il desktop rifiuta un plugin diverso. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     const val PLUGIN_PACKAGE = "it.brm4t.desktopmode.funcenter2"
     const val ACTION_BIND = "it.brm4t.desktopmode.funcenter2.EMULATOR"

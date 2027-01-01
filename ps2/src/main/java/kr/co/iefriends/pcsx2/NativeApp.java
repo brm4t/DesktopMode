@@ -56,6 +56,12 @@ public final class NativeApp {
 
 	public static native void renderVulkan();
 
+	/** Proporzioni, anche a gioco avviato: indice di AspectRatioNames del nucleo (1 = Auto 4:3/3:2, 3 = 16:9). */
+	public static native void setAspectRatio(int type);
+
+	/** Proporzioni durante i filmati (0 = come il resto, 1 = Auto 4:3/3:2). */
+	public static native void setFmvAspectRatio(int type);
+
 	/** Driver Vulkan personalizzato (Turnip) per la prossima partita; quattro stringhe vuote = quello di sistema. */
 	public static native void setCustomVulkanDriver(String driverDir, String driverName, String redirectDir, String hookLibDir);
 

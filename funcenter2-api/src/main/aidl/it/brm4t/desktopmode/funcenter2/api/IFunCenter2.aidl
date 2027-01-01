@@ -47,6 +47,15 @@ interface IFunCenter2 {
     /** Carica lo slot [slot]: true = caricato. */
     boolean loadState(int slot);
 
+    /**
+     * Immagine 16:9 per il gioco in corso: proporzioni 16:9 e patch widescreen (i giochi che le hanno
+     * disegnano davvero più largo, gli altri vengono allargati). false = proporzioni del gioco (4:3).
+     * La scelta resta legata al gioco e vale anche alle partite successive.
+     */
+    boolean widescreen();
+
+    oneway void setWidescreen(boolean on);
+
     /** Consumi del processo del plugin: [pid, ms di CPU]. */
     long[] usage();
 }

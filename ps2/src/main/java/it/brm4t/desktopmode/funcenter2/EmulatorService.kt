@@ -49,6 +49,10 @@ class EmulatorService : Service() {
     /** La Surface della TV c'è (altrimenti il gioco è fermo). */
     private var tvSet = false
 
+    /** Gioco della partita in corso (chiave della scelta 16:9). */
+    @Volatile
+    private var currentPath: String? = null
+
     /** Chiusura chiesta dal desktop: quando runVMThread ritorna è una fine normale, non un errore. */
     @Volatile
     private var stopRequested = false
@@ -134,7 +138,33 @@ class EmulatorService : Service() {
         override fun loadState(slot: Int): Boolean =
             state == FunCenter2Api.STATE_RUNNING && runCatching { NativeApp.loadStateFromSlot(slot) }.getOrDefault(false)
 
+        override fun widescreen(): Boolean = currentPath?.let { isWide(it) } ?: false
+
+        override fun setWidescreen(on: Boolean) {
+            val path = currentPath ?: return
+            Core.prefs(this@EmulatorService).edit().putBoolean(WIDE_PREFIX + path, on).apply()
+            control.execute { if (vmBusy) applyWide(on, live = true) }
+        }
+
         override fun usage(): LongArray = longArrayOf(Process.myPid().toLong(), Process.getElapsedCpuTime())
+    }
+
+    private fun isWide(path: String) = Core.prefs(this).getBoolean(WIDE_PREFIX + path, false)
+
+    /**
+     * 16:9 sì/no: patch widescreen (il gioco disegna davvero più largo, dove c'è la patch) e proporzioni
+     * dell'immagine; i filmati restano nelle loro proporzioni (4:3). Prima della partita bastano le
+     * impostazioni (le legge l'avvio); a partita avviata si applicano subito.
+     */
+    private fun applyWide(on: Boolean, live: Boolean) {
+        NativeApp.setSetting("EmuCore", "EnableWideScreenPatches", "bool", on.toString())
+        NativeApp.setSetting("EmuCore/GS", "AspectRatio", "string", if (on) "16:9" else "Auto 4:3/3:2")
+        NativeApp.setSetting("EmuCore/GS", "FMVAspectRatioSwitch", "string", if (on) "Auto 4:3/3:2" else "Off")
+        if (live) {
+            NativeApp.commitSettings()
+            NativeApp.setAspectRatio(if (on) ASPECT_16_9 else ASPECT_AUTO)
+            NativeApp.setFmvAspectRatio(if (on) FMV_AUTO else FMV_OFF)
+        }
     }
 
     /** Un asse della levetta come due mezze levette: premuta quella dalla parte giusta, rilasciata l'altra. */
@@ -192,6 +222,10 @@ class EmulatorService : Service() {
             NativeApp.setSetting("Pad2", "Type", "string", "DualShock2")
             NativeApp.setSetting("Pad1", "Deadzone", "float", "0")
             NativeApp.setSetting("Pad2", "Deadzone", "float", "0")
+            currentPath = path
+            applyWide(isWide(path), live = false)
+            // Driver GPU scelto nelle impostazioni (Turnip) o quello di sistema: prima che il nucleo apra Vulkan.
+            Drivers.apply(this)
         } catch (t: Throwable) {
             Log.e(TAG, "Preparazione non riuscita", t)
             return fail("Errore del nucleo: ${t.message ?: t.javaClass.simpleName}")
@@ -276,5 +310,11 @@ class EmulatorService : Service() {
         private const val SURFACE_WAIT_S = 3L
         private const val VM_EXIT_WAIT_MS = 8_000
         private const val AXIS_MAX = 32767
+        private const val WIDE_PREFIX = "wide:"
+        // Indici di AspectRatioNames e FMVAspectRatioSwitchNames del nucleo (Pcsx2Config.cpp).
+        private const val ASPECT_AUTO = 1
+        private const val ASPECT_16_9 = 3
+        private const val FMV_OFF = 0
+        private const val FMV_AUTO = 1
     }
 }
