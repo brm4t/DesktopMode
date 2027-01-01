@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -276,13 +277,16 @@ data class WeYouCapture(val button: Int, val keyboard: Boolean)
 // ---------------------------------------------------------------- Pannello
 
 /** Pannello 🎮 Comandi della finestra WeYou (a destra, sopra l'elenco o la TV). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
     val c = WeYouControls
     var tab by remember { mutableStateOf(0) }
     Column(
         modifier
-            .width(420.dp)
+            // Al massimo 420 dp; col telefono in verticale (più stretto) occupa tutta la larghezza.
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
             .fillMaxHeight()
             .background(Color(0xF2161921))
             .border(1.dp, Color(0x22FFFFFF))
@@ -307,7 +311,11 @@ fun WeYouControlsPanel(state: WeYouState, modifier: Modifier) {
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(d.name, color = Color(0xFFDDE1EA), fontSize = 14.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Vanno a capo col telefono in verticale.
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     // Clic = giocatore successivo: 1 (GamePad), 2, 3, 4 (Pro Controller), non usato.
                     PanelChip(playerLabel(p)) {
                         val next = when (p) { null -> 0; 3 -> -1; else -> p + 1 }

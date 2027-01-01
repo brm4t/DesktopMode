@@ -1,6 +1,7 @@
 package it.brm4t.desktopmode
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Point
 import android.os.Bundle
 import android.view.KeyEvent
@@ -84,9 +85,33 @@ class PhoneDesktopActivity : ComponentActivity() {
     /** Cursore mostrato perché lo sta usando il controller (sparisce al primo tocco dello schermo). */
     private var padCursor by mutableStateOf(false)
 
-    /** Orientamento scelto nelle impostazioni (⚙): vale anche qui. */
+    /** Partita di WeYou in primo piano (anche mentre carica): il telefono va in orizzontale. */
+    private var gameLandscape = false
+
+    /** Orientamento bloccato in orizzontale (tasto ⟳ nella barra): è la stessa scelta di ⚙ → Orientamento. */
+    private var landscapeLocked by mutableStateOf(false)
+
+    /**
+     * Orientamento scelto nelle impostazioni (⚙): vale anche qui. In partita con WeYou orizzontale
+     * (col sensore, se non ne è già scelto uno orizzontale preciso).
+     */
     private fun applyLandscapeChoice() {
-        requestedOrientation = DesktopSession.wantedOrientation
+        val wanted = DesktopSession.wantedOrientation
+        requestedOrientation = if (gameLandscape && wanted != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE &&
+            wanted != ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        ) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else wanted
+    }
+
+    private fun isLandscapeChoice(o: Int) = o == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ||
+        o == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE || o == ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+
+    /** Tasto ⟳: blocca in orizzontale o torna libero. */
+    private fun toggleLandscapeLock() {
+        val lock = !landscapeLocked
+        DesktopSession.orientation =
+            if (lock) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        landscapeLocked = lock
+        applyLandscapeChoice()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -98,6 +123,7 @@ class PhoneDesktopActivity : ComponentActivity() {
         }
         applySystemBars()
         DesktopSession.init(this)
+        landscapeLocked = isLandscapeChoice(DesktopSession.orientation)
         applyLandscapeChoice()
         widgets = WidgetController(this)
         // Stessa plancia (finestre, schede del browser) della Presentazione sui monitor: resta in memoria
@@ -122,6 +148,13 @@ class PhoneDesktopActivity : ComponentActivity() {
                     LaunchedEffect(immersive) {
                         immersiveVideo = immersive
                         applySystemBars()
+                    }
+                    // WeYou: elenco dei giochi come si tiene il telefono, partita in orizzontale.
+                    val weYou = controller.topWindow?.state as? it.brm4t.desktopmode.presentation.WeYouState
+                    val inGame = weYou != null && weYou.phase != it.brm4t.desktopmode.presentation.WeYouState.Phase.LIBRARY
+                    LaunchedEffect(inGame) {
+                        gameLandscape = inGame
+                        applyLandscapeChoice()
                     }
                     Box(Modifier.fillMaxSize().background(Color.Black).navigationBarsPadding()) {
                         PresentationDesktop(
@@ -320,12 +353,17 @@ class PhoneDesktopActivity : ComponentActivity() {
                 touchpadMode = !touchpadMode
                 controller?.phoneTouchpad = touchpadMode
             }
-            Box(Modifier.padding(start = 4.dp)) {
+            Box(Modifier.padding(start = 5.dp)) {
+                TrayTiny("⟳", if (landscapeLocked) "Orizzontale bloccato (tocca per sbloccare la rotazione)" else "Blocca in orizzontale", highlighted = landscapeLocked) {
+                    toggleLandscapeLock()
+                }
+            }
+            Box(Modifier.padding(start = 5.dp)) {
                 TrayTiny(if (barHidden) "▴" else "▾", if (barHidden) "Barra sempre visibile" else "Nascondi la barra (torna dalla tacca in basso)", highlighted = barHidden) {
                     DesktopSession.changePhoneTaskbarHidden(!barHidden)
                 }
             }
-            Box(Modifier.padding(start = 4.dp)) {
+            Box(Modifier.padding(start = 5.dp)) {
                 TrayTiny("⌂", "Torna al launcher", highlighted = false) { leave() }
             }
         }
@@ -336,8 +374,9 @@ class PhoneDesktopActivity : ComponentActivity() {
     private fun TrayTiny(icon: String, description: String, highlighted: Boolean, onClick: () -> Unit) {
         Box(
             Modifier
-                .size(24.dp)
-                .clip(RoundedCornerShape(7.dp))
+                // 31 dp (erano 24): più facili da prendere col dito.
+                .size(31.dp)
+                .clip(RoundedCornerShape(9.dp))
                 .background(if (highlighted) it.brm4t.desktopmode.ui.theme.Fdc.accentFill else Color.White.copy(alpha = 0.1f))
                 .combinedClickable(
                     onClick = onClick,
@@ -345,8 +384,15 @@ class PhoneDesktopActivity : ComponentActivity() {
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Text(icon, color = Color.White, fontSize = 12.sp)
+            Text(icon, color = Color.White, fontSize = 16.sp)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // L'orientamento si può cambiare anche dal trackpad (⚙): il tasto ⟳ lo segue.
+        landscapeLocked = isLandscapeChoice(DesktopSession.orientation)
+        applyLandscapeChoice()
     }
 
     override fun onStart() {

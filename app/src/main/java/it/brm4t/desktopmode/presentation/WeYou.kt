@@ -875,17 +875,34 @@ fun WeYouApp(window: InternalWindow, controller: PresentationController, cursor:
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun WeYouLibrary(state: WeYouState, onSettings: () -> Unit) {
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f)) {
+private fun WeYouLibrary(state: WeYouState, onSettings: () -> Unit) = androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    // Stretta (telefono in verticale): titolo sopra e pulsanti sotto, che vanno a capo; giochi più piccoli.
+    val narrow = maxWidth < 600.dp
+    Column(Modifier.fillMaxSize().padding(if (narrow) 14.dp else 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val title: @Composable () -> Unit = {
+            Column {
                 Text("WeYou", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("Emulatore Wii U (basato su Cemu, non ufficiale)", color = Color(0xFF9AA0AC), fontSize = 13.sp)
             }
+        }
+        val chips: @Composable () -> Unit = {
             WeYouChip("↻ Aggiorna") { state.refreshGames() }
             WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
-            WeYouChip("⚙ Impostazioni (sul telefono)", onClick = onSettings)
+            WeYouChip(if (narrow) "⚙ Impostazioni" else "⚙ Impostazioni (sul telefono)", onClick = onSettings)
+        }
+        if (narrow) {
+            title()
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) { chips() }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) { title() }
+                chips()
+            }
         }
         state.problem?.let { p ->
             Box(
@@ -898,10 +915,10 @@ private fun WeYouLibrary(state: WeYouState, onSettings: () -> Unit) {
             state.games.isEmpty() && state.problem == null ->
                 Text("Nessun gioco trovato nelle cartelle scelte. Aggiungile dalle impostazioni di WeYou (⚙).", color = Color(0xFFB8BCC8), fontSize = 15.sp)
             else -> LazyVerticalGrid(
-                columns = GridCells.Adaptive(170.dp),
+                columns = GridCells.Adaptive(if (narrow) 140.dp else 170.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (narrow) 10.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (narrow) 10.dp else 14.dp),
             ) {
                 items(state.games, key = { it.titleId }) { g -> WeYouGameCard(g) { state.play(g) } }
             }
