@@ -135,6 +135,39 @@ class EnergyModelTest {
     }
 
     @Test
+    fun weyouSenzaCpuDiCemuNonInsegnaAlLucchetto() {
+        // Come il 31/12/2026: 40 minuti a ~2 A, lucchetto e WeYou sempre insieme, quasi senza CPU contata.
+        val lock = mapOf("phone:locked" to 60, "cast:cavo" to 60, EnergyStats.WEYOU_TAG to 60)
+        val old = (0 until 40).map { row(it, 2000.0, lock, cpuApp = 7_000) }
+        val m = EnergyModels.fit(old)
+        assertEquals(0.0, m.learnedMinutes, 1e-9)
+        assertEquals(EnergyModels.priorOf("phone:locked"), m.cost("phone:locked"), 1e-9)
+        // Dal giorno della correzione (CPU di Cemu dentro cpu_app) quelle righe insegnano.
+        val since = EnergyStats.WEYOU_CPU_SINCE_MS / 60_000L
+        val new = (0 until 40).map { row((since + it).toInt(), 2000.0, lock, cpuApp = 180_000) }
+        assertEquals(40.0, EnergyModels.fit(new).learnedMinutes, 1e-9)
+    }
+
+    @Test
+    fun weyouConCpuDiCemuVaAlGiocoENonAlLucchetto() {
+        val since = EnergyStats.WEYOU_CPU_SINCE_MS / 60_000L
+        val lock = mapOf("phone:locked" to 60, "cast:cavo" to 60, EnergyStats.WEYOU_TAG to 60)
+        val rows = (0 until 40).map { row((since + it).toInt(), 2000.0, lock, cpuApp = 180_000) }
+        val shares = EnergyModels.attribute(rows, EnergyModels.fit(rows), isWeb)
+        val game = shares.getValue(EnergyStats.WEYOU_TAG).usedMah
+        val locked = shares.getValue("phone:locked").usedMah
+        assertTrue("WeYou $game mAh, lucchetto $locked mAh", game > 5 * locked)
+    }
+
+    @Test
+    fun cpuDelPluginWeYou() {
+        assertEquals(1500L, EnergyStats.weyouCpuDelta(longArrayOf(10, 1000), longArrayOf(10, 2500)))
+        // Processo ripartito (nuova partita): conta tutta la CPU del nuovo.
+        assertEquals(800L, EnergyStats.weyouCpuDelta(longArrayOf(10, 5000), longArrayOf(11, 800)))
+        assertEquals(0L, EnergyStats.weyouCpuDelta(null, longArrayOf(11, 800)))
+    }
+
+    @Test
     fun cpuDelBrowserABlocchiSpalmataSuiMinuti() {
         // Come nel CSV del 28/12: 0, 0, 40 s, 0, 0, 135 s col browser aperto; poi un blocco arrivato col
         // browser già chiuso (va ai minuti di prima), una pausa e un blocco isolato.

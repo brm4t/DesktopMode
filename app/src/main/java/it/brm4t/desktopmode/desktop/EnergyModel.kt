@@ -93,6 +93,10 @@ internal object EnergyModels {
         "kde" to 15.0,
         "party" to 50.0,
         "ai:busy" to 800.0,
+        // La GPU di Cemu non si misura: senza un valore di partenza il suo consumo (31/12/2026: WeYou sul
+        // telefono +9 mAh/min sul desktop vuoto, sul monitor fino a ~34 mAh/min in tutto) restava senza
+        // padrone e finiva sulle voci accese insieme, come il lucchetto. La CPU di Cemu è a parte (cpu_app).
+        EnergyStats.WEYOU_TAG to 500.0,
     )
 
     fun priorOf(key: String): Double = PRIORS[key] ?: 0.0
@@ -111,7 +115,9 @@ internal object EnergyModels {
     /** Righe buone per imparare: a batteria, non troppo corte, sopra il 20%, con lo stato del telefono. */
     internal fun usableForFit(r: EnergyRow): Boolean =
         !r.charging && r.durSec >= 30 && (r.level < 0 || r.level >= EnergyStats.LOW_BATTERY_LEVEL) &&
-            EnergyStats.hasPhoneState(r)
+            EnergyStats.hasPhoneState(r) &&
+            // WeYou senza la CPU di Cemu: insegnerebbe costi sbagliati (vedi WEYOU_CPU_SINCE_MS).
+            !(EnergyStats.WEYOU_TAG in r.tags && r.startMs < EnergyStats.WEYOU_CPU_SINCE_MS)
 
     /** Valori delle voci in un minuto (il consumo basale vale sempre 1). */
     internal fun features(r: EnergyRow): Map<String, Double> {

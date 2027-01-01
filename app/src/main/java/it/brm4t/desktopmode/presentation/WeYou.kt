@@ -91,6 +91,25 @@ object WeYou {
         ctx.bindService(bindIntent(), conn, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT or Context.BIND_INCLUDE_CAPABILITIES)
     }.getOrDefault(false)
 
+    /**
+     * Plugin collegato adesso (l'ultima finestra che l'ha agganciato). Lo legge [usage] dal thread dei
+     * Consumi, per questo è volatile.
+     */
+    @Volatile
+    private var live: IWeYou? = null
+
+    internal fun attached(s: IWeYou) { live = s }
+
+    internal fun detached(s: IWeYou?) { if (s != null && live === s) live = null }
+
+    /**
+     * [pid, ms di CPU] del processo del plugin per Attività → Consumi: Cemu gira sul suo uid, che noi
+     * non possiamo leggere, e prima i minuti di gioco (~2 A, 31/12/2026) risultavano quasi senza CPU e
+     * il consumo finiva sul lucchetto del telefono. null = plugin non collegato (o non risponde).
+     * Chiamata sincrona al suo processo: non dal thread principale.
+     */
+    fun usage(): LongArray? = live?.let { s -> runCatching { s.usage() }.getOrNull()?.takeIf { it.size >= 2 } }
+
     /** Impostazioni del plugin (cartelle dei giochi, keys.txt): si aprono sul telefono. */
     fun openSettings(ctx: Context) {
         runCatching {
@@ -216,6 +235,7 @@ class WeYouState(context: Context) : InternalGame {
                         return@post
                     }
                     service = s
+                    WeYou.attached(s)
                     started = false
                     refreshGames()
                     startIfReady()
@@ -225,6 +245,7 @@ class WeYouState(context: Context) : InternalGame {
 
         // Fine partita: il processo del plugin termina apposta e Android lo ricollega da solo.
         override fun onServiceDisconnected(name: ComponentName?) {
+            WeYou.detached(service)
             service = null
             started = false
             if (phase == Phase.RUNNING || (phase == Phase.LOADING && pending == null)) {
@@ -405,6 +426,7 @@ class WeYouState(context: Context) : InternalGame {
         if (closed) return
         closeGame()
         closed = true
+        WeYou.detached(service)
         pads.dispose()
         runCatching { appContext.unbindService(connection) }
         io.shutdown()

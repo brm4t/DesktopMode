@@ -222,7 +222,8 @@ object EnergyRecorder {
             tempTenths = c.tempTenths,
             // Col plugin di Sunflower anche la sua CPU e la sua rete (dal 30/12/2026): sono consumi nostri
             // anche se stanno su un altro uid, e prima la rete del video risultava zero.
-            cpuAppMs = (c.cpuAppMs - b.cpuAppMs).coerceAtLeast(0) + plug[0],
+            // E dal 1/1/2027 la CPU di Cemu (plugin WeYou), per lo stesso motivo.
+            cpuAppMs = (c.cpuAppMs - b.cpuAppMs).coerceAtLeast(0) + plug[0] + EnergyStats.weyouCpuDelta(b.weyou, c.weyou),
             cpuWebMs = c.web.entries.sumOf { (name, ms) ->
                 // Un processo di Gecko ripartito ricomincia da zero.
                 val d = ms - (b.web[name] ?: 0)
@@ -357,6 +358,12 @@ object EnergyRecorder {
 
     private fun phoneScreenOn(ctx: Context) = ctx.getSystemService(PowerManager::class.java)?.isInteractive == true
 
+    /** Fasi di WeYou con l'emulatore al lavoro. */
+    private val weyouBusy = setOf(
+        it.brm4t.desktopmode.presentation.WeYouState.Phase.LOADING,
+        it.brm4t.desktopmode.presentation.WeYouState.Phase.RUNNING,
+    )
+
     private fun currentTags(ctx: Context): Set<String> {
         val tags = HashSet<String>()
         val pc = controller()
@@ -390,6 +397,12 @@ object EnergyRecorder {
                     null -> Unit
                 }
             }
+            // Partita di WeYou anche dietro un'altra finestra: Cemu continua a girare (CPU e GPU al massimo)
+            // e quel consumo non deve finire sull'app davanti.
+            if (keys.isNotEmpty() && pc.windows.any { w ->
+                    (w.state as? it.brm4t.desktopmode.presentation.WeYouState)?.phase in weyouBusy
+                }
+            ) tags += EnergyStats.WEYOU_TAG
         }
         // Stato del telefono: SEMPRE un'etichetta per minuto (dal 27/12/2026). Prima, con un monitor e il
         // telefono su un'altra app, non ce n'era nessuna e quel consumo (anche 15–20 mAh/min) finiva sul
@@ -482,6 +495,8 @@ object EnergyRecorder {
         val tx: Long,
         /** Contatori del plugin di Sunflower (RemoteStreamApi.USAGE_*), se collegato. */
         val plugin: LongArray?,
+        /** [pid, ms di CPU] del plugin WeYou (Cemu), se collegato. */
+        val weyou: LongArray?,
     )
 
     private fun readCounters(ctx: Context): Counters {
@@ -505,6 +520,7 @@ object EnergyRecorder {
             rx = TrafficStats.getUidRxBytes(uid).coerceAtLeast(0),
             tx = TrafficStats.getUidTxBytes(uid).coerceAtLeast(0),
             plugin = it.brm4t.desktopmode.presentation.RemoteStream.usage(),
+            weyou = it.brm4t.desktopmode.presentation.WeYou.usage(),
         )
     }
 

@@ -150,6 +150,23 @@ internal object EnergyStats {
         )
     }
 
+    /** Etichetta di WeYou (anche con la finestra dietro un'altra, mentre una partita è aperta). */
+    const val WEYOU_TAG = "app:" + it.brm4t.desktopmode.presentation.APP_WEYOU
+
+    /**
+     * Dal 1/1/2027 la CPU di Cemu (processo del plugin WeYou, altro uid) è sommata a cpu_app. Nelle righe di
+     * WeYou di prima mancava: minuti da ~2 A con pochi secondi di CPU, che insegnavano al modello un costo
+     * enorme per il lucchetto del telefono (sempre acceso insieme al gioco).
+     */
+    const val WEYOU_CPU_SINCE_MS = 1_798_758_000_000L // 1/1/2027 00:00 ora italiana
+
+    /** CPU (ms) del plugin WeYou in un minuto, dai suoi [pid, ms] a inizio [b] e fine [c]; come [pluginDelta]. */
+    fun weyouCpuDelta(b: LongArray?, c: LongArray?): Long {
+        if (b == null || c == null || b.size < 2 || c.size < 2) return 0
+        val cpu = if (b[0] == c[0]) c[1] - b[1] else c[1]
+        return cpu.coerceAtLeast(0)
+    }
+
     /** Voce del consumo basale nella ripartizione ([EnergyModels]): non è un'etichetta registrata. */
     const val BASE_TAG = "base"
 
