@@ -160,11 +160,27 @@ class EnergyModelTest {
     }
 
     @Test
-    fun cpuDelPluginWeYou() {
-        assertEquals(1500L, EnergyStats.weyouCpuDelta(longArrayOf(10, 1000), longArrayOf(10, 2500)))
+    fun cpuDelPluginEmulatore() {
+        assertEquals(1500L, EnergyStats.emuCpuDelta(longArrayOf(10, 1000), longArrayOf(10, 2500)))
         // Processo ripartito (nuova partita): conta tutta la CPU del nuovo.
-        assertEquals(800L, EnergyStats.weyouCpuDelta(longArrayOf(10, 5000), longArrayOf(11, 800)))
-        assertEquals(0L, EnergyStats.weyouCpuDelta(null, longArrayOf(11, 800)))
+        assertEquals(800L, EnergyStats.emuCpuDelta(longArrayOf(10, 5000), longArrayOf(11, 800)))
+        assertEquals(0L, EnergyStats.emuCpuDelta(null, longArrayOf(11, 800)))
+    }
+
+    @Test
+    fun funCenter2SenzaCpuDiArmsx2NonInsegna() {
+        val lock = mapOf("phone:locked" to 60, "cast:cavo" to 60, EnergyStats.FUNCENTER2_TAG to 60)
+        val sinceWeYou = EnergyStats.WEYOU_CPU_SINCE_MS / 60_000L
+        // Dopo la correzione di WeYou ma prima di quella di FunCenter2: fuori.
+        val old = (0 until 40).map { row((sinceWeYou + it).toInt(), 1500.0, lock, cpuApp = 7_000) }
+        assertEquals(0.0, EnergyModels.fit(old).learnedMinutes, 1e-9)
+        val since = EnergyStats.FUNCENTER2_CPU_SINCE_MS / 60_000L
+        val rows = (0 until 40).map { row((since + it).toInt(), 1500.0, lock, cpuApp = 120_000) }
+        assertEquals(40.0, EnergyModels.fit(rows).learnedMinutes, 1e-9)
+        val shares = EnergyModels.attribute(rows, EnergyModels.fit(rows), isWeb)
+        val game = shares.getValue(EnergyStats.FUNCENTER2_TAG).usedMah
+        val locked = shares.getValue("phone:locked").usedMah
+        assertTrue("FunCenter2 $game mAh, lucchetto $locked mAh", game > 3 * locked)
     }
 
     @Test

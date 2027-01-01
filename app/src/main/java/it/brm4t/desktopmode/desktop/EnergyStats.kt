@@ -160,8 +160,20 @@ internal object EnergyStats {
      */
     const val WEYOU_CPU_SINCE_MS = 1_798_758_000_000L // 1/1/2027 00:00 ora italiana
 
-    /** CPU (ms) del plugin WeYou in un minuto, dai suoi [pid, ms] a inizio [b] e fine [c]; come [pluginDelta]. */
-    fun weyouCpuDelta(b: LongArray?, c: LongArray?): Long {
+    /** Etichetta di FunCenter2 (come [WEYOU_TAG]: anche con la finestra dietro un'altra, a partita aperta). */
+    const val FUNCENTER2_TAG = "app:" + it.brm4t.desktopmode.presentation.APP_FUNCENTER2
+
+    /**
+     * Come [WEYOU_CPU_SINCE_MS] per FunCenter2: la CPU di ARMSX2 (processo del plugin) è in cpu_app solo da
+     * questa build; le righe di FunCenter2 di prima (provato dalla sera del 1/1/2027) non servono a imparare.
+     */
+    const val FUNCENTER2_CPU_SINCE_MS = 1_798_840_800_000L // 1/1/2027 23:00 ora italiana
+
+    /**
+     * CPU (ms) del plugin di un emulatore (WeYou, FunCenter2) in un minuto, dai suoi [pid, ms] a inizio [b]
+     * e fine [c]; come [pluginDelta].
+     */
+    fun emuCpuDelta(b: LongArray?, c: LongArray?): Long {
         if (b == null || c == null || b.size < 2 || c.size < 2) return 0
         val cpu = if (b[0] == c[0]) c[1] - b[1] else c[1]
         return cpu.coerceAtLeast(0)

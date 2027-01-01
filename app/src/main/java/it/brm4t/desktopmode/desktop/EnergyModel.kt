@@ -97,6 +97,9 @@ internal object EnergyModels {
         // telefono +9 mAh/min sul desktop vuoto, sul monitor fino a ~34 mAh/min in tutto) restava senza
         // padrone e finiva sulle voci accese insieme, come il lucchetto. La CPU di Cemu è a parte (cpu_app).
         EnergyStats.WEYOU_TAG to 500.0,
+        // Stesso motivo per FunCenter2 (GPU di ARMSX2). Stima senza dati: la PS2 pesa meno della Wii U, i
+        // minuti veri la correggono.
+        EnergyStats.FUNCENTER2_TAG to 300.0,
     )
 
     fun priorOf(key: String): Double = PRIORS[key] ?: 0.0
@@ -117,7 +120,8 @@ internal object EnergyModels {
         !r.charging && r.durSec >= 30 && (r.level < 0 || r.level >= EnergyStats.LOW_BATTERY_LEVEL) &&
             EnergyStats.hasPhoneState(r) &&
             // WeYou senza la CPU di Cemu: insegnerebbe costi sbagliati (vedi WEYOU_CPU_SINCE_MS).
-            !(EnergyStats.WEYOU_TAG in r.tags && r.startMs < EnergyStats.WEYOU_CPU_SINCE_MS)
+            !(EnergyStats.WEYOU_TAG in r.tags && r.startMs < EnergyStats.WEYOU_CPU_SINCE_MS) &&
+            !(EnergyStats.FUNCENTER2_TAG in r.tags && r.startMs < EnergyStats.FUNCENTER2_CPU_SINCE_MS)
 
     /** Valori delle voci in un minuto (il consumo basale vale sempre 1). */
     internal fun features(r: EnergyRow): Map<String, Double> {

@@ -222,8 +222,9 @@ object EnergyRecorder {
             tempTenths = c.tempTenths,
             // Col plugin di Sunflower anche la sua CPU e la sua rete (dal 30/12/2026): sono consumi nostri
             // anche se stanno su un altro uid, e prima la rete del video risultava zero.
-            // E dal 1/1/2027 la CPU di Cemu (plugin WeYou), per lo stesso motivo.
-            cpuAppMs = (c.cpuAppMs - b.cpuAppMs).coerceAtLeast(0) + plug[0] + EnergyStats.weyouCpuDelta(b.weyou, c.weyou),
+            // E dal 1/1/2027 la CPU di Cemu (plugin WeYou) e di ARMSX2 (plugin FunCenter2), per lo stesso motivo.
+            cpuAppMs = (c.cpuAppMs - b.cpuAppMs).coerceAtLeast(0) + plug[0] +
+                EnergyStats.emuCpuDelta(b.weyou, c.weyou) + EnergyStats.emuCpuDelta(b.funCenter2, c.funCenter2),
             cpuWebMs = c.web.entries.sumOf { (name, ms) ->
                 // Un processo di Gecko ripartito ricomincia da zero.
                 val d = ms - (b.web[name] ?: 0)
@@ -358,8 +359,8 @@ object EnergyRecorder {
 
     private fun phoneScreenOn(ctx: Context) = ctx.getSystemService(PowerManager::class.java)?.isInteractive == true
 
-    /** Fasi di WeYou con l'emulatore al lavoro. */
-    private val weyouBusy = setOf(
+    /** Fasi di un emulatore (WeYou, FunCenter2) al lavoro. */
+    private val emuBusy = setOf(
         it.brm4t.desktopmode.presentation.emu.EmuState.Phase.LOADING,
         it.brm4t.desktopmode.presentation.emu.EmuState.Phase.RUNNING,
     )
@@ -397,12 +398,16 @@ object EnergyRecorder {
                     null -> Unit
                 }
             }
-            // Partita di WeYou anche dietro un'altra finestra: Cemu continua a girare (CPU e GPU al massimo)
-            // e quel consumo non deve finire sull'app davanti.
-            if (keys.isNotEmpty() && pc.windows.any { w ->
-                    (w.state as? it.brm4t.desktopmode.presentation.WeYouState)?.phase in weyouBusy
+            // Partita di WeYou o FunCenter2 anche dietro un'altra finestra: l'emulatore continua a girare (CPU
+            // e GPU al massimo) e quel consumo non deve finire sull'app davanti.
+            if (keys.isNotEmpty()) pc.windows.forEach { w ->
+                val s = w.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*> ?: return@forEach
+                if (s.phase !in emuBusy) return@forEach
+                when (s) {
+                    is it.brm4t.desktopmode.presentation.WeYouState -> tags += EnergyStats.WEYOU_TAG
+                    is it.brm4t.desktopmode.presentation.FunCenter2State -> tags += EnergyStats.FUNCENTER2_TAG
                 }
-            ) tags += EnergyStats.WEYOU_TAG
+            }
         }
         // Stato del telefono: SEMPRE un'etichetta per minuto (dal 27/12/2026). Prima, con un monitor e il
         // telefono su un'altra app, non ce n'era nessuna e quel consumo (anche 15–20 mAh/min) finiva sul
@@ -497,6 +502,8 @@ object EnergyRecorder {
         val plugin: LongArray?,
         /** [pid, ms di CPU] del plugin WeYou (Cemu), se collegato. */
         val weyou: LongArray?,
+        /** [pid, ms di CPU] del plugin FunCenter2 (ARMSX2), se collegato. */
+        val funCenter2: LongArray?,
     )
 
     private fun readCounters(ctx: Context): Counters {
@@ -521,6 +528,7 @@ object EnergyRecorder {
             tx = TrafficStats.getUidTxBytes(uid).coerceAtLeast(0),
             plugin = it.brm4t.desktopmode.presentation.RemoteStream.usage(),
             weyou = it.brm4t.desktopmode.presentation.WeYou.usage(),
+            funCenter2 = it.brm4t.desktopmode.presentation.FunCenter2.usage(),
         )
     }
 
