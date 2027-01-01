@@ -75,26 +75,20 @@ class EmulatorService : Service() {
         }
         reloadGames()
         NativeInput.setDeviceCallbacks(object : NativeInput.DeviceCallbacks {
-            override fun vibrate(milliseconds: Long, amplitude: Int) {
-                Log.d("FDC-WeYou", "vibrate $milliseconds ms amp=$amplitude callback=${callback != null}")
-                send { it.onRumble(0, amplitude.coerceIn(0, 255), milliseconds) }
-            }
-            override fun cancelVibration() {
-                Log.d("FDC-WeYou", "cancelVibration")
-                send { it.onRumble(0, 0, 0) }
-            }
+            override fun vibrate(milliseconds: Long, amplitude: Int) = rumble[0].start(amplitude, milliseconds)
+            override fun cancelVibration() = rumble[0].stop()
         })
         // Vibrazione dei Pro Controller (giocatori 2-4): arriva ai controller "fittizi" col nome
         // weyou-player-N agganciati in ensurePlayer, e da qui al desktop.
         NativeInput.setControllerCallbacks(object : NativeInput.ControllerCallbacks {
             override fun vibrateController(descriptor: String, milliseconds: Long, amplitude: Int) {
                 val p = playerOfDescriptor(descriptor) ?: return
-                send { it.onRumble(p, amplitude.coerceIn(0, 255), milliseconds) }
+                rumble[p].start(amplitude, milliseconds)
             }
 
             override fun cancelControllerVibration(descriptor: String) {
                 val p = playerOfDescriptor(descriptor) ?: return
-                send { it.onRumble(p, 0, 0) }
+                rumble[p].stop()
             }
         })
         // Tastiera della Wii U (nome del personaggio, ricerche): la scrive il desktop.
@@ -318,6 +312,45 @@ class EmulatorService : Service() {
         }.onFailure { Log.w(TAG, "Vibrazione del giocatore ${player + 1} non disponibile", it) }
     }
 
+    /**
+     * Vibrazione di un giocatore verso il desktop. I giochi Wii U danno la forza con sequenze di acceso/
+     * spento a ogni fotogramma (il motore del GamePad le "media"): Cemu le passa così, ~60 cambi al
+     * secondo, e sul telefono o sul controller ogni spento cancellava la vibrazione, che non si sentiva
+     * quasi (1/1/2027). Qui uno spento vale solo se dura [RUMBLE_OFF_MS]: le sequenze diventano una
+     * vibrazione continua e al desktop arrivano due chiamate invece di decine al secondo.
+     */
+    private inner class Rumble(private val player: Int) {
+        private var amplitude = 0
+        private val off = Runnable {
+            amplitude = 0
+            send { it.onRumble(player, 0, 0) }
+        }
+
+        /**
+         * Cemu chiede 5 s a ogni acceso, ma qui gli acceso uguali non si ripetono: durata 0 = finché non
+         * arriva lo spento (se il plugin muore, il desktop ferma tutto chiudendo il gioco).
+         */
+        @Suppress("UNUSED_PARAMETER")
+        fun start(amp: Int, ms: Long) {
+            val a = amp.coerceIn(0, 255)
+            main.post {
+                main.removeCallbacks(off)
+                if (a == amplitude) return@post
+                amplitude = a
+                send { it.onRumble(player, a, 0) }
+            }
+        }
+
+        fun stop() {
+            main.post {
+                main.removeCallbacks(off)
+                if (amplitude > 0) main.postDelayed(off, RUMBLE_OFF_MS)
+            }
+        }
+    }
+
+    private val rumble = Array(WeYouApi.MAX_PLAYERS) { Rumble(it) }
+
     private fun rumbleDescriptor(player: Int) = "weyou-player-${player + 1}"
 
     private fun playerOfDescriptor(d: String): Int? =
@@ -459,6 +492,8 @@ class EmulatorService : Service() {
         private const val GAMES_MAX_WAIT_MS = 8_000L
         private const val SURFACE_WAIT_S = 3L
         private const val QUIT_DELAY_MS = 400L
+        /** Spento della vibrazione più breve di così = parte della sequenza, si continua a vibrare. */
+        private const val RUMBLE_OFF_MS = 90L
         /** id dei controller "fittizi" per la vibrazione (fuori dagli id dei dispositivi veri). */
         private const val RUMBLE_ID_BASE = 100_000
 

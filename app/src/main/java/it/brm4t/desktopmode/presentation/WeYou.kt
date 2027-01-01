@@ -249,6 +249,9 @@ class WeYouState(context: Context) : InternalGame {
             WeYou.detached(service)
             service = null
             started = false
+            // Il plugin manda le vibrazioni senza durata (finché non arriva lo spento): se muore, si ferma qui.
+            for (p in 0 until WeYouApi.MAX_PLAYERS) main.removeCallbacks(stopRumble[p])
+            pads.allGone()
             if (phase == Phase.RUNNING || (phase == Phase.LOADING && pending == null)) {
                 phase = Phase.ERROR
                 message = "L'emulatore si è chiuso."
