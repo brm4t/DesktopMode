@@ -424,7 +424,10 @@ private fun Taskbar(
                 Spacer(Modifier.width(8.dp))
             }
             BatteryIndicator()
-            TemperatureIndicator()
+            // In verticale (desktop sul telefono) la temperatura toglie lo spazio che serve al
+            // pulsante della finestra aperta: la barra passerebbe subito al menu «▤ N».
+            val size = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+            if (size.width >= size.height) TemperatureIndicator()
             Spacer(Modifier.width(6.dp))
             Clock()
             Spacer(Modifier.width(2.dp))
