@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -63,6 +64,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -295,7 +298,6 @@ class WeYouState(context: Context) : InternalGame {
         }
 
         override fun onRumble(player: Int, amplitude: Int, durationMs: Long) {
-            count(if (amplitude > 0) "rumbleOn$player" else "rumbleOff$player")
             main.post {
                 if (player !in 0 until WeYouApi.MAX_PLAYERS) return@post
                 val v = amplitude.coerceIn(0, 255) * 257
@@ -319,25 +321,8 @@ class WeYouState(context: Context) : InternalGame {
 
     private val stopRumble = Array(WeYouApi.MAX_PLAYERS) { p -> Runnable { pads.rumble(p, 0, 0) } }
 
-    // FDC-WeYou: contatori temporanei (chiamate al secondo in partita), da togliere.
-    private val diag = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
-
-    internal fun count(k: String) {
-        diag.getOrPut(k) { java.util.concurrent.atomic.AtomicInteger() }.incrementAndGet()
-    }
-
-    private val diagLog = object : Runnable {
-        override fun run() {
-            if (closed) return
-            val s = diag.entries.sortedBy { it.key }.joinToString(" ") { "${it.key}=${it.value.getAndSet(0) / 5f}" }
-            if (running) Log.d("FDC-WeYou", "al secondo: $s")
-            main.postDelayed(this, 5_000)
-        }
-    }
-
     // Dopo connection e callback (servono già qui). Ci si collega subito: serve l'elenco dei giochi.
     init {
-        main.postDelayed(diagLog, 5_000)
         WeYouControls.load(appContext)
         if (!WeYou.bind(appContext, connection)) {
             loadingGames = false
@@ -510,7 +495,6 @@ class WeYouState(context: Context) : InternalGame {
 
     /** Tocco sullo schermo del GamePad (pixel della sua Surface). */
     fun padTouch(down: Boolean, x: Float, y: Float) {
-        count("padTouch")
         if (!running) return
         val px = x.toInt().coerceIn(0, maxOf(0, padW - 1))
         val py = y.toInt().coerceIn(0, maxOf(0, padH - 1))
@@ -607,7 +591,6 @@ class WeYouState(context: Context) : InternalGame {
     }
 
     private fun sendMotion(t: Long, gx: Float, gy: Float, gz: Float, ax: Float, ay: Float, az: Float) {
-        count("motion")
         if (!running) return
         val s = service ?: return
         // oneway: non blocca, niente coda sull'executor (arrivano ~100 volte al secondo).
@@ -630,7 +613,6 @@ class WeYouState(context: Context) : InternalGame {
 
     internal val pads = RemotePads(appContext, object : PadSink {
         override fun sendPad(controller: Int, activeMask: Int, s: PadState) {
-            count("sendPad$controller")
             val controls = pressed(s)
             val before = lastControls[controller].orEmpty()
             lastControls[controller] = controls
@@ -738,15 +720,9 @@ class WeYouState(context: Context) : InternalGame {
         topBar = false
     }
 
-    fun padKey(e: KeyEvent): Boolean {
-        count("padKeyEvt")
-        return pads.key(e)
-    }
+    fun padKey(e: KeyEvent): Boolean = pads.key(e)
 
-    fun padMotion(e: MotionEvent) {
-        count("padMotionEvt")
-        pads.motion(e)
-    }
+    fun padMotion(e: MotionEvent) = pads.motion(e)
 
     /** La finestra non riceve più i controller (in secondo piano, Start aperto): si rilascia tutto. */
     fun padStateGone() = pads.allGone()
@@ -1209,23 +1185,32 @@ private fun WeYouGamePad(state: WeYouState, onTouchpad: () -> Unit) {
     }
 
     if (controllerHere) {
-        // Solo lo schermo del GamePad, a tutta altezza in 16:9 (niente barra sopra). Il telefono è più
-        // largo di 16:9: i tre tasti stanno nella banda che avanza a sinistra.
+        // Solo lo schermo del GamePad, a tutta altezza in 16:9 e al centro (niente barra sopra). Il
+        // telefono è più largo di 16:9: nelle due bande ai lati i tasti, come icone perché ci stiano
+        // (a sinistra Touchpad e Scambia, a destra Chiudi, lontano dagli altri).
         Row(
             Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
-                Modifier.weight(1f).fillMaxHeight().padding(6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                Modifier.weight(1f).fillMaxHeight().padding(4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                GameSmallButton("Touchpad", Modifier.fillMaxWidth().height(44.dp), onClick = onTouchpad)
-                GameSmallButton(if (state.swapped) "⇄ Scambiate" else "⇄ Scambia", Modifier.fillMaxWidth().height(44.dp)) { state.toggleSwap() }
-                GameSmallButton(if (confirmClose) "Ancora per chiudere" else "✕ Chiudi", Modifier.fillMaxWidth().height(44.dp)) {
+                WeYouSideIcon("🖱", "Touchpad", onClick = onTouchpad)
+                WeYouSideIcon("⇄", if (state.swapped) "Immagini scambiate" else "Scambia TV e GamePad", active = state.swapped) { state.toggleSwap() }
+            }
+            PadScreen(state, fullHeight = true)
+            Column(
+                Modifier.weight(1f).fillMaxHeight().padding(4.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // Due tocchi per chiudere: al primo l'icona diventa rossa (torna normale dopo 3 s).
+                WeYouSideIcon("✕", if (confirmClose) "Tocca ancora per chiudere il gioco" else "Chiudi gioco", danger = confirmClose) {
                     if (confirmClose) state.closeGame() else confirmClose = true
                 }
             }
-            PadScreen(state, fullHeight = true)
         }
         return
     }
@@ -1305,6 +1290,31 @@ private fun WeYouGamePad(state: WeYouState, onTouchpad: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Tasto-icona nelle bande ai lati dello schermo del GamePad: largo al massimo quanto la banda (che col
+ * foro della fotocamera da un lato è stretta), [label] per TalkBack. [active] = acceso (immagini
+ * scambiate), [danger] = rosso (conferma della chiusura).
+ */
+@Composable
+private fun WeYouSideIcon(symbol: String, label: String, active: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.widthIn(max = 56.dp).fillMaxWidth().height(52.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                when {
+                    danger -> Color(0xFF8C2A22)
+                    active -> Color(0xFF2E4A78)
+                    else -> Color(0xFF1C1E24)
+                },
+            )
+            .clickable(onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(symbol, color = Color(0xFFE2E5EA), fontSize = 22.sp)
     }
 }
 
