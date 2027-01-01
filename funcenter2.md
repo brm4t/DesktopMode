@@ -135,5 +135,9 @@ sorgente pubblicato), ma è una richiesta degli autori: l'avviso resta acceso, e
     file nuovi (`presentation/emu/`: EmuState, EmuUi con EmuWindow e EmuPauseNotice, EmuControls col pannello) e usato
     da FunCenter2 (`presentation/FunCenter2.kt`); WeYou ci si sposterà dopo (fase 3), e allora spariranno i rami doppi
     `WeYouState`/`EmuState` in PresentationController, GamepadInput, PresentationDesktop, PhoneDesktopActivity.
+  - f9ec0da installato e provato dall'utente: tutti i test a posto (BIOS, cartelle, elenco, partita, comandi, salvataggi).
+  - 6c5ec8f: 16:9 per gioco (contratto v2, patch widescreen + AspectRatio 16:9, filmati 4:3; pulsante ▭ e F6) e
+    driver Turnip importabile nelle impostazioni del plugin (files/drivers, setCustomVulkanDriver a ogni partita).
+    APK senza libsavers/libflurry. Installato.
   - Rimandati: consumi di FunCenter2 (EnergyRecorder/EnergyStats come WeYou), copertine, driver Turnip, icona definitiva
     (ora provvisoria, da fare con tools/icons/icone.mjs dopo un'anteprima).

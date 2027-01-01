@@ -350,7 +350,7 @@ class WeYouState(context: Context) : InternalGame {
                         gyroChanged()
                         message = null
                         swapped = false
-                        showHint("F11 = schermo intero sì/no · Tab = scambia TV e GamePad · Ctrl+Esc = menu Start")
+                        showHint("F11 schermo intero · Tab scambia TV e GamePad")
                     }
                     WeYouApi.STATE_ERROR -> {
                         pending = null
@@ -805,8 +805,8 @@ class WeYouState(context: Context) : InternalGame {
         override fun hint(text: String) = showHint(
             when {
                 text.startsWith("Controller in modo Mouse") ->
-                    "Controller in modo Mouse: levetta destra = cursore, A = clic, B = clic destro, LB = barra in alto, Start = schermo intero · Start tenuto per tornare al gioco"
-                text.startsWith("Controller in modo Gioco") -> "Controller al gioco · Start tenuto per il modo Mouse"
+                    "Modo Mouse: levetta dx = cursore, A clic, B clic destro, LB barra · Start tenuto = gioco"
+                text.startsWith("Controller in modo Gioco") -> "Controller al gioco · Start tenuto = mouse"
                 else -> text
             },
         )
@@ -1164,11 +1164,12 @@ private fun WeYouScreen(state: WeYouState) {
             ) {
                 Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (state.running) {
-                    WeYouChip("⛶ Schermo intero (F11)") { state.fullscreen = true }
-                    WeYouChip("⇄ Scambia TV e GamePad (Tab)") { state.toggleSwap() }
+                    // Testi brevi: le scorciatoie (F11, Tab) le dice l'avviso all'avvio della partita.
+                    WeYouChip("⛶ Intero") { state.fullscreen = true }
+                    WeYouChip("⇄ Scambia") { state.toggleSwap() }
                     WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
                 }
-                WeYouChip(if (state.phase == WeYouState.Phase.ERROR) "← Torna ai giochi" else "✕ Chiudi gioco") { state.closeGame() }
+                WeYouChip(if (state.phase == WeYouState.Phase.ERROR) "← Giochi" else "✕ Chiudi") { state.closeGame() }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -1258,11 +1259,12 @@ private fun WeYouTopBar(state: WeYouState, modifier: Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
-                WeYouChip("❒ In finestra (F11)") { state.fullscreen = false }
+                // Nome corto e pulsanti brevi: la barra deve stare in una riga.
+                Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp).widthIn(max = 180.dp))
+                WeYouChip("❒ Finestra") { state.fullscreen = false }
                 WeYouChip("⇄ Scambia") { state.toggleSwap() }
                 WeYouChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
-                WeYouChip("✕ Chiudi gioco") { state.closeGame() }
+                WeYouChip("✕ Chiudi") { state.closeGame() }
             }
         }
     }

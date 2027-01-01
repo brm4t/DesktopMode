@@ -177,7 +177,7 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
     override val tag = "FunCenter2"
     override val title = "FunCenter2"
     override val subtitle = "Giochi PS2 (basato su ARMSX2, non ufficiale)"
-    override val runningHint = "F11 = schermo intero sì/no · F6 = 16:9 sì/no · F1 salva, F3 carica, F2 cambia slot · Ctrl+Esc = menu Start"
+    override val runningHint = "F11 schermo intero · F6 16:9 · F1 salva · F3 carica · F2 slot"
     override val pauseNotice get() = FunCenter2.pauseNotice
     override val expectedVersion = FunCenter2Api.VERSION
     override val onePerProcess = false
@@ -232,7 +232,7 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
         val on = !widescreen
         widescreen = on
         call { it.setWidescreen(on) }
-        showHint(if (on) "16:9: patch widescreen accese (nei giochi che non le hanno l'immagine si allarga)" else "Proporzioni del gioco (4:3)")
+        showHint(if (on) "16:9" else "4:3")
     }
 
     override fun onAttached(s: IFunCenter2) = FunCenter2.attached(s)
@@ -242,7 +242,7 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
         val n = slot
         call { s ->
             val ok = runCatching { s.saveState(n) }.getOrDefault(false)
-            main.post { showHint(if (ok) "Salvato nello slot $n" else "Salvataggio non riuscito") }
+            main.post { showHint(if (ok) "Salvato (slot $n)" else "Salvataggio non riuscito") }
         }
     }
 
@@ -250,13 +250,13 @@ class FunCenter2State(context: Context) : EmuState<IFunCenter2>(context, FunCent
         val n = slot
         call { s ->
             val ok = runCatching { s.loadState(n) }.getOrDefault(false)
-            main.post { showHint(if (ok) "Caricato lo slot $n" else "Slot $n vuoto o non caricabile") }
+            main.post { showHint(if (ok) "Caricato (slot $n)" else "Slot $n vuoto") }
         }
     }
 
     fun nextSlot() {
         slot = slot % SLOTS + 1
-        showHint("Slot $slot (F1 salva, F3 carica)")
+        showHint("Slot $slot")
     }
 
     /** F1/F2/F3 come PCSX2: salva, cambia slot, carica; F6 (proporzioni in PCSX2) = 16:9 sì/no. */
@@ -290,10 +290,10 @@ fun FunCenter2App(window: InternalWindow, controller: PresentationController, cu
     EmuWindow(
         state, window, controller, cursor,
         onSettings = { FunCenter2.openSettings(context) },
-        screenChips = { inTopBar ->
-            EmuChip(if (inTopBar) "💾 Salva" else "💾 Salva (F1)") { state.saveState() }
-            EmuChip(if (inTopBar) "📂 Carica" else "📂 Carica (F3)") { state.loadState() }
-            EmuChip("Slot ${state.slot}") { state.nextSlot() }
+        screenChips = { _ ->
+            EmuChip("💾 Salva") { state.saveState() }
+            EmuChip("📂 Carica") { state.loadState() }
+            EmuChip("#${state.slot}") { state.nextSlot() }
             EmuChip(if (state.widescreen) "▭ 16:9" else "▭ 4:3") { state.toggleWidescreen() }
         },
     )

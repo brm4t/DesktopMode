@@ -511,8 +511,8 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
             override fun hint(text: String) = showHint(
                 when {
                     text.startsWith("Controller in modo Mouse") ->
-                        "Controller in modo Mouse: levetta destra = cursore, A = clic, B = clic destro, LB = barra in alto, Start = schermo intero · Start tenuto per tornare al gioco"
-                    text.startsWith("Controller in modo Gioco") -> "Controller al gioco · Start tenuto per il modo Mouse"
+                        "Modo Mouse: levetta dx = cursore, A clic, B clic destro, LB barra · Start tenuto = gioco"
+                    text.startsWith("Controller in modo Gioco") -> "Controller al gioco · Start tenuto = mouse"
                     else -> text
                 },
             )

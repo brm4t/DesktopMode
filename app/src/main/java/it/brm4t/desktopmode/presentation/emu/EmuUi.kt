@@ -208,11 +208,12 @@ private fun EmuScreen(
             ) {
                 Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (state.running) {
-                    EmuChip("⛶ Schermo intero (F11)") { state.fullscreen = true }
+                    // Testi brevi: le scorciatoie (F11…) le dice l'avviso all'avvio della partita.
+                    EmuChip("⛶ Intero") { state.fullscreen = true }
                     screenChips(false)
                     EmuChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
                 }
-                EmuChip(if (state.phase == EmuState.Phase.ERROR) "← Torna ai giochi" else "✕ Chiudi gioco") { state.closeGame() }
+                EmuChip(if (state.phase == EmuState.Phase.ERROR) "← Giochi" else "✕ Chiudi") { state.closeGame() }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(Color.Black), contentAlignment = Alignment.Center) {
@@ -292,11 +293,12 @@ private fun EmuTopBar(state: EmuState<*>, modifier: Modifier, screenChips: @Comp
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp).widthIn(max = 260.dp))
-                EmuChip("❒ In finestra (F11)") { state.fullscreen = false }
+                // Nome corto e pulsanti brevi: prima la barra non ci stava in una riga.
+                Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp).widthIn(max = 180.dp))
+                EmuChip("❒ Finestra") { state.fullscreen = false }
                 screenChips(true)
                 EmuChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
-                EmuChip("✕ Chiudi gioco") { state.closeGame() }
+                EmuChip("✕ Chiudi") { state.closeGame() }
             }
         }
     }
