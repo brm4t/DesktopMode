@@ -317,9 +317,10 @@ fun FunCenter2App(window: InternalWindow, controller: PresentationController, cu
     EmuWindow(
         state, window, controller, cursor,
         onSettings = { FunCenter2.openSettings(context) },
-        screenChips = { _ ->
-            EmuChip("💾 Salva") { state.saveState() }
-            EmuChip("📂 Carica") { state.loadState() }
+        screenChips = { inTopBar ->
+            // Nella barra a schermo intero ci sono anche nome, Finestra, Comandi, Amici e Chiudi: lì solo le icone.
+            EmuChip(if (inTopBar) "💾" else "💾 Salva") { state.saveState() }
+            EmuChip(if (inTopBar) "📂" else "📂 Carica") { state.loadState() }
             EmuChip("#${state.slot}") { state.nextSlot() }
             EmuChip(if (state.widescreen) "▭ 16:9" else "▭ 4:3") { state.toggleWidescreen() }
             EmuChip("▦ ${state.resolution}x") { state.nextResolution() }

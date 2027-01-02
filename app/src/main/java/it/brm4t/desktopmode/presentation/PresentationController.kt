@@ -416,7 +416,7 @@ class PresentationController(private val context: Context) : PresentationHost, S
         // FireBrowser già aperto: lo portiamo in primo piano invece di aprirne uno vuoto.
         if ((appId == APP_FIRE || appId == APP_TONDINO || appId == APP_KART || appId == APP_SCREENS || appId == APP_TASKS ||
                 appId == APP_MINIAPPS || appId == APP_ASSISTANT || appId == APP_REMOTE || appId == APP_REMOTE_GAME ||
-                appId == APP_WEYOU) && state == null
+                appId == APP_WEYOU || appId == APP_FUNCENTER2) && state == null
         ) {
             windows.lastOrNull { it.appId == appId }?.let {
                 focus(it)

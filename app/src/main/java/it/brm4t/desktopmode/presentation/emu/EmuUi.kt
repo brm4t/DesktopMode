@@ -194,7 +194,10 @@ fun EmuChip(label: String, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF242833)).clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) { Text(label, color = Color(0xFFDDE1EA), fontSize = 14.sp) }
+    ) {
+        // Sempre su una riga: schiacciato in una barra piena, il testo andava a capo lettera per lettera.
+        Text(label, color = Color(0xFFDDE1EA), fontSize = 14.sp, maxLines = 1, softWrap = false)
+    }
 }
 
 /** Partita: la TV al centro, barra dei comandi in finestra, errori sopra. */
@@ -296,13 +299,17 @@ private fun EmuTopBar(state: EmuState<*>, modifier: Modifier, screenChips: @Comp
             Box(Modifier.fillMaxWidth().height(14.dp))
         } else {
             Row(
-                Modifier.padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xE61A1D25))
+                Modifier.padding(top = 10.dp, start = 16.dp, end = 16.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xE61A1D25))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Nome corto e pulsanti brevi: prima la barra non ci stava in una riga.
-                Text(state.current?.name.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp).widthIn(max = 180.dp))
+                // Il nome è l'unico che si accorcia (weight senza riempire): i pulsanti restano interi.
+                Text(
+                    state.current?.name.orEmpty(), color = Color.White, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 6.dp).widthIn(max = 180.dp).weight(1f, fill = false),
+                )
                 EmuChip("❒ Finestra") { state.fullscreen = false }
                 screenChips(true)
                 EmuChip("🎮 Comandi") { if (state.controlsOpen) state.closeControls() else state.openControls() }
