@@ -170,5 +170,10 @@ sorgente pubblicato), ma è una richiesta degli autori. Scelta dell'utente (1/1/
   - ed77fc3 icona definitiva (proposta A di quattro, `build/fc2-icone/anteprima.html`): "funcenter2" in
     tools/icons/icone.mjs; `ps2/.../ic_plugin.xml` è una copia, la notifica è la sagoma con i fori.
   - Estensioni FDC: FunCenter2 nelle `<queries>` (lo zip di aggiornamento ne mostra la versione installata).
-  - Da fare: misura delle prestazioni in partita (top -H sul plugin mentre l'utente gioca); CI del plugin (serve il
+  - 2/1/2027: l'utente ha provato tutto, ok. Copertine **tolte** (revert di 5ba7958): immagini di terzi scaricate
+    dall'app, rischio per il Play Store; non riproporle. Misura in partita (top -H, giocando): thread della CPU
+    emulata 24-37% di un core, GS 18-26%, MTVU 11-19%, audio ~10%: ampio margine (CPU del telefono ~80% libera).
+    Trovata e corretta una perdita di thread: ogni collegamento creava un servizio nuovo nello stesso processo e i
+    suoi due executor restavano vivi (7 "FunCenter2-ctl" dopo qualche partita); ora si chiudono in onDestroy.
+  - Da fare (vecchio): misura delle prestazioni in partita (top -H sul plugin mentre l'utente gioca); CI del plugin (serve il
     fork di ARMSX2 pubblicato, le tre dipendenze di shaderc e ~30 min di nativo: da decidere con l'utente).

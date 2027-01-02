@@ -102,7 +102,7 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
   "PlayStation"/"PS2", niente simboli dei tasti della console. A differenza di Cemu, più partite nello stesso processo.
   WeYou e FunCenter2 condividono `presentation/emu/` (`EmuState`, `EmuWindow`, `EmuControls` + pannello Comandi,
   `EmuPauseNotice`, `EmuGuests` = 👥 Amici); in `FunCenter2.kt` solo le differenze (DualShock 2, F1/F2/F3 salvataggi,
-  F6 16:9, F7 risoluzione, grilletti analogici), copertine in `Ps2Covers`. Plugin: `EmulatorService`, `Core`, `Games`,
+  F6 16:9, F7 risoluzione, grilletti analogici). Niente copertine scaricate (tolte per il Play Store). Plugin: `EmulatorService`, `Core`, `Games`,
   `SettingsActivity` (BIOS, cartelle, Turnip), `NativeApp.java` nostra (solo i metodi che usiamo: aggiungerli lì).
   Deploy: `.\gradlew.bat :ps2:assembleRelease` (nativo in cache, la prima volta ~30 min) e
   `adb install -r ps2\build\outputs\apk\release\ps2-release.apk`. Log: tag `FunCenter2`.

@@ -215,6 +215,11 @@ class EmulatorService : Service() {
     override fun onDestroy() {
         NativeApp.setListener(null)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        // Il processo resta vivo fra un collegamento e l'altro e ogni collegamento crea un servizio nuovo:
+        // senza chiuderli, i due thread di ogni servizio restavano lì fermi (2/1/2027: 7 "FunCenter2-ctl"
+        // dopo qualche partita). Quello che è già in fila (la chiusura della partita) finisce comunque.
+        control.shutdown()
+        vm.shutdown()
         super.onDestroy()
     }
 
@@ -263,6 +268,8 @@ class EmulatorService : Service() {
             val ok = runCatching { NativeApp.runVMThread(path) }.getOrDefault(false)
             val error = runCatching { NativeApp.getLastBootError() }.getOrNull().orEmpty()
             vmBusy = false
+            // Servizio già distrutto (desktop scollegato): [control] è chiuso e non c'è più nessuno da avvisare.
+            if (control.isShutdown) return@execute
             control.execute {
                 when {
                     state == FunCenter2Api.STATE_LOADING && !stopRequested ->
