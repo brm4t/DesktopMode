@@ -13,7 +13,9 @@
      Scelte dell'amico (✎), ricordate nel suo browser per ogni gioco: tasti nascosti, tasti a blocco
      (un tocco preme, il successivo rilascia), levetta sinistra col dito o con l'inclinazione (volante).
      Il lucchetto 🔒 al centro blocca il prossimo tasto toccato. Tutto resta nella pagina: al telefono col
-     gioco arrivano solo "tasto premuto" e "levetta a X", come da un pad normale. -->
+     gioco arrivano solo "tasto premuto" e "levetta a X", come da un pad normale.
+     "Giochi con" (per gioco): 📱 Schermo, 🎮 Pad (pad collegato al telefono dell'amico, letto con la Gamepad
+     API) o 🎮 + volante (tutto dal pad, levetta sinistra anche dall'inclinazione). Pad e volante solo in https. -->
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #07080b; color: #e8eaee;
@@ -107,6 +109,30 @@
   #stickCfg .lab { width: 86px; font-size: 13px; color: #9aa0aa; }
   #stickCfg .note { font-size: 12px; color: #8a90a0; }
 
+  /* Giochi con: schermo, pad, pad + volante (sala d'attesa). */
+  .modes { display: flex; gap: 8px; }
+  .modes .chip { flex: 1; text-align: center; padding: 10px 8px; }
+  .modes .chip small { display: block; font-size: 11px; color: #c9d4ee; margin-top: 2px; }
+  /* Pad collegato al telefono: niente tasti sullo schermo, solo lo stato (e il volante). */
+  #gpView { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 24px; }
+  .gpCol { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; min-width: 0; }
+  .gpSide { display: flex; flex-direction: column; gap: 12px; width: 230px; min-width: 0; }
+  .pill { display: flex; align-items: center; gap: 12px; background: #12141b; border: 2px solid var(--c, #888); border-radius: 20px; padding: 14px 22px; font-size: 20px; font-weight: 700; text-align: left; }
+  .pill.warn { border-color: #f87171; color: #fca5a5; }
+  .pill .ico { font-size: 34px; }
+  .pill .sub { font-size: 13px; font-weight: 400; color: #9aa0aa; }
+  .gpSide .pill { font-size: 15px; padding: 10px 14px; }
+  .gpSide .pill .ico { font-size: 24px; }
+  .live { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+  .live span { min-width: 26px; height: 26px; padding: 0 4px; border-radius: 13px; border: 2px solid #555; font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; color: #777; }
+  .live span.on { background: var(--on, #4ade80); border-color: var(--on, #4ade80); color: #000; }
+  #gpWheel { width: min(58vh, 240px); aspect-ratio: 1; border-radius: 50%; border: 14px solid var(--c, #3d7be0); position: relative; flex: none; }
+  #gpWheel::after { content: ''; position: absolute; left: 50%; top: -22px; width: 18px; height: 30px; margin-left: -9px; border-radius: 6px; background: #fff; }
+  .gpSide .r { display: flex; gap: 6px; align-items: center; }
+  .gpSide .r .lab { width: 80px; font-size: 13px; color: #9aa0aa; }
+  .gpSide .r .chip { padding: 6px 10px; font-size: 13px; }
+  #gpErr { font-size: 12px; color: #fca5a5; min-height: 14px; }
+
   #rotate { position: fixed; inset: 0; background: #07080b; z-index: 10; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 30px; font-size: 18px; }
   #rotate .ico { font-size: 54px; }
   @media (orientation: portrait) and (max-width: 900px) { body.playing #rotate { display: flex; } #lobby { flex-direction: column; } #lobby .col { flex: none; } }
@@ -117,12 +143,21 @@
   <div class="col">
     <h1><span class="dot" id="meDot"></span><span id="title">Amici</span></h1>
     <div class="card"><div id="msg">Collegamento…</div><div class="muted" id="sub" style="margin-top:4px"></div></div>
+    <div class="card hidden" id="inCard">
+      <div class="muted" style="margin-bottom:8px">Giochi con</div>
+      <div class="modes">
+        <button class="chip" data-in="screen">📱 Schermo<small>tasti sul telefono</small></button>
+        <button class="chip" data-in="pad">🎮 Pad<small>tutto dal pad</small></button>
+        <button class="chip" data-in="padtilt">🎮 + volante<small>sterzi inclinando</small></button>
+      </div>
+      <div class="muted" id="inNote" style="font-size:12px;margin-top:8px">Pad e volante usano il collegamento sicuro: la prima volta il browser avvisa, Avanzate → Procedi.</div>
+    </div>
     <div class="row">
       <button class="btn main" id="fsBtn">⛶ Schermo intero</button>
       <button class="btn main hidden" id="backBtn">Al pad</button>
     </div>
     <div class="muted" style="font-size:13px">Il pad si usa in orizzontale. Il gioco è sul monitor. Con ✎ nascondi i tasti che non ti servono,
-      scegli quelli a blocco e il volante.</div>
+      scegli quelli a blocco e il volante. Con «Giochi con» usi un pad collegato al tuo telefono.</div>
   </div>
   <div class="col">
     <div class="card"><div class="muted" style="margin-bottom:8px">Nella festa</div><ul id="players"></ul></div>
@@ -151,6 +186,7 @@
     <button class="small main" id="editDone">Fatto</button>
   </div>
   <div id="controls"></div>
+  <div id="gpView" class="hidden"></div>
 </div>
 
 <div id="rotate"><div class="ico">↻</div><div>Gira il telefono in orizzontale</div><div class="muted" style="font-size:14px">(oppure tocca ⛶ Schermo intero: lo gira da solo, dove il browser lo permette)</div></div>
@@ -201,6 +237,8 @@ const PRESETS = {
   drive: ['ls', 'lock', 'b' + C.A, 'b' + C.B, 'b' + C.LB, 'b' + C.RB, 'b' + C.START],
   min: ['ls', 'lock', 'b' + C.A, 'b' + C.B],
 };
+/** Volante acceso: levetta sinistra a inclinazione sullo schermo, o pad + volante. */
+const tiltOn = () => cfg.input === 'padtilt' || (cfg.input === 'screen' && cfg.lmode === 'tilt');
 /** Sensibilità del volante: moltiplica l'inclinazione (Media = 35° per sterzare del tutto). */
 const SENS = { low: 0.7, mid: 1, high: 1.5 };
 
@@ -218,8 +256,12 @@ let editing = false;
 let editMode = 'hide';
 
 // ---------------------------------------------------------------- Scelte dell'amico (✎), per gioco
-/** hide = chiavi nascoste; latch = tasti a blocco; lmode = levetta sinistra 'finger'|'tilt'; sens. */
-let cfg = { hide: [], latch: [], lmode: 'finger', sens: 'mid' };
+/**
+ * hide = chiavi nascoste; latch = tasti a blocco; lmode = levetta sinistra 'finger'|'tilt'; sens;
+ * input = giochi con 'screen' (tasti sullo schermo), 'pad' (pad collegato) o 'padtilt' (pad + volante).
+ */
+let cfg = { hide: [], latch: [], lmode: 'finger', sens: 'mid', input: 'screen' };
+const INPUTS = ['screen', 'pad', 'padtilt'];
 /** Per gioco (Mario Kart le sue, Smash le sue); senza nome del gioco, per console. */
 const cfgKey = () => 'emu_cfg_' + emu.pad + '_' + (emu.game || '');
 function loadCfg() {
@@ -230,6 +272,7 @@ function loadCfg() {
     latch: Array.isArray(o && o.latch) ? o.latch : [],
     lmode: o && o.lmode === 'tilt' ? 'tilt' : 'finger',
     sens: o && SENS[o.sens] ? o.sens : 'mid',
+    input: o && INPUTS.includes(o.input) ? o.input : 'screen',
   };
 }
 function saveCfg() { localStorage.setItem(cfgKey(), JSON.stringify(cfg)); }
@@ -303,11 +346,16 @@ const finger = { x: 0, y: 0 };
 let tiltX = 0;
 let lastKey = '', lastAt = 0, timer = 0;
 const axis = v => Math.round(Math.max(-1, Math.min(1, v || 0)) * 127) & 0xff;
+const bigger = (a, b) => Math.abs(a) >= Math.abs(b) ? a : b;
+/** Pad collegato al telefono dell'amico (Gamepad API): index -1 = nessuno scelto; lost = c'era e si è staccato. */
+const gp = { index: -1, id: '', lost: false, buttons: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
 function flush(force) {
   clearTimeout(timer); timer = 0;
   if (Party.state !== 'seated' || !emu.player) return;
-  const b = cur.buttons;
-  const buf = new Uint8Array([5, b & 0xff, (b >> 8) & 0xff, (b >> 16) & 0xff, axis(cur.lx), axis(cur.ly), axis(cur.rx), axis(cur.ry)]);
+  // Schermo e pad collegato insieme: tasti sommati, per ogni levetta vale la più spinta.
+  const b = cur.buttons | gp.buttons;
+  const buf = new Uint8Array([5, b & 0xff, (b >> 8) & 0xff, (b >> 16) & 0xff,
+    axis(bigger(cur.lx, gp.lx)), axis(bigger(cur.ly, gp.ly)), axis(bigger(cur.rx, gp.rx)), axis(bigger(cur.ry, gp.ry))]);
   const key = buf.join(',');
   if (!force && key === lastKey) return;
   lastKey = key; lastAt = performance.now();
@@ -326,7 +374,7 @@ function setButton(bit, on) {
   if (cur.buttons !== before) changed(true);
 }
 function leftOut() {
-  const t = cfg.lmode === 'tilt' && !editing ? tiltX : 0;
+  const t = tiltOn() && !editing ? tiltX : 0;
   cur.lx = Math.abs(finger.x) > Math.abs(t) ? finger.x : t;
   cur.ly = finger.y;
   changed(false);
@@ -352,6 +400,8 @@ function setArmed(on) {
  */
 function releaseAll() {
   cur.buttons = 0; cur.lx = cur.ly = cur.rx = cur.ry = 0;
+  // Anche il pad: se lo si sta ancora tenendo, la lettura dopo lo rimette com'è.
+  gp.buttons = 0; gp.lx = gp.ly = gp.rx = gp.ry = 0;
   finger.x = finger.y = 0;
   latched.clear();
   setArmed(false);
@@ -548,33 +598,50 @@ function build() {
 // ---------------------------------------------------------------- Volante (inclinazione)
 let motionError = '';
 /** Accende i sensori (dopo un tocco). Dalla pagina http passa all'https portandosi dietro le scelte. */
+const NOT_SECURE_YET = 'Collegamento sicuro non ancora pronto: riprova tra qualche secondo';
+/**
+ * Passa alla pagina https (sensori e pad ci sono solo lì) portandosi dietro le scelte, che stanno nel
+ * localStorage dell'origine http. false = indirizzo https non ancora arrivato dal telefono col gioco.
+ */
+function goSecure(query) {
+  const u = Party.secureUrl();
+  if (!u) return false;
+  const all = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k && k.startsWith('emu_')) all[k] = localStorage.getItem(k);
+  }
+  location.href = u + query + '#cfg=' + encodeURIComponent(JSON.stringify(all));
+  return true;
+}
 function startMotion() {
   motionError = '';
   if (!window.isSecureContext) {
-    const u = Party.secureUrl();
-    if (!u) { motionError = 'Collegamento sicuro non ancora pronto: riprova tra qualche secondo'; renderWheel(); return; }
-    const all = {};
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('emu_')) all[k] = localStorage.getItem(k);
-    }
-    location.href = u + '?motion=1#cfg=' + encodeURIComponent(JSON.stringify(all));
+    if (!goSecure('?motion=1')) { motionError = NOT_SECURE_YET; renderWheel(); }
     return;
   }
   PartyMotion.start().then(() => renderWheel()).catch(e => { motionError = e.message; renderWheel(); });
 }
 PartyMotion.on('tilt', t => {
-  if (cfg.lmode !== 'tilt') return;
+  if (!tiltOn()) return;
   let x = Math.max(-1, Math.min(1, t.x * SENS[cfg.sens]));
   if (Math.abs(x) < 0.04) x = 0;   // un filo di zona morta: volante dritto = fermo
   tiltX = x;
+  const rot = 'rotate(' + Math.round(x * 90) + 'deg)';
   const ring = document.querySelector('#lstick .ring');
-  if (ring) ring.style.transform = 'rotate(' + Math.round(x * 90) + 'deg)';
+  if (ring) ring.style.transform = rot;
+  const wheel = $('gpWheel');
+  if (wheel) wheel.style.transform = rot;
   if (!editing) leftOut();
 });
 PartyMotion.on('change', () => { if (!PartyMotion.active) { tiltX = 0; leftOut(); } renderWheel(); });
 
 function renderWheel() {
+  const gc = $('gpCenter');
+  if (gc) {
+    gc.textContent = PartyMotion.active ? 'Centra' : 'Attiva volante';
+    $('gpErr').textContent = motionError || PartyMotion.error || '';
+  }
   const s = $('lstick'), w = $('wBtn'), err = $('wErr');
   if (!s || !w) return;
   const tilt = cfg.lmode === 'tilt';
@@ -588,24 +655,250 @@ function renderStickCfg() {
   if (!$('scFinger')) return;
   $('scFinger').classList.toggle('sel', cfg.lmode === 'finger');
   $('scTilt').classList.toggle('sel', cfg.lmode === 'tilt');
-  document.querySelectorAll('#stickCfg [data-sens]').forEach(b => b.classList.toggle('sel', b.dataset.sens === cfg.sens));
+  document.querySelectorAll('[data-sens]').forEach(b => b.classList.toggle('sel', b.dataset.sens === cfg.sens));
   $('scNorm').classList.toggle('sel', !PartyMotion.inverted);
   $('scInv').classList.toggle('sel', PartyMotion.inverted);
+  document.querySelectorAll('[data-inv]').forEach(b => b.classList.toggle('sel', (b.dataset.inv === '1') === PartyMotion.inverted));
+}
+
+// ---------------------------------------------------------------- Pad collegato al telefono dell'amico
+// Gamepad API, mappatura standard: stessi tasti del pad Xbox, in un altro ordine di quello di PadControl.
+const GP_BITS = [C.A, C.B, C.X, C.Y, C.LB, C.RB, C.LT, C.RT, C.BACK, C.START, C.LS, C.RS, C.UP, C.DOWN, C.LEFT, C.RIGHT, C.GUIDE];
+let gpOn = false, gpRaf = 0, gpSig = '', gpLive = -1;
+
+/** Zona morta tonda: le levette di un pad usato non tornano mai a zero preciso. */
+function deadZone(x, y) {
+  x = x || 0; y = y || 0;
+  const m = Math.hypot(x, y);
+  if (m < 0.15) return [0, 0];
+  const k = Math.min(1, (m - 0.15) / 0.85) / m;
+  return [x * k, y * k];
+}
+
+function setPad(b, lx, ly, rx, ry) {
+  const moved = Math.abs(lx - gp.lx) > 0.01 || Math.abs(ly - gp.ly) > 0.01 || Math.abs(rx - gp.rx) > 0.01 || Math.abs(ry - gp.ry) > 0.01;
+  const pressed = b !== gp.buttons;
+  gp.buttons = b; gp.lx = lx; gp.ly = ly; gp.rx = rx; gp.ry = ry;
+  // Tasti subito, levette al massimo 30 volte al secondo (come dallo schermo).
+  if (pressed) changed(true); else if (moved) changed(false);
+}
+
+/** Letto a ogni fotogramma finché il pad si vede (col telefono in secondo piano il browser si ferma da solo). */
+function readPad() {
+  gpRaf = 0;
+  if (!gpOn) return;
+  gpRaf = requestAnimationFrame(readPad);
+  const list = [...(navigator.getGamepads() || [])].filter(Boolean);
+  let g = list.find(x => x.index === gp.index && x.connected);
+  if (!g) {
+    // Si sceglie il pad da cui arriva un tasto: certi telefoni presentano come pad anche il lettore di
+    // impronte o altri tasti di sistema, che non devono diventare "il pad" dell'amico.
+    g = list.find(x => x.connected && x.buttons.some(b => b.pressed));
+    if (g) { gp.index = g.index; gp.id = g.id; gp.lost = false; buzz(20); }
+    else {
+      if (gp.index >= 0) { gp.index = -1; gp.lost = true; }
+      setPad(0, 0, 0, 0, 0);
+      renderGp();
+      return;
+    }
+  }
+  let b = 0;
+  g.buttons.forEach((x, i) => {
+    if (i >= GP_BITS.length) return;
+    // Grilletti analogici: premuti oltre metà corsa (il messaggio ha solo premuto/rilasciato).
+    const on = i === 6 || i === 7 ? x.value > 0.5 : x.pressed;
+    if (on) b |= 1 << GP_BITS[i];
+  });
+  const a = g.axes;
+  const [lx, ly] = deadZone(a[0], a[1]), [rx, ry] = deadZone(a[2], a[3]);
+  setPad(b, lx, ly, rx, ry);
+  renderGp();
+}
+
+function padLoop(on) {
+  if (on === gpOn) return;
+  gpOn = on;
+  if (on) { if (!gpRaf) gpRaf = requestAnimationFrame(readPad); }
+  else { cancelAnimationFrame(gpRaf); gpRaf = 0; setPad(0, 0, 0, 0, 0); }
+  wake(on);
+}
+addEventListener('gamepaddisconnected', e => { if (e.gamepad.index === gp.index) { gp.index = -1; gp.lost = true; setPad(0, 0, 0, 0, 0); renderGp(); } });
+
+// Col pad in mano lo schermo non si tocca: senza blocco si spegnerebbe, la pagina andrebbe in secondo
+// piano e per sicurezza si rilascerebbe tutto.
+let wakeLock = null, wakeWanted = false;
+async function wake(on) {
+  wakeWanted = on;
+  if (!on) { if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } return; }
+  if (wakeLock || !navigator.wakeLock || document.hidden) return;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    if (!wakeWanted) { l.release().catch(() => {}); return; }
+    wakeLock = l;
+    l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; });
+  } catch (_) { /* batteria scarica o browser senza blocco: lo schermo si spegnerà da solo */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && wakeWanted) wake(true); });
+
+// Su alcuni telefoni il tasto B del pad fa «indietro» nel browser: coi modi col pad si tiene una voce
+// in più nella cronologia (stesso indirizzo) e, se la si consuma, si rimette.
+// Android manda i tasti del pad anche come tasti della tastiera: A = Invio su un pulsante selezionato
+// ("Torna allo schermo"!), la croce sposta la selezione. Col pad in uso la tastiera non fa niente.
+for (const t of ['keydown', 'keyup']) {
+  addEventListener(t, e => { if (gpOn && e.target !== $('name')) { e.preventDefault(); e.stopPropagation(); } }, true);
+}
+let backTrapped = false;
+function backTrap() { if (!backTrapped) { history.pushState({ padTrap: 1 }, ''); backTrapped = true; } }
+addEventListener('popstate', () => { backTrapped = false; if (gpOn) backTrap(); });
+
+let inError = '';
+/** Giochi con: 'screen', 'pad' o 'padtilt'. Pad e volante vogliono l'https: ci si passa da qui. */
+function setInput(m) {
+  inError = '';
+  releaseAll();
+  const before = cfg.input;
+  cfg.input = m;
+  saveCfg();
+  if (m !== 'screen' && !window.isSecureContext) {
+    if (goSecure(m === 'padtilt' ? '?motion=1' : '')) return;
+    cfg.input = before; saveCfg();
+    inError = NOT_SECURE_YET;
+    render();
+    return;
+  }
+  if (m === 'padtilt') { if (!PartyMotion.active) startMotion(); }
+  else if (PartyMotion.active && !(m === 'screen' && cfg.lmode === 'tilt')) PartyMotion.stop();
+  userLobby = false;
+  applyCfg();
+  render();
+}
+
+/** Schermata dei modi col pad: stato del pad, pallini dei tasti e (pad + volante) il volante. */
+function buildGpView() {
+  const v = $('gpView');
+  const key = cfg.input + '|' + emu.pad;
+  if (v.dataset.built === key) return;
+  v.dataset.built = key;
+  v.textContent = '';
+  gpSig = ''; gpLive = -1;
+  const p = PADS[emu.pad] || PADS.ps2;
+  const pill = el('div', 'pill');
+  pill.id = 'gpPill';
+  const ico = el('span', 'ico', '🎮'); ico.id = 'gpIco';
+  const txt = el('div', '');
+  const name = el('div', '', ''); name.id = 'gpName';
+  const sub = el('div', 'sub', ''); sub.id = 'gpSub';
+  txt.append(name, sub);
+  pill.append(ico, txt);
+  // Pagina http (indirizzo del QR): prima di leggere il pad si passa all'https.
+  pill.onclick = () => { if (!window.isSecureContext) setInput(cfg.input); };
+  const live = el('div', 'live');
+  live.id = 'gpLive';
+  for (const it of [...p.face, ...p.shL, ...p.shR, ...p.mid]) {
+    const s = el('span', '', it[0]);
+    s.dataset.bit = it[1];
+    if (it[2]) s.style.setProperty('--on', it[2]);
+    live.appendChild(s);
+  }
+  const back = el('button', 'btn', '📱 Torna allo schermo');
+  back.onclick = () => setInput('screen');
+  if (cfg.input === 'pad') {
+    const col = el('div', 'gpCol');
+    col.append(pill, live, back);
+    v.append(col);
+  } else {
+    const left = el('div', 'gpSide');
+    left.append(pill, live, back);
+    const wheel = el('div', '');
+    wheel.id = 'gpWheel';
+    const right = el('div', 'gpSide');
+    const center = el('button', 'btn main', '');
+    center.id = 'gpCenter';
+    center.onclick = () => { if (PartyMotion.active) PartyMotion.center(); else startMotion(); };
+    const err = el('div', '', '');
+    err.id = 'gpErr';
+    const sens = el('div', 'r');
+    sens.appendChild(el('span', 'lab', 'Sensibilità'));
+    for (const [k, t] of [['low', 'Poca'], ['mid', 'Media'], ['high', 'Tanta']]) {
+      const c = el('button', 'chip', t);
+      c.dataset.sens = k;
+      c.onclick = () => { cfg.sens = k; saveCfg(); applyCfg(); };
+      sens.appendChild(c);
+    }
+    const dir = el('div', 'r');
+    dir.appendChild(el('span', 'lab', 'Verso'));
+    for (const [k, t] of [['0', 'Normale'], ['1', 'Al contrario']]) {
+      const c = el('button', 'chip', t);
+      c.dataset.inv = k;
+      c.onclick = () => { PartyMotion.inverted = k === '1'; renderStickCfg(); };
+      dir.appendChild(c);
+    }
+    right.append(center, err, sens, dir);
+    v.append(left, wheel, right);
+  }
+  renderGp();
+  renderWheel();
+  renderStickCfg();
+}
+
+/** Aggiorna lo stato del pad (solo se è cambiato: gira a ogni fotogramma). */
+function renderGp() {
+  if (!$('gpPill')) return;
+  let ico = '🎮', name, sub, warn = false;
+  if (!window.isSecureContext) { ico = '🔒'; name = 'Tocca qui per collegare il pad'; sub = 'passa al collegamento sicuro (Avanzate → Procedi)'; }
+  else if (!navigator.getGamepads) { ico = '⚠️'; warn = true; name = 'Questo browser non legge i pad'; sub = 'prova con Chrome'; }
+  else if (gp.index < 0 && gp.lost) { ico = '⚠️'; warn = true; name = 'Pad scollegato'; sub = 'ricollegalo e premi un tasto'; }
+  else if (gp.index < 0) { name = 'Premi un tasto del pad'; sub = 'collegato a questo telefono (Bluetooth o cavo)'; }
+  else {
+    // "Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)": solo il nome.
+    name = gp.id.replace(/\s*\(.*$/, '') || 'Pad';
+    sub = cfg.input === 'pad' ? 'tutti i comandi arrivano dal pad' + (padActuator() ? ' · vibra il pad' : '') : 'tasti e levetta destra';
+  }
+  const sig = ico + name + sub + warn;
+  if (sig !== gpSig) {
+    gpSig = sig;
+    $('gpIco').textContent = ico;
+    $('gpName').textContent = name;
+    $('gpSub').textContent = sub;
+    $('gpPill').classList.toggle('warn', warn);
+  }
+  if (gp.buttons !== gpLive) {
+    gpLive = gp.buttons;
+    $('gpLive').querySelectorAll('[data-bit]').forEach(s => s.classList.toggle('on', !!(gp.buttons & (1 << s.dataset.bit))));
+  }
+}
+
+/** Vibrazione del pad, se il browser la dà per questo pad. */
+function padActuator() {
+  if (!gpOn || gp.index < 0 || !navigator.getGamepads) return null;
+  const g = navigator.getGamepads()[gp.index];
+  return g && g.vibrationActuator && g.vibrationActuator.playEffect ? g.vibrationActuator : null;
 }
 
 // ---------------------------------------------------------------- Messaggi dal telefono col gioco
 let rumbleTimer = 0, rumbleUntil = 0;
+/** Vibra il pad collegato se può, altrimenti il telefono. */
+function vibe(ms) {
+  const a = padActuator();
+  if (a) { a.playEffect('dual-rumble', { duration: ms, strongMagnitude: 1, weakMagnitude: 1 }).catch(() => {}); return; }
+  if (navigator.vibrate) navigator.vibrate(ms);
+}
 function rumble(on, ms) {
   clearInterval(rumbleTimer); rumbleTimer = 0;
-  if (!on) { if (navigator.vibrate) navigator.vibrate(0); return; }
-  if (!store.vib || !navigator.vibrate) return;
+  if (!on) {
+    const a = padActuator();
+    if (a && a.reset) a.reset().catch(() => {});
+    if (navigator.vibrate) navigator.vibrate(0);
+    return;
+  }
+  if (!store.vib || (!navigator.vibrate && !padActuator())) return;
   // Il telefono non regola la forza: si vibra finché il gioco non dice basta (al massimo 5 s di fila).
-  if (ms > 0) { navigator.vibrate(Math.min(ms, 2000)); return; }
+  if (ms > 0) { vibe(Math.min(ms, 2000)); return; }
   rumbleUntil = performance.now() + 5000;
-  navigator.vibrate(400);
+  vibe(400);
   rumbleTimer = setInterval(() => {
     if (performance.now() > rumbleUntil) { clearInterval(rumbleTimer); rumbleTimer = 0; return; }
-    navigator.vibrate(400);
+    vibe(400);
   }, 350);
 }
 
@@ -638,6 +931,21 @@ function render() {
   const showPad = playing && !userLobby;
   if (playing) build();
   if (!showPad && editing) setEditing(false);
+  // Modi col pad: al posto dei tasti sullo schermo lo stato del pad (e il volante).
+  const padMode = showPad && cfg.input !== 'screen';
+  $('controls').classList.toggle('hidden', padMode);
+  $('gpView').classList.toggle('hidden', !padMode);
+  $('editBtn').classList.toggle('hidden', padMode);
+  if (padMode) buildGpView();
+  padLoop(padMode && window.isSecureContext && !!navigator.getGamepads);
+  if (gpOn) {
+    backTrap();
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  }
+  $('inCard').classList.toggle('hidden', !playing);
+  document.querySelectorAll('[data-in]').forEach(b => b.classList.toggle('sel', b.dataset.in === cfg.input));
+  $('inNote').textContent = inError || 'Pad e volante usano il collegamento sicuro: la prima volta il browser avvisa, Avanzate → Procedi.';
+  $('inNote').style.color = inError ? '#fca5a5' : '';
   $('pad').classList.toggle('hidden', !showPad);
   $('lobby').classList.toggle('hidden', showPad);
   document.body.classList.toggle('playing', showPad);
@@ -689,6 +997,7 @@ if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) { $('fsBtn
 $('lobbyBtn').onclick = () => { releaseAll(); userLobby = true; render(); };
 $('backBtn').onclick = () => { userLobby = false; render(); };
 $('editBtn').onclick = () => setEditing(true);
+document.querySelectorAll('[data-in]').forEach(b => { b.onclick = () => setInput(b.dataset.in); });
 $('editDone').onclick = () => setEditing(false);
 $('modeHide').onclick = () => { editMode = 'hide'; applyCfg(); };
 $('modeLatch').onclick = () => { editMode = 'latch'; applyCfg(); };
