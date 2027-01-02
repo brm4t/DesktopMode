@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Matiescu <bmatiescu@ibc.it>
+Date: Thu, 31 Dec 2026 16:26:41 +0100
+Subject: [PATCH 3/6] WeYou: hidapi solo fuori da Android (su Android Cemu lo
+ compila senza, e su Windows vuole pkg-config)
+
+---
+ vcpkg.json | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/vcpkg.json b/vcpkg.json
+index aace925..9254bfe 100644
+--- a/vcpkg.json
++++ b/vcpkg.json
+@@ -48,7 +48,6 @@
+       "name": "fmt",
+       "version>=": "12.1.0"
+     },
+-    "hidapi",
+     "libpng",
+     "glm",
+     {

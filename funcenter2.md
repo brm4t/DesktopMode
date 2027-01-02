@@ -175,5 +175,9 @@ sorgente pubblicato), ma è una richiesta degli autori. Scelta dell'utente (1/1/
     emulata 24-37% di un core, GS 18-26%, MTVU 11-19%, audio ~10%: ampio margine (CPU del telefono ~80% libera).
     Trovata e corretta una perdita di thread: ogni collegamento creava un servizio nuovo nello stesso processo e i
     suoi due executor restavano vivi (7 "FunCenter2-ctl" dopo qualche partita); ora si chiudono in onDestroy.
+  - Dopo: finestra unica, barra a schermo intero su una riga, consumi (sessioni in parte in carica, partita in pausa
+    non contata): provati ok. Consumo in partita sul telefono 7-9 mAh/min (~500 mA), CPU del plugin 36-74 s/min.
+  - CI (scelta dell'utente: patch nel repo, non fork pubblici): `ps2/patches/sorgente.env` (ARMSX2 962e9eb, nessuna
+    patch) + `shaderc-deps.txt`; `tools/ci/sorgenti-emulatori.sh`; job `emulatori` in build-apk.yml (anche WeYou).
   - Da fare (vecchio): misura delle prestazioni in partita (top -H sul plugin mentre l'utente gioca); CI del plugin (serve il
     fork di ARMSX2 pubblicato, le tre dipendenze di shaderc e ~30 min di nativo: da decidere con l'utente).

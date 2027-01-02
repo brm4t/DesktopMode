@@ -1,0 +1,28 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Matiescu <bmatiescu@ibc.it>
+Date: Thu, 31 Dec 2026 16:39:01 +0100
+Subject: [PATCH 4/6] WeYou: pkgconf di msys2 per trovare libusb compilando per
+ Android da Windows
+
+---
+ src/Cafe/CMakeLists.txt | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/src/Cafe/CMakeLists.txt b/src/Cafe/CMakeLists.txt
+index f7c3b11..d9c07d4 100644
+--- a/src/Cafe/CMakeLists.txt
++++ b/src/Cafe/CMakeLists.txt
+@@ -658,6 +658,13 @@ endif()
+ if (ENABLE_VCPKG)
+   if(WIN32)
+     set(PKG_CONFIG_EXECUTABLE "${VCPKG_INSTALLED_DIR}/x64-windows/tools/pkgconf/pkgconf.exe")
++  elseif(ANDROID AND CMAKE_HOST_WIN32 AND NOT PKG_CONFIG_EXECUTABLE)
++    # WeYou: Android build from Windows. No pkg-config on PATH: use the native one from the msys2
++    # packages vcpkg already downloaded for its ports (libusb, vcpkg-make).
++    file(GLOB WEYOU_PKGCONF "${CMAKE_SOURCE_DIR}/dependencies/vcpkg/downloads/tools/msys2/*/mingw64/bin/pkgconf.exe")
++    if(WEYOU_PKGCONF)
++      list(GET WEYOU_PKGCONF 0 PKG_CONFIG_EXECUTABLE)
++    endif()
+   endif()
+   find_package(PkgConfig REQUIRED)
+   pkg_check_modules(libusb REQUIRED IMPORTED_TARGET libusb-1.0)

@@ -22,7 +22,121 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Emulatori a plugin (WeYou = Cemu, FunCenter2 = ARMSX2): parte nativa enorme, la prima volta anche
+  # 1-2 ore (Cemu compila con vcpkg tutte le sue librerie). Job a parte, in parallelo, col suo limite
+  # di tempo. Si ricompilano solo se versione e impronta non sono già in una delle ultime Release
+  # (come le altre app, vedi "Cosa ricompilare"): di solito il job finisce in un paio di minuti.
+  # Il sorgente non sta nel repository: tools/ci/sorgenti-emulatori.sh lo scarica al commit fissato in
+  # <modulo>/patches/sorgente.env e ci applica le nostre patch.
+  emulatori:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mod: wiiu
+            nome: weyou
+          - mod: ps2
+            nome: funcenter2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Keystore dai secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: bash tools/ci/keystore.sh
+
+      # Stessa regola del job principale: se questa versione del plugin (con la stessa impronta) è già
+      # in una Release insieme al suo APK, non si ricompila e il job principale riprende quello.
+      # In debug (senza chiave) gli emulatori non si compilano: ore di lavoro per un APK di prova.
+      - name: Serve ricompilare?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOD: ${{ matrix.mod }}
+          NOME: ${{ matrix.nome }}
+        run: |
+          chmod +x gradlew
+          ./gradlew -q versioniFdc
+          RIGA=$(grep "^$MOD " build/versioni.txt)
+          echo "Versione: $RIGA"
+          COMPILA=si
+          if [ "$BUILD_TYPE" != "release" ]; then
+            COMPILA=no
+          else
+            mkdir -p prev
+            for TAG in $(gh release list --limit 10 --json tagName -q '.[].tagName'); do
+              gh release download "$TAG" -p versioni.txt -D "prev/$TAG" < /dev/null > /dev/null 2>&1 || true
+            done
+            TAG=$(grep -lx "$RIGA" prev/*/versioni.txt 2>/dev/null | head -n 1 | cut -d/ -f2)
+            if [ -n "$TAG" ] && gh release download "$TAG" -p "DesktopMode-$NOME-build-*.apk" -D prev/apk < /dev/null; then
+              echo "Uguale alla Release $TAG: non si ricompila."
+              COMPILA=no
+            fi
+          fi
+          echo "COMPILA=$COMPILA" >> "$GITHUB_ENV"
+
+      # Il disco del runner è stretto per NDK + due build native: via ciò che qui non serve.
+      - name: Spazio su disco
+        if: env.COMPILA == 'si'
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL /usr/local/.ghcup
+          df -h .
+
+      - name: NDK e CMake
+        if: env.COMPILA == 'si'
+        run: sdkmanager "ndk;29.0.14206865" "cmake;3.31.1" > /dev/null
+
+      # Alcune librerie di vcpkg (libusb, vcpkg-make) si configurano con gli autotools.
+      - name: Strumenti per vcpkg
+        if: env.COMPILA == 'si' && matrix.mod == 'wiiu'
+        run: sudo apt-get install -y -q autoconf automake autoconf-archive libtool pkg-config nasm > /dev/null
+
+      - name: Sorgente di ${{ matrix.nome }}
+        if: env.COMPILA == 'si'
+        run: bash tools/ci/sorgenti-emulatori.sh ${{ matrix.mod }}
+
+      # Librerie già compilate da vcpkg (solo Cemu): senza, ogni build di WeYou rifà tutto da capo.
+      - uses: actions/cache@v4
+        if: env.COMPILA == 'si' && matrix.mod == 'wiiu'
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: vcpkg-${{ hashFiles('wiiu/patches/**') }}
+          restore-keys: vcpkg-
+
+      - name: Build ${{ matrix.nome }}
+        if: env.COMPILA == 'si'
+        run: ./gradlew :${{ matrix.mod }}:assembleRelease --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        if: env.COMPILA == 'si'
+        with:
+          name: apk-${{ matrix.mod }}
+          path: ${{ matrix.mod }}/build/outputs/apk/release/*.apk
+          retention-days: 7
+          if-no-files-found: error
+
   build:
+    needs: emulatori
+    # Anche se un emulatore non si compila, l'app e gli altri plugin escono lo stesso (senza di lui).
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -55,28 +169,15 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Nessun keystore nei secrets: compilo la debug."
-            echo "BUILD_TYPE=debug" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          echo "BUILD_TYPE=release" >> "$GITHUB_ENV"
-          mkdir -p keystore
-          echo "$KEYSTORE_BASE64" | base64 -d > keystore/fdc.jks
-          {
-            echo "storeFile=fdc.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > keystore/keystore.properties
-          echo "Firma con la chiave fdc."
+        run: bash tools/ci/keystore.sh
 
       # Ogni APK ha la sua versione e un'impronta del contenuto (build/versioni.txt, vedi il
       # build.gradle.kts della radice). In release, se un'app ha versionCode e impronta uguali a
       # quelli di una delle ultime Release, il suo APK si scarica da lì invece di ricompilarlo:
       # è lo stesso file, con la stessa firma. Si ricompila solo ciò che è cambiato (COMPILA).
       # Senza Release precedenti col file versioni.txt (o in debug) si ricompila tutto.
+      # Gli emulatori (wiiu, ps2) li compila il job "emulatori": qui si riprendono dalla Release o
+      # dal suo artefatto (EMU = quelli da prendere dall'artefatto).
       - name: Cosa ricompilare
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,17 +193,23 @@ jobs:
           fi
           COMPILA=""
           RIUSO=""
+          EMU=""
           while read -r MOD CODE KEY; do
             case "$MOD" in
               app) NOME=DesktopMode-build ;;
               extensions) NOME=DesktopMode-estensioni-build ;;
               moonlight) NOME=DesktopMode-sunflower-build ;;
               wear) NOME=DesktopMode-wear-build ;;
+              wiiu) NOME=DesktopMode-weyou-build ;;
+              ps2) NOME=DesktopMode-funcenter2-build ;;
             esac
             TAG=$(grep -lx "$MOD $CODE $KEY" prev/*/versioni.txt 2>/dev/null | head -n 1 | cut -d/ -f2)
             if [ -n "$TAG" ] && gh release download "$TAG" -p "$NOME-*.apk" -D "$MOD/build/outputs/apk/release" < /dev/null; then
               echo "$MOD $CODE: uguale alla Release $TAG, riuso l'APK"
               RIUSO="$RIUSO $MOD→$TAG"
+            elif [ "$MOD" = wiiu ] || [ "$MOD" = ps2 ]; then
+              echo "$MOD $CODE: dal job emulatori"
+              EMU="$EMU $MOD"
             else
               echo "$MOD $CODE: da compilare"
               COMPILA="$COMPILA,$MOD"
@@ -117,8 +224,33 @@ jobs:
           {
             echo "COMPILA=${COMPILA#,}"
             echo "RIUSO=${RIUSO# }"
+            echo "EMU=${EMU# }"
             echo "TEST=${TEST# }"
           } >> "$GITHUB_ENV"
+
+      # APK degli emulatori appena compilati dal job "emulatori" (se non c'è, quell'emulatore non
+      # è cambiato o la sua build non è riuscita).
+      - uses: actions/download-artifact@v4
+        if: env.EMU != ''
+        continue-on-error: true
+        with:
+          pattern: apk-*
+          path: emu-apk
+
+      - name: APK degli emulatori
+        if: env.EMU != ''
+        run: |
+          FATTI=""
+          for M in $EMU; do
+            if ls emu-apk/apk-$M/*.apk > /dev/null 2>&1; then
+              mkdir -p "$M/build/outputs/apk/release"
+              cp emu-apk/apk-$M/*.apk "$M/build/outputs/apk/release/"
+              FATTI="$FATTI,$M"
+            else
+              echo "::warning::$M: nessun APK (build degli emulatori non riuscita?), esce senza"
+            fi
+          done
+          echo "EMU_FATTI=${FATTI#,}" >> "$GITHUB_ENV"
 
       # Test unitari (logica pura, app/src/test): se uno fallisce non esce nessuna Release.
       - name: Test unitari
@@ -188,7 +320,7 @@ jobs:
       # (che serve anche ai run successivi per riusare gli APK non cambiati).
       # Se nessuna app è cambiata (es. solo documentazione o CI) non esce una Release nuova.
       - name: Pubblica la Release
-        if: env.BUILD_TYPE == 'release' && env.COMPILA != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude'))
+        if: env.BUILD_TYPE == 'release' && (env.COMPILA != '' || env.EMU_FATTI != '') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/claude'))
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -196,28 +328,22 @@ jobs:
           APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
           cp "$APK" "DesktopMode-build-$N.apk"
           FILES=("DesktopMode-build-$N.apk")
-          # APK dell'orologio solo se c'è: se manca, la Release del telefono esce lo stesso.
-          WEAR=$(ls wear/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
-          if [ -n "$WEAR" ]; then
-            cp "$WEAR" "DesktopMode-wear-build-$N.apk"
-            FILES+=("DesktopMode-wear-build-$N.apk")
-          fi
-          # Plugin Sunflower (GPL-3, sorgenti nella cartella moonlight/), anche lui solo se c'è.
-          PLUGIN=$(ls moonlight/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
-          if [ -n "$PLUGIN" ]; then
-            cp "$PLUGIN" "DesktopMode-sunflower-build-$N.apk"
-            FILES+=("DesktopMode-sunflower-build-$N.apk")
-          fi
-          # Plugin Estensioni, anche lui solo se c'è.
-          EXT=$(ls extensions/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
-          if [ -n "$EXT" ]; then
-            cp "$EXT" "DesktopMode-estensioni-build-$N.apk"
-            FILES+=("DesktopMode-estensioni-build-$N.apk")
-          fi
+          # Gli altri APK solo se ci sono: se uno manca, la Release del telefono esce lo stesso.
+          # Orologio, Sunflower (GPL-3, sorgenti in moonlight/), Estensioni, WeYou (MPL-2.0) e
+          # FunCenter2 (GPL-3): sorgente = commit di partenza + patch in wiiu/patches e ps2/patches.
+          for P in wear:wear moonlight:sunflower extensions:estensioni wiiu:weyou ps2:funcenter2; do
+            M=${P%%:*}
+            F=$(ls "$M"/build/outputs/apk/release/*.apk 2>/dev/null | head -n 1)
+            if [ -n "$F" ]; then
+              cp "$F" "DesktopMode-${P#*:}-build-$N.apk"
+              FILES+=("DesktopMode-${P#*:}-build-$N.apk")
+            fi
+          done
           # Zip unico per l'aggiornamento dall'interno dell'app (il nome ha già il numero di build).
           FILES+=(build/aggiornamento/*.zip)
           FILES+=(build/versioni.txt)
           VERSIONI=$(awk '{printf "%s%s %s", (NR>1 ? ", " : ""), $1, $2}' build/versioni.txt)
+          NUOVE="${COMPILA}${COMPILA:+${EMU_FATTI:+,}}${EMU_FATTI}"
           # Stesso commit già pubblicato (es. stesso push su due branch): niente doppione.
           if gh release view "build-$N" >/dev/null 2>&1; then
             echo "Release build-$N già presente."
@@ -226,5 +352,5 @@ jobs:
           gh release create "build-$N" "${FILES[@]}" \
             --target "${{ github.sha }}" \
             --title "Build $N" \
-            --notes "APK release firmati, commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME}). Versioni: $VERSIONI. Ricompilate: ${COMPILA//,/, }. Riprese uguali da Release precedenti: ${RIUSO:-nessuna}." \
+            --notes "APK release firmati, commit ${GITHUB_SHA::7} (${GITHUB_REF_NAME}). Versioni: $VERSIONI. Ricompilate: ${NUOVE//,/, }. Riprese uguali da Release precedenti: ${RIUSO:-nessuna}." \
             --prerelease

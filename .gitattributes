@@ -1,0 +1,5 @@
+# Patch dei sorgenti degli emulatori (wiiu/patches, ps2/patches): byte per byte, senza conversione dei
+# fine riga (core.autocrlf su Windows le rovinerebbe e git am nella CI non le applicherebbe più).
+*.patch -text
+# Script per la CI (Linux).
+*.sh text eol=lf

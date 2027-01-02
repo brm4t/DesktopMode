@@ -31,14 +31,12 @@ val modulePaths = mapOf(
     "extensions" to listOf("extensions", "extensions-api"),
     "moonlight" to listOf("moonlight", "remote-api"),
     "wear" to listOf("wear", "gyro"),
-) + (
-    // WeYou solo se c'è il sorgente di Cemu (settings.gradle.kts). Il codice di Cemu sta fuori dal
-    // repository: un suo cambiamento non alza da solo la versione (serve un commit qui).
-    if (findProject(":wiiu") != null) mapOf("wiiu" to listOf("wiiu", "weyou-api")) else emptyMap()
-    ) + (
-    // FunCenter2 (giochi PS2) solo se c'è il sorgente di ARMSX2, come WeYou.
-    if (findProject(":ps2") != null) mapOf("ps2" to listOf("ps2", "funcenter2-api")) else emptyMap()
-    )
+    // Emulatori a plugin: la versione si calcola anche senza il loro sorgente (Cemu, ARMSX2 stanno fuori
+    // dal repository), perché la CI decide da qui se ricompilarli prima di scaricarlo. Commit di partenza
+    // e patch del sorgente sono in wiiu/patches e ps2/patches: cambiandoli la versione sale.
+    "wiiu" to listOf("wiiu", "weyou-api"),
+    "ps2" to listOf("ps2", "funcenter2-api"),
+)
 val namePrefix = mapOf("app" to "2.0", "extensions" to "2.0", "moonlight" to "0.2", "wear" to "2.0", "wiiu" to "0.1", "ps2" to "0.1")
 
 // Per ogni modulo: versionCode, versionName e un'impronta del contenuto (hash git delle sue
@@ -89,11 +87,12 @@ listOf("release", "debug").forEach { type ->
         // Solo l'ultimo zip nella cartella: quelli delle build precedenti pesano e confondono.
         val old = layout.buildDirectory.dir("aggiornamento")
         doFirst { old.get().asFile.listFiles()?.forEach { it.delete() } }
-        (mapOf("app" to "app", "extensions" to "estensioni", "moonlight" to "sunflower", "wear" to "orologio") +
-            (if (findProject(":wiiu") != null) mapOf("wiiu" to "weyou") else emptyMap()) +
-            (if (findProject(":ps2") != null) mapOf("ps2" to "funcenter2") else emptyMap()))
+        // WeYou e FunCenter2 si compilano solo se c'è il loro sorgente; altrimenti entra l'APK che c'è già
+        // nella cartella di uscita (nella CI: quello del loro job o della Release precedente), se c'è.
+        mapOf("app" to "app", "extensions" to "estensioni", "moonlight" to "sunflower", "wear" to "orologio",
+            "wiiu" to "weyou", "ps2" to "funcenter2")
             .forEach { (module, apk) ->
-                if (onlyModules == null || module in onlyModules) {
+                if ((onlyModules == null || module in onlyModules) && findProject(":$module") != null) {
                     dependsOn(":$module:assemble${type.replaceFirstChar { it.uppercase() }}")
                 }
                 from(layout.projectDirectory.dir("$module/build/outputs/apk/$type")) {

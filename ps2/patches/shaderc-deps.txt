@@ -1,0 +1,6 @@
+# Dipendenze di shaderc che ARMSX2 non ha nel repository (la sua CI le scarica con utils/git-sync-deps):
+# cartella sotto platforms/android/app/src/main/cpp/3rdparty/shaderc/third_party, indirizzo, commit
+# (le revisioni del file DEPS di shaderc). Da aggiornare insieme al COMMIT di sorgente.env.
+spirv-headers https://github.com/KhronosGroup/SPIRV-Headers.git 465055f6c9128772e20082e893d974146acf7a02
+spirv-tools https://github.com/KhronosGroup/SPIRV-Tools.git e4bceacf59fdfe742047e94e41ef65a48999a0dd
+glslang https://github.com/KhronosGroup/glslang.git 09c541ee5b22bbac307987b50d86ec2b4f683d75

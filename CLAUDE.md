@@ -83,7 +83,11 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
 - **WeYou** (emulatore Wii U, Cemu): modulo **:wiiu** (APK `it.brm4t.desktopmode.weyou`, MPL-2.0) + contratto
   **:weyou-api** (`IWeYou`, alzare `WeYouApi.VERSION` se cambia). Il sorgente di Cemu NON è nel repo: cartella
   `../WeYou-cemu` (ramo `weyou` del port di SSimco; `weyou.cemu` in local.properties per cambiarla); senza quella
-  cartella `:wiiu` non c'è (CI compresa). La parte nativa la compila Gradle con CMake+vcpkg (la prima volta ~1 ora;
+  cartella `:wiiu` non c'è. **CI:** `tools/ci/sorgenti-emulatori.sh` scarica Cemu al commit di
+  `wiiu/patches/sorgente.env` e applica `wiiu/patches/*.patch` (= i commit del ramo `weyou`). **Dopo ogni commit nel
+  ramo weyou rigenerare le patch** (`git -C ..\WeYou-cemu format-patch --zero-commit --no-signature -o
+  <repo>\wiiu\patches <COMMIT>..weyou`, dopo aver tolto le vecchie) e committarle; aggiornandosi a un Cemu nuovo,
+  rebase del ramo e nuovo COMMIT in sorgente.env. La parte nativa la compila Gradle con CMake+vcpkg (la prima volta ~1 ora;
   su Windows niente Visual Studio grazie al triplet host `x64-mingw-nocc` del ramo). Una partita per processo: a
   fine partita il plugin chiude il processo e l'app si ricollega. App: `presentation/WeYou.kt` (`WeYouState`,
   finestra con elenco giochi e TV, GamePad sul telefono come comandi del gioco), `WeYouControls.kt` (pannello
@@ -98,7 +102,9 @@ non per displayId che cambia a ogni collegamento). Tastiera Bluetooth + mouse 2.
 - **FunCenter2** (giochi PS2, ARMSX2): modulo **:ps2** (APK `it.brm4t.desktopmode.funcenter2`, GPL-3.0) + contratto
   **:funcenter2-api** (`IFunCenter2`, alzare `FunCenter2Api.VERSION` se cambia e installare plugin E app). Sorgente
   di ARMSX2 fuori dal repo: `../FunCenter2-armsx2` ramo `funcenter2` (`funcenter2.armsx2` in local.properties);
-  senza, `:ps2` non c'è (CI compresa). Piano, sequenza di avvio del nucleo e diario: `funcenter2.md`. Nome mai
+  senza, `:ps2` non c'è. CI: ARMSX2 al commit di `ps2/patches/sorgente.env` (nessuna patch) + le dipendenze di
+  shaderc di `ps2/patches/shaderc-deps.txt`. Nella CI i due emulatori hanno il job `emulatori` (in parallelo,
+  ricompilati solo se cambiano: la prima volta Cemu anche 1-2 ore), e finiscono nella Release e nello zip. Piano, sequenza di avvio del nucleo e diario: `funcenter2.md`. Nome mai
   "PlayStation"/"PS2", niente simboli dei tasti della console. A differenza di Cemu, più partite nello stesso processo.
   WeYou e FunCenter2 condividono `presentation/emu/` (`EmuState`, `EmuWindow`, `EmuControls` + pannello Comandi,
   `EmuPauseNotice`, `EmuGuests` = 👥 Amici); in `FunCenter2.kt` solo le differenze (DualShock 2, F1/F2/F3 salvataggi,

@@ -1,0 +1,78 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Boris Matiescu <bmatiescu@ibc.it>
+Date: Thu, 31 Dec 2026 15:05:12 +0100
+Subject: [PATCH 1/6] WeYou: build da Windows senza Visual Studio e scambio
+ vero TV/GamePad
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- cmake/vcpkg_android.cmake: su Windows triplet host x64-mingw-nocc (cmake/triplets): le
+  dipendenze host sono solo script e vcpkg non pretende più Visual Studio. NDK e vcpkg presi da
+  Gradle e dal submodule anche senza variabili d'ambiente (build avviata dal progetto DesktopMode).
+- LatteRenderTarget: con le immagini scambiate la finestra del GamePad mostra la TV.
+---
+ cmake/triplets/x64-mingw-nocc.cmake          | 10 ++++++++++
+ cmake/vcpkg_android.cmake                    | 15 +++++++++++++++
+ src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp |  5 ++++-
+ 3 files changed, 29 insertions(+), 1 deletion(-)
+ create mode 100644 cmake/triplets/x64-mingw-nocc.cmake
+
+diff --git a/cmake/triplets/x64-mingw-nocc.cmake b/cmake/triplets/x64-mingw-nocc.cmake
+new file mode 100644
+index 0000000..3a0b32d
+--- /dev/null
++++ b/cmake/triplets/x64-mingw-nocc.cmake
+@@ -0,0 +1,10 @@
++# Triplet host per vcpkg senza Visual Studio: le dipendenze host di Cemu per Android sono solo
++# port-script (vcpkg-cmake ecc.) che non compilano nulla, quindi basta un triplet MinGW
++# con il controllo del compilatore spento (nessun compilatore Windows installato).
++set(VCPKG_TARGET_ARCHITECTURE x64)
++set(VCPKG_CRT_LINKAGE dynamic)
++set(VCPKG_LIBRARY_LINKAGE static)
++set(VCPKG_ENV_PASSTHROUGH PATH)
++set(VCPKG_CMAKE_SYSTEM_NAME MinGW)
++set(VCPKG_POLICY_DLLS_WITHOUT_LIBS enabled)
++set(VCPKG_DISABLE_COMPILER_TRACKING ON)
+diff --git a/cmake/vcpkg_android.cmake b/cmake/vcpkg_android.cmake
+index 3f09b11..d92cbf3 100644
+--- a/cmake/vcpkg_android.cmake
++++ b/cmake/vcpkg_android.cmake
+@@ -19,6 +19,21 @@
+ 
+ if (VCPKG_TARGET_ANDROID)
+ 
++    # WeYou: without the environment variables use the NDK chosen by Gradle (ANDROID_NDK) and the
++    # vcpkg submodule, so the build also works when started by another Gradle project.
++    if (NOT DEFINED ENV{ANDROID_NDK_HOME} AND DEFINED ANDROID_NDK)
++        set(ENV{ANDROID_NDK_HOME} "${ANDROID_NDK}")
++    endif()
++    if (NOT DEFINED ENV{VCPKG_ROOT})
++        set(ENV{VCPKG_ROOT} "${CMAKE_CURRENT_LIST_DIR}/../dependencies/vcpkg")
++    endif()
++    # WeYou: on Windows vcpkg wants Visual Studio for the host triplet (x64-windows) even though the
++    # host dependencies are script-only ports. A MinGW triplet without compiler tracking avoids it.
++    if (CMAKE_HOST_WIN32 AND NOT DEFINED VCPKG_HOST_TRIPLET)
++        set(VCPKG_HOST_TRIPLET "x64-mingw-nocc" CACHE STRING "" FORCE)
++        set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_LIST_DIR}/triplets" CACHE STRING "" FORCE)
++    endif()
++
+     #
+     # 1. Check the presence of environment variable ANDROID_NDK_HOME
+     #
+diff --git a/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp b/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp
+index 18a2f2f..f4523b4 100644
+--- a/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp
++++ b/src/Cafe/HW/Latte/Core/LatteRenderTarget.cpp
+@@ -1010,7 +1010,10 @@ void LatteRenderTarget_itHLECopyColorBufferToScanBuffer(MPTR colorBufferPtr, uin
+ 
+ 	bool showDRC = swkbd::hasKeyboardInputHook() == false && (isDRCPrimary ^ altScreenRequested);
+ 
+-	if ((renderTarget & RENDER_TARGET_DRC) && g_renderer->IsPadWindowActive())
++	// WeYou: real swap. When the GamePad image is shown on the TV, the GamePad window shows the TV
++	// image (upstream keeps the GamePad image on both).
++	if (g_renderer->IsPadWindowActive() &&
++		(((renderTarget & RENDER_TARGET_DRC) && !showDRC) || ((renderTarget & RENDER_TARGET_TV) && showDRC)))
+ 		LatteRenderTarget_copyToBackbuffer(texView, true);
+ 	if (((renderTarget & RENDER_TARGET_TV) && !showDRC) || ((renderTarget & RENDER_TARGET_DRC) && showDRC))
+ 		LatteRenderTarget_copyToBackbuffer(texView, false);
