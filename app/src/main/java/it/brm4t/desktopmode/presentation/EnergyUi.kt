@@ -377,7 +377,12 @@ internal fun EnergyPanel(controller: PresentationController, compact: Boolean = 
             val used3 = sum.tags.filter { it.tag !in QUIET_TAGS && it.tag != where }.sortedByDescending { it.seconds }
                 .take(3).map { it.tag }
             val what = (listOfNotNull(where) + used3).joinToString(", ") { label(it) }.ifEmpty { "Telefono" }
+            // Sessione in parte in carica: il consumo vale solo per i minuti a batteria, e va detto (2/1/2027:
+            // due minuti a batteria e un quarto d'ora in carica sembravano una sessione tutta a batteria).
+            val charged = sum.seconds - sum.batterySeconds
             val use = when {
+                sum.avgMilliAmps != null && charged >= 60 ->
+                    "${used(sum.usedMah)} in ${span(sum.batterySeconds.toDouble())} a batteria, ${perHour(sum.avgMilliAmps!!)}  ·  in carica ${span(charged.toDouble())}"
                 sum.avgMilliAmps != null -> "${used(sum.usedMah)}, ${perHour(sum.avgMilliAmps!!)}"
                 else -> "in carica"
             }

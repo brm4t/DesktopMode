@@ -359,12 +359,6 @@ object EnergyRecorder {
 
     private fun phoneScreenOn(ctx: Context) = ctx.getSystemService(PowerManager::class.java)?.isInteractive == true
 
-    /** Fasi di un emulatore (WeYou, FunCenter2) al lavoro. */
-    private val emuBusy = setOf(
-        it.brm4t.desktopmode.presentation.emu.EmuState.Phase.LOADING,
-        it.brm4t.desktopmode.presentation.emu.EmuState.Phase.RUNNING,
-    )
-
     private fun currentTags(ctx: Context): Set<String> {
         val tags = HashSet<String>()
         val pc = controller()
@@ -402,7 +396,7 @@ object EnergyRecorder {
             // e GPU al massimo) e quel consumo non deve finire sull'app davanti.
             if (keys.isNotEmpty()) pc.windows.forEach { w ->
                 val s = w.state as? it.brm4t.desktopmode.presentation.emu.EmuState<*> ?: return@forEach
-                if (s.phase !in emuBusy) return@forEach
+                if (!s.busy) return@forEach
                 when (s) {
                     is it.brm4t.desktopmode.presentation.WeYouState -> tags += EnergyStats.WEYOU_TAG
                     is it.brm4t.desktopmode.presentation.FunCenter2State -> tags += EnergyStats.FUNCENTER2_TAG

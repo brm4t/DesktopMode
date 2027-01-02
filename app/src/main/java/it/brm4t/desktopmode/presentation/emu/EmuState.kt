@@ -198,6 +198,12 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
     }
 
     val running get() = phase == Phase.RUNNING
+
+    /**
+     * L'emulatore lavora davvero (per i consumi): caricamento, o partita con la TV. Senza TV il gioco è in
+     * pausa e quasi non consuma: contarlo come partita insegnava un costo troppo basso (2/1/2027).
+     */
+    val busy get() = phase == Phase.LOADING || (phase == Phase.RUNNING && surface != null)
     val immersive get() = running && fullscreen
 
     /**
@@ -215,6 +221,7 @@ abstract class EmuState<S : Any>(context: Context, val controls: EmuControls) : 
     private var pending: EmuGame? = null
     private var closed = false
 
+    @Volatile
     private var surface: Surface? = null
     private var surfaceOwner: Any? = null
     protected var surfaceW = 0
